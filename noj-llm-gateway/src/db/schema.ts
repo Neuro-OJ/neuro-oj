@@ -229,28 +229,6 @@ export const llmGatewayModelAliases = pgTable(
   }),
 );
 
-/** 调用预占与结算账本；Redis 计数是可对账的投影。 */
-export const llmCallLedger = pgTable("llm_call_ledger", {
-  id: text("id").primaryKey(),
-  domain_id: text("domain_id").notNull(),
-  attempt_id: text("attempt_id").notNull(),
-  state: text("state").notNull(),
-  reservation: jsonb("reservation").notNull(),
-  settlement: jsonb("settlement"),
-  settlement_result: text("settlement_result"),
-  created_at: text("created_at").notNull(),
-  updated_at: text("updated_at").notNull(),
-}, (table) => ({
-  pendingIdx: index("idx_llm_call_ledger_state_created").on(
-    table.state,
-    table.created_at,
-  ),
-  domainIdx: index("idx_llm_call_ledger_domain_created").on(
-    table.domain_id,
-    table.created_at,
-  ),
-}));
-
 /**
  * 实例级 LLM 配额上限政策（P5）。
  *
@@ -258,7 +236,6 @@ export const llmCallLedger = pgTable("llm_call_ledger", {
  * `max_calls` / `max_tokens` / `max_cost`，以及乐观锁 `revision`。
  *
  * 只保留一行（`id = 'instance'`）：政策是实例级事实，不是按域配置。
- * 降额与预占的先后由本行的锁序决定：预占读取并锁定该行，政策写入也锁定同一行。
  */
 export const llmPolicy = pgTable(
   "llm_policy",
@@ -295,43 +272,5 @@ export const llmPolicy = pgTable(
         AND (${table.month_max_tokens} IS NULL OR ${table.month_max_tokens} >= 0)
         AND (${table.month_max_cost} IS NULL OR ${table.month_max_cost} >= 0)`,
     ),
-  }),
-);
-
-/**
- * 政策管理操作日志（P5）。
- *
- * 每次 `PUT /internal/policy` 都写一条：operation ID、请求摘要、预期与实际
- * revision、结果与错误码。超时后客户端可按 operation ID 查询持久结果。
- *
- * 唯一键 `operation_id` 保证「同 ID 同请求返回原结果、同 ID 不同请求拒绝」。
- */
-export const llmPolicyOperations = pgTable(
-  "llm_policy_operations",
-  {
-    /** 客户端提供的管理操作 ID（幂等键）。 */
-    operation_id: text("operation_id").primaryKey(),
-    /** 请求摘要（规范化后的政策 JSON 的 SHA-256）；用于识别同 ID 不同请求。 */
-    request_digest: text("request_digest").notNull(),
-    /** 客户端期望的 revision；与当前不一致时 409。 */
-    expected_revision: integer("expected_revision").notNull(),
-    /** 提交后的实际 revision（失败时保留当时读到的值）。 */
-    result_revision: integer("result_revision"),
-    /** `applied` / `rejected` / `conflict`。 */
-    status: text("status").notNull(),
-    /** 失败时的稳定错误码。 */
-    error_code: text("error_code"),
-    /** 结果摘要（脱敏：不含密钥，只含 revision 与窗口上限）。 */
-    result: jsonb("result"),
-    /** 授权管理者标识（Core 管理员 user id 或系统身份）。 */
-    actor_id: text("actor_id").notNull(),
-    created_at: text("created_at").notNull(),
-  },
-  (table) => ({
-    statusCheck: check(
-      "llm_policy_operations_status_check",
-      sql`${table.status} IN ('applied', 'rejected', 'conflict')`,
-    ),
-    createdIdx: index("idx_llm_policy_operations_created").on(table.created_at),
   }),
 );

@@ -28,7 +28,12 @@ deno task db:generate # 时间戳前缀生成下一份迁移
   `.env.prod.example`。
 - 任何返回 Provider 的接口不得返回明文 `api_key`，统一走 `api_key_masked`。
 - 限流/额度逻辑在 `src/limits.ts`，使用 Lua 脚本原子“检查 +
-  自增”，新增维度需同步更新 Lua `meta` 结构。
+  自增”，新增维度需同步更新 Lua `meta` 结构；热路径不使用 PG advisory lock，
+  默认配额兜底仅暴露 8 个
+  `NOJ_LLM_DEFAULT_{GLOBAL,USER}_{DAY,MONTH}_{CALLS,TOKENS}` 环境变量（在
+  `src/config-registry.ts` 声明）。
+- 实例政策由 Gateway 本地 `llm_policy` 单行持有，经 `GET/PUT /internal/policy`
+  以 `If-Match` / `X-Noj-Expected-Revision` 乐观 revision CAS 更新。
 - 审计统一走 `src/usage.ts` 的
   `recordUsage`；平台身份调用（`routes/platform.ts`） 走
   `recordPlatformUsage`，以

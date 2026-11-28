@@ -1,4 +1,4 @@
-/** P5.3 流式记账：正常结束、客户端中断和上游中断都不重发上游。 */
+/** 流式记账：正常结束、客户端中断和上游中断都不重发上游。 */
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1";
 import {
   createFakeDb,
@@ -44,7 +44,8 @@ function streamResponse(chunks: string[]): Response {
 
 Deno.test("stream accounting: 正常结束读取最终 usage 并结算", async () => {
   const provider = await makeProvider(testConfig.storeKey);
-  const { db, usageInserts, ledger } = createFakeDb(provider);
+  const { db, usageInserts } = createFakeDb(provider);
+  const redis = new FakeRedis();
   let upstreamCalls = 0;
   let upstreamRequest: Record<string, unknown> | undefined;
   const restore = stubFetch((_input, init) => {
@@ -62,7 +63,7 @@ Deno.test("stream accounting: 正常结束读取最终 usage 并结算", async (
     const app = createLlmRouter({
       config: testConfig,
       db,
-      redis: new FakeRedis(),
+      redis,
       resolveDns: publicDns,
     });
     const token = await makeToken(testConfig);
@@ -84,15 +85,16 @@ Deno.test("stream accounting: 正常结束读取最终 usage 并结算", async (
     assertEquals(usageInserts.length, 1);
     assertEquals(usageInserts[0]?.status, "ok");
     assertEquals(usageInserts[0]?.billed_total_tokens, 7);
-    assertEquals([...ledger.values()][0]?.state, "settled");
+    // 一次预占 + 一次实际用量结算
+    assertEquals(redis.evalArgs.length, 2);
   } finally {
     restore();
   }
 });
 
-Deno.test("stream accounting: 客户端中断标记 unknown 且不重发上游", async () => {
+Deno.test("stream accounting: 客户端中断记录错误审计且不重发上游", async () => {
   const provider = await makeProvider(testConfig.storeKey);
-  const { db, usageInserts, ledger } = createFakeDb(provider);
+  const { db, usageInserts } = createFakeDb(provider);
   let upstreamCalls = 0;
   const restore = stubFetch(() => {
     upstreamCalls++;
@@ -129,21 +131,20 @@ Deno.test("stream accounting: 客户端中断标记 unknown 且不重发上游",
     await reader.cancel("test_client_closed");
     await waitUntil(
       () => usageInserts.length === 1,
-      "客户端中断后应写入 unknown 审计",
+      "客户端中断后应写入错误审计",
     );
 
     assertEquals(upstreamCalls, 1);
     assertEquals(usageInserts[0]?.status, "error");
     assertEquals(usageInserts[0]?.error_code, "client_closed_stream");
-    assertEquals([...ledger.values()][0]?.state, "unknown");
   } finally {
     restore();
   }
 });
 
-Deno.test("stream accounting: 上游无 body 标记 unknown 且不重发上游", async () => {
+Deno.test("stream accounting: 上游无 body 记录错误审计且不重发上游", async () => {
   const provider = await makeProvider(testConfig.storeKey);
-  const { db, usageInserts, ledger } = createFakeDb(provider);
+  const { db, usageInserts } = createFakeDb(provider);
   let upstreamCalls = 0;
   const restore = stubFetch(() => {
     upstreamCalls++;
@@ -170,20 +171,20 @@ Deno.test("stream accounting: 上游无 body 标记 unknown 且不重发上游",
     await response.arrayBuffer();
     await waitUntil(
       () => usageInserts.length === 1,
-      "上游无 body 后应写入 unknown 审计",
+      "上游无 body 后应写入错误审计",
     );
 
     assertEquals(upstreamCalls, 1);
+    assertEquals(usageInserts[0]?.status, "error");
     assertEquals(usageInserts[0]?.error_code, "stream_body_missing");
-    assertEquals([...ledger.values()][0]?.state, "unknown");
   } finally {
     restore();
   }
 });
 
-Deno.test("stream accounting: 上游中断标记 unknown 且不自动重发", async () => {
+Deno.test("stream accounting: 上游中断记录错误审计且不自动重发", async () => {
   const provider = await makeProvider(testConfig.storeKey);
-  const { db, usageInserts, ledger } = createFakeDb(provider);
+  const { db, usageInserts } = createFakeDb(provider);
   let upstreamCalls = 0;
   const restore = stubFetch(() => {
     upstreamCalls++;
@@ -224,12 +225,12 @@ Deno.test("stream accounting: 上游中断标记 unknown 且不自动重发", as
     await assertRejects(() => reader.read(), Error);
     await waitUntil(
       () => usageInserts.length === 1,
-      "上游中断后应写入 unknown 审计",
+      "上游中断后应写入错误审计",
     );
 
     assertEquals(upstreamCalls, 1);
+    assertEquals(usageInserts[0]?.status, "error");
     assertEquals(usageInserts[0]?.error_code, "upstream_stream_error");
-    assertEquals([...ledger.values()][0]?.state, "unknown");
   } finally {
     restore();
   }

@@ -2,9 +2,7 @@
  * 网关配置声明一致性测试（issue #497）。
  *
  * 背景：`NOJ_LLM_DEFAULT_*` 配额 env 由 `limits.ts` 的 `fallbackQuota()` 用
- * **模板字符串动态拼接**读取（`NOJ_LLM_DEFAULT_<SCOPE>_<WINDOW>_<FIELD>`），
- * 普通字面量搜索查不到。它们因此长期“隐身”：既登记在 noj-core 注册表里
- * （误导运维以为影响 core），又漏登记了实际支持的 month 窗口变体。
+ * **模板字符串动态拼接**读取（`NOJ_LLM_DEFAULT_<SCOPE>_<WINDOW>_<FIELD>`）。
  *
  * 本测试把「声明集合」与「实际读取集合」钉死在一起：
  * `limits.ts` 一旦增删窗口/字段而忘记同步 `config-registry.ts`，这里立刻失败，
@@ -22,7 +20,7 @@ import { QUOTA_ENV_KEYS } from "../src/limits.ts";
 
 Deno.test("config-registry: limits.ts 实际读取的配额 env 与声明完全一致", () => {
   // 同时钉住两侧集合本身，避免「两边同时为空」的假通过
-  assertEquals(QUOTA_ENV_KEYS.length, 24);
+  assertEquals(QUOTA_ENV_KEYS.length, 8);
   const drift = findQuotaEnvDrift();
   assertEquals(
     drift.missing,
@@ -38,20 +36,24 @@ Deno.test("config-registry: limits.ts 实际读取的配额 env 与声明完全�
   );
 });
 
-Deno.test("config-registry: 配额键覆盖 4 scope × 2 window × 3 field = 24 个", () => {
+Deno.test("config-registry: 配额键覆盖 2 scope × 2 window × 2 field = 8 个", () => {
   const keys = quotaEnvKeys();
-  assertEquals(keys.length, 24);
-  // day 与 month 窗口都必须在内（month 变体曾是漏登记的部分）
-  assertEquals(keys.filter((k) => k.includes("_DAY_")).length, 12);
-  assertEquals(keys.filter((k) => k.includes("_MONTH_")).length, 12);
+  assertEquals(keys.length, 8);
+  assertEquals(keys.filter((k) => k.includes("_DAY_")).length, 4);
+  assertEquals(keys.filter((k) => k.includes("_MONTH_")).length, 4);
+  assertEquals(keys.some((k) => k.includes("_PROBLEM_")), false);
+  assertEquals(keys.some((k) => k.endsWith("_COST")), false);
   // 键名形状与 limits.ts 的模板拼接逐字一致
   for (const key of keys) {
     assertEquals(key.startsWith(QUOTA_ENV_PREFIX), true);
   }
   assertEquals(
-    keys.includes("NOJ_LLM_DEFAULT_PROBLEM_MONTH_COST"),
+    keys.includes("NOJ_LLM_DEFAULT_GLOBAL_MONTH_TOKENS"),
     true,
-    "problem/month 的 cost 变体必须在声明中（历史漏登记项）",
+  );
+  assertEquals(
+    keys.includes("NOJ_LLM_DEFAULT_USER_DAY_CALLS"),
+    true,
   );
 });
 

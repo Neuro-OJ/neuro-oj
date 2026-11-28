@@ -35,9 +35,7 @@ export class FakeRedis implements RedisClient {
   revoked = new Set<string>();
 
   get(key?: string): Promise<string | null> {
-    if (
-      key === "llm:accounting:ready:v1" || key === "llm:revocations:ready:v1"
-    ) {
+    if (key === "llm:revocations:ready:v1") {
       return Promise.resolve("test-server");
     }
     if (key) this.getKeys.push(key);
@@ -93,54 +91,15 @@ export function createFakeDb(
 ): {
   db: Db;
   usageInserts: Record<string, unknown>[];
-  ledger: Map<string, Record<string, unknown>>;
 } {
   const { domainId, alias, platformInserts } = options;
   const fakeDbPlatformInserts = platformInserts ?? [];
   const usageInserts: Record<string, unknown>[] = [];
-  const ledger = new Map<string, Record<string, unknown>>();
   const db = ((
     strings: TemplateStringsArray,
     ...values: unknown[]
   ) => {
     const sql = strings.join("?");
-    if (sql.includes("INSERT INTO llm_call_ledger")) {
-      ledger.set(String(values[0]), {
-        id: values[0],
-        domain_id: values[1],
-        attempt_id: values[2],
-        state: "planned",
-        reservation: JSON.parse(String(values[3])),
-        settlement: null,
-      });
-      return Promise.resolve([]);
-    }
-    if (sql.includes("SELECT * FROM llm_call_ledger WHERE id=")) {
-      const row = ledger.get(String(values[0]));
-      return Promise.resolve(row ? [row] : []);
-    }
-    if (sql.includes("UPDATE llm_call_ledger")) {
-      if (sql.includes("state='pending'")) {
-        const row = ledger.get(String(values[2]));
-        if (row) {
-          row.state = "pending";
-          row.settlement = JSON.parse(String(values[0]));
-        }
-      } else if (sql.includes("state='settled'")) {
-        const row = ledger.get(String(values[2]));
-        if (row) {
-          row.state = "settled";
-          row.settlement_result = values[0];
-        }
-      } else if (sql.includes("state='unknown'")) {
-        const row = ledger.get(String(values[1]));
-        if (row) row.state = "unknown";
-      } else {
-        const row = ledger.get(String(values[2]));
-        if (row) row.state = values[0];
-      }
-      return Promise.resolve([]);
-    }
     // 平台调用：POST /internal/platform-usage 的聚合查询（只有 platform router 使用）。
     // 因 VALUES 模板无法被本假 DB 按列展开，平台记账行由 usageInserts 单独断言。
     if (sql.includes("UPDATE llm_usage SET status='rejected'")) {
@@ -278,7 +237,7 @@ export function createFakeDb(
   ) => operation(db);
   (db as unknown as { reserve: unknown }).reserve = () => Promise.resolve(db);
   (db as unknown as { release: unknown }).release = () => {};
-  return { db, usageInserts, ledger };
+  return { db, usageInserts };
 }
 
 export async function makeProvider(storeKey: string): Promise<ProviderRow> {

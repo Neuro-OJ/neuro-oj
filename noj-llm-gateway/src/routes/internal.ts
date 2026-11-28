@@ -17,8 +17,6 @@ import {
 } from "../providers.ts";
 import { fallbackQuota } from "../limits.ts";
 import { assertSafeBaseUrl, UPSTREAM_BLOCKED } from "../upstream-guard.ts";
-import { reconcileAccounting } from "../accounting.ts";
-import { bootstrapAccountingBaseline } from "../accounting-baseline.ts";
 import { requireRevision } from "../revision.ts";
 import {
   deleteDomainModelAlias,
@@ -483,55 +481,6 @@ export function createInternalRouter(deps: InternalDeps): Hono {
       }, existing.length ? 409 : 404);
     }
     return c.json({ data: saved }, 201);
-  });
-
-  // 账本只返回状态和定位，绝不把其他域的计数快照或调用正文混入列表。
-  app.get("/internal/accounting", async (c) => {
-    const rows = await deps
-      .db`SELECT id,domain_id,attempt_id,state,settlement_result,created_at,updated_at
-      FROM llm_call_ledger WHERE domain_id=${
-      domain(c)
-    } AND state IN ('pending','unknown','planned')
-      ORDER BY created_at,id LIMIT 100`;
-    return c.json({ data: rows });
-  });
-  app.post("/internal/accounting/reconcile", async (c) => {
-    if (c.req.header("X-Noj-Instance-Quota") !== "1") {
-      return c.json({ error: "instance_quota_required" }, 403);
-    }
-    if (!deps.redis) return c.json({ error: "redis_required" }, 503);
-    try {
-      return c.json({ data: await reconcileAccounting(deps.db, deps.redis) });
-    } catch (error) {
-      const code =
-        error instanceof Error && error.message.startsWith("accounting_")
-          ? error.message
-          : "accounting_unavailable";
-      return c.json(
-        { error: code },
-        code === "accounting_unavailable" ? 503 : 409,
-      );
-    }
-  });
-  app.post("/internal/accounting/bootstrap", async (c) => {
-    if (c.req.header("X-Noj-Instance-Quota") !== "1") {
-      return c.json({ error: "instance_quota_required" }, 403);
-    }
-    if (!deps.redis) return c.json({ error: "redis_required" }, 503);
-    try {
-      return c.json({
-        data: await bootstrapAccountingBaseline(deps.db, deps.redis),
-      });
-    } catch (error) {
-      const code =
-        error instanceof Error && error.message.startsWith("accounting_")
-          ? error.message
-          : "accounting_unavailable";
-      return c.json(
-        { error: code },
-        code === "accounting_unavailable" ? 503 : 409,
-      );
-    }
   });
 
   // ── 用户自带模型（BYOK）：按用户归属，与使用域 Provider 分离 ──

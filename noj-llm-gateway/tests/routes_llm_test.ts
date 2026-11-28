@@ -17,7 +17,7 @@ Deno.test("llm route: Provider 排队后已吊销的 attempt 不预占、不调�
     ...(await makeProvider(testConfig.storeKey)),
     rpm_limit: 1,
   };
-  const { db, ledger } = createFakeDb(provider);
+  const { db } = createFakeDb(provider);
   const redis = new FakeRedis(), baseEval = redis.eval.bind(redis);
   redis.eval = (script, keys, args) => {
     if (String(script).includes("local rank = redis.call('ZRANK'")) {
@@ -45,7 +45,10 @@ Deno.test("llm route: Provider 排队后已吊销的 attempt 不预占、不调�
     assertEquals(response.status, 401);
     assertEquals((await response.json()).error, "token_revoked");
     assertEquals(fetches, 0);
-    assertEquals(ledger.size, 0);
+    assertEquals(
+      redis.evalKeys.some((keys) => keys.some((k) => k.includes(":attempt:"))),
+      false,
+    );
   } finally {
     restore();
   }
@@ -769,7 +772,7 @@ Deno.test("llm route: 客户端断开取消上游，未知用量保留预占等�
     assertEquals(res.status, 499);
     assertEquals(upstreamAborted, true);
     assertEquals(usageInserts[0].error_code, "client_closed_request");
-    // 请求已交给上游，断连不能证明零计费；保留预占及 unknown 账本，禁止盲目退款。
+    // 请求已交给上游，断连不能证明零计费；保留预占及错误审计，禁止盲目退款。
     const reservation = redis.evalArgs[0] as unknown[];
     const plan = JSON.parse(String(reservation[3]));
     assertEquals(plan.incs.every((value: number) => value >= 0), true);

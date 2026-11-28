@@ -6,10 +6,6 @@ import { createApp } from "./app.ts";
 import { assertMigrationsCompatible } from "./db/migrate.ts";
 import { createDb, type Db } from "./db.ts";
 import { createRedis, type RedisClient } from "./redis.ts";
-import {
-  type AccountingWorkerHandle,
-  startAccountingWorker,
-} from "./accounting.ts";
 import { startUsageRetention } from "./usage.ts";
 import {
   assertGatewayDependencies,
@@ -58,7 +54,6 @@ await assertMigrationsCompatible(config.databaseUrl);
 
 let db: Db | null = null;
 let redis: RedisClient | null = null;
-let accounting: AccountingWorkerHandle | null = null;
 let server: ReturnType<typeof Deno.serve> | null = null;
 const tasks = createManagedTaskGroup();
 
@@ -98,15 +93,9 @@ try {
   // 客户端构造本身可能是惰性的；在监听前显式探测两项必需依赖，
   // 避免 Redis/数据库缺失时仍启动一个只有 /health 的半成品进程。
   await assertGatewayDependencies(db, redis);
-  accounting = startAccountingWorker(db, redis);
-  tasks.add({
-    name: "gateway-accounting",
-    stop: () => accounting!.stop(),
-    done: accounting.done,
-  });
   tasks.add(startUsageRetention(db, redis, config.usageRetentionDays));
 
-  const app = createApp(config, { db, redis, accountingWorker: accounting });
+  const app = createApp(config, { db, redis });
   server = Deno.serve({ port: config.port }, app.fetch);
 
   let stopping = false;

@@ -22,15 +22,6 @@ import {
   type DomainQuotaCaps,
   loadCurrentQuotaCaps,
 } from "./quota-policy.ts";
-import { readPolicyForReservation } from "./policy-operations.ts";
-import {
-  type AccountingCounter,
-  ensureAccountingReady,
-  recordReservationResult,
-  reservationMarker,
-  saveReservation,
-  withReservationLock,
-} from "./accounting.ts";
 
 /**
  * 单 token 预算/计数的作用域（版本化后按**评测尝试**隔离）。
@@ -115,24 +106,22 @@ export const QUOTA_ENV_PREFIX = "NOJ_LLM_DEFAULT_";
 
 /** 配额窗口类型（与下方 defaults 表一致） */
 export const QUOTA_WINDOWS = ["day", "month"] as const;
-/** 配额作用域类型 */
-export const QUOTA_SCOPES = [
-  "global",
-  "user",
-  "problem",
-  "user_problem",
-] as const;
-/** 配额作用域联合类型 */
-export type QuotaScope = typeof QUOTA_SCOPES[number] | "domain";
-/** 配额字段 */
-export const QUOTA_FIELDS = ["CALLS", "TOKENS", "COST"] as const;
+/** 通过环境变量暴露默认兜底的配额作用域类型 */
+export const QUOTA_SCOPES = ["global", "user"] as const;
+/** 配额作用域联合类型（含 DB 持久配额支持的 domain / problem / user_problem） */
+export type QuotaScope =
+  | typeof QUOTA_SCOPES[number]
+  | "problem"
+  | "user_problem"
+  | "domain";
+/** 通过环境变量暴露默认兜底的配额字段 */
+export const QUOTA_FIELDS = ["CALLS", "TOKENS"] as const;
 
 /**
- * 本模块实际读取的全部配额 env 名（共 4 scope × 2 window × 3 field = 24 个）。
+ * 本模块实际读取的全部配额 env 名（2 scope × 2 window × 2 field = 8 个）。
  *
- * 由模板拼接生成——这也是这些键长期在「按字面量搜索」下隐身的原因。
  * 显式枚举出来，供 `src/config-registry.ts` 的声明与测试比对，
- * 使「新增窗口但忘登记」变成一次可发现的失败而非静默漂移（issue #497）。
+ * 使「声明 ↔ 读取点」保持一致（issue #497）。
  */
 export const QUOTA_ENV_KEYS: string[] = (() => {
   const keys: string[] = [];
@@ -151,7 +140,8 @@ export const QUOTA_ENV_KEYS: string[] = (() => {
 /**
  * 无配额记录时的安全 fallback。
  *
- * 默认值与 noj-core 初始化种子一致；可通过环境变量覆盖。
+ * 默认值与 noj-core 初始化种子一致；global 与 user 的 calls/tokens 可通过
+ * 8 个 `NOJ_LLM_DEFAULT_{GLOBAL,USER}_{DAY,MONTH}_{CALLS,TOKENS}` 环境变量覆盖。
  * 缺失配额 MUST NOT 视为无限。
  */
 export function fallbackQuota(
@@ -161,16 +151,6 @@ export function fallbackQuota(
   if (scopeType === "domain") {
     return { max_calls: null, max_tokens: null, max_cost: null };
   }
-  const env = Deno.env.toObject();
-  const prefix =
-    `${QUOTA_ENV_PREFIX}${scopeType.toUpperCase()}_${windowType.toUpperCase()}`;
-  const num = (key: string, fallback: number): number => {
-    const raw = env[key];
-    if (raw === undefined || raw === "") return fallback;
-    const n = Number(raw);
-    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
-  };
-
   const defaults: Record<
     string,
     { max_calls: number; max_tokens: number; max_cost: number }
@@ -208,10 +188,24 @@ export function fallbackQuota(
     max_cost: 100,
   };
 
+  if (scopeType !== "global" && scopeType !== "user") {
+    return d;
+  }
+
+  const env = Deno.env.toObject();
+  const prefix =
+    `${QUOTA_ENV_PREFIX}${scopeType.toUpperCase()}_${windowType.toUpperCase()}`;
+  const num = (key: string, fallback: number): number => {
+    const raw = env[key];
+    if (raw === undefined || raw === "") return fallback;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+  };
+
   return {
     max_calls: num(`${prefix}_CALLS`, d.max_calls),
     max_tokens: num(`${prefix}_TOKENS`, d.max_tokens),
-    max_cost: num(`${prefix}_COST`, d.max_cost),
+    max_cost: d.max_cost,
   };
 }
 
@@ -374,16 +368,12 @@ local meta = cjson.decode(ARGV[4])
 local limits = meta.limits
 local incs = meta.incs
 local ttls = meta.ttls
-local count = #KEYS - (meta.marker and 1 or 0) - (meta.auth and 2 or 0)
+local count = #KEYS - (meta.auth and 2 or 0)
 if meta.auth then
   local epoch = string.match(redis.call('INFO', 'server'), 'run_id:([%w]+)')
   if not epoch or redis.call('GET', KEYS[count + 2]) ~= epoch then return 'revocations_unavailable' end
   if redis.call('EXISTS', KEYS[count + 1]) == 1 then return 'token_revoked' end
   if tonumber(redis.call('TIME')[1]) >= meta.auth.exp then return 'invalid_token' end
-end
-if meta.marker then
-  local cached = redis.call('GET', KEYS[#KEYS])
-  if cached then return cached end
 end
 
 local function bump(key, amount, ttl)
@@ -417,7 +407,6 @@ for i = 3, count do
   local j = i - 2
   bump(KEYS[i], tonumber(incs[j]), tonumber(ttls[j]))
 end
-if meta.marker then redis.call('SET', KEYS[#KEYS], 'ok', 'EX', meta.marker_ttl) end
 
 return 'ok'
 `;
@@ -455,7 +444,6 @@ async function runLimitScript(
   userRateLimit: number,
   ipRateLimit: number,
   rateTtl: number,
-  marker?: string,
   payload?: EvalTokenPayload,
 ): Promise<string> {
   const keys = [
@@ -465,15 +453,12 @@ async function runLimitScript(
     ...(payload
       ? [evalTokenRevokedKey(payload), TOKEN_REVOCATIONS_READY_KEY]
       : []),
-    ...(marker ? [marker] : []),
   ];
   const meta = {
     limits: counters.map((c) => c.limit),
     incs: counters.map((c) => c.inc),
     ttls: counters.map((c) => c.ttl),
-    marker: !!marker,
     ...(payload ? { auth: { exp: payload.exp } } : {}),
-    marker_ttl: Math.max(60, ...counters.map((c) => c.ttl)) + 60,
   };
   const result = await redis.eval(LIMIT_SCRIPT, keys, [
     userRateLimit,
@@ -583,8 +568,7 @@ export async function enforceAndCount(
     "month",
   );
 
-  // 域上限的读取必须与预占在同一受控边界内（见下方 withReservationLock）：
-  // 这里只取域自身配置，实例政策上限在锁内叠加，避免"排队前后读到两份政策"。
+  // 政策读取发生在预占步骤，避免排队期间降额未生效。
   const domainDayLocal = await getQuota(
     db,
     payload.domain_id,
@@ -599,7 +583,7 @@ export async function enforceAndCount(
     "",
     "month",
   );
-  /** 构建计数集合；域上限由调用方在受控边界内提供。 */
+  /** 构建计数集合；域上限由调用方提供。 */
   const buildCounters = (domainCaps: DomainQuotaCaps): CounterSpec[] =>
     sharedQuotas
       ? [...attemptCounters, ...sharedCounters(domainCaps)]
@@ -740,57 +724,27 @@ export async function enforceAndCount(
     ),
   ];
 
-  /** 执行原子预占（Redis Lua 检查 + 自增）。 */
-  const reserve = (counters: CounterSpec[]) =>
-    runLimitScript(
-      redis,
-      [
-        `llm:rate:domain:${payload.domain_id}:user:${payload.user_id}:${minuteKey()}`,
-        // F-10：Evaluator 侧不经边缘代理、无 X-Forwarded-For 时，此前全部落到
-        // 共享的 `ip:unknown` 桶（默认 60/min），少量高吞吐提交即可让他人 LLM
-        // 评测随机 429。无真实 IP 时改用 submission 维度隔离，避免互相挤兑。
-        `${ipRatePrefix(opts.ip, payload.submission_id)}:${minuteKey()}`,
-      ],
-      counters,
-      opts.userRateLimitPerMinute,
-      opts.ipRateLimitPerMinute,
-      60,
-      opts.callId
-        ? reservationMarker(payload.domain_id, opts.callId)
-        : undefined,
-      opts.callId ? payload : undefined,
-    );
-
-  let result: string;
-  let reservedCounters: CounterSpec[];
   if (opts.callId) {
-    await ensureAccountingReady(db, redis);
-    // 预占提交边界：政策行共享锁 → 构建计数（叠加最新实例上限）→ 保存计划 →
-    // Redis 原子预占 → 记录受理结果，全部在同一连接内完成。
-    // 政策写入使用同一行的排他锁，因此「降额提交之后开始的新预占」必然读到新政策；
-    // 已完成预占的调用按 ledger 中冻结的计数结算。
-    result = await withReservationLock(db, async (tx) => {
-      await assertEvalTokenActive(redis, payload);
-      const domainCaps = await readPolicyForReservation(tx);
-      const counters = buildCounters(domainCaps);
-      reservedCounters = counters;
-      await saveReservation(
-        tx,
-        opts.callId!,
-        payload,
-        freezeCounters(counters, now),
-      );
-      const value = await reserve(counters);
-      await recordReservationResult(tx, opts.callId!, value === "ok");
-      return value;
-    });
-  } else {
-    // 无账本的调用（如连通性测试）也必须读同一份本地政策，但不写入 ledger。
-    const domainCaps = await loadCurrentQuotaCaps(db);
-    reservedCounters = buildCounters(domainCaps);
-    result = await reserve(reservedCounters);
+    await assertEvalTokenActive(redis, payload);
   }
-  checkLimitResult(result, reservedCounters!);
+  const domainCaps = await loadCurrentQuotaCaps(db);
+  const reservedCounters = buildCounters(domainCaps);
+  const result = await runLimitScript(
+    redis,
+    [
+      `llm:rate:domain:${payload.domain_id}:user:${payload.user_id}:${minuteKey()}`,
+      // F-10：Evaluator 侧不经边缘代理、无 X-Forwarded-For 时，此前全部落到
+      // 共享的 `ip:unknown` 桶（默认 60/min），少量高吞吐提交即可让他人 LLM
+      // 评测随机 429。无真实 IP 时改用 submission 维度隔离，避免互相挤兑。
+      `${ipRatePrefix(opts.ip, payload.submission_id)}:${minuteKey()}`,
+    ],
+    reservedCounters,
+    opts.userRateLimitPerMinute,
+    opts.ipRateLimitPerMinute,
+    60,
+    opts.callId ? payload : undefined,
+  );
+  checkLimitResult(result, reservedCounters);
 }
 
 /**
@@ -811,6 +765,7 @@ export async function settleUsage(
     actualCost: number;
     ip: string;
     ttlSeconds: number;
+    sharedQuotas?: boolean;
   },
 ): Promise<void> {
   const counters = await prepareSettlementCounters(db, payload, opts);
@@ -818,7 +773,7 @@ export async function settleUsage(
   checkLimitResult(result, counters);
 }
 
-/** 固定窗口、额度及 delta，后台重试不重新解析已变化的配置。 */
+/** 固定窗口、额度及 delta。 */
 export async function prepareSettlementCounters(
   db: Db,
   payload: EvalTokenPayload,
@@ -829,12 +784,30 @@ export async function prepareSettlementCounters(
     actualBilledTotalTokens: number;
     actualCost: number;
     ttlSeconds: number;
+    sharedQuotas?: boolean;
   },
 ): Promise<CounterSpec[]> {
   const now = Date.now();
+  const sharedQuotas = opts.sharedQuotas ?? true;
   const deltaTokens = opts.actualBilledTotalTokens -
     (opts.promptTokens + opts.completionTokens);
   const deltaCost = opts.actualCost - opts.estimatedCost;
+
+  const attemptSettlementCounters: CounterSpec[] = [
+    {
+      key: evalTokenCounterKey(payload, "tokens"),
+      limit: payload.max_tokens,
+      inc: deltaTokens,
+      ttl: opts.ttlSeconds,
+    },
+    {
+      key: evalTokenCounterKey(payload, "cost"),
+      limit: -1,
+      inc: deltaCost,
+      ttl: opts.ttlSeconds,
+    },
+  ];
+  if (!sharedQuotas) return attemptSettlementCounters;
 
   const userDay = await getQuota(
     db,
@@ -896,13 +869,14 @@ export async function prepareSettlementCounters(
     "",
     "month",
   );
+  const domainCaps = await loadCurrentQuotaCaps(db);
   const counters: CounterSpec[] = [
     ...scopeCounters(
       payload.domain_id,
       "domain",
       "",
       "day",
-      domainDay,
+      capDomainQuota(domainDay, domainCaps.day),
       deltaTokens,
       deltaCost,
       now,
@@ -913,24 +887,13 @@ export async function prepareSettlementCounters(
       "domain",
       "",
       "month",
-      domainMonth,
+      capDomainQuota(domainMonth, domainCaps.month),
       deltaTokens,
       deltaCost,
       now,
       false,
     ),
-    {
-      key: evalTokenCounterKey(payload, "tokens"),
-      limit: payload.max_tokens,
-      inc: deltaTokens,
-      ttl: opts.ttlSeconds,
-    },
-    {
-      key: evalTokenCounterKey(payload, "cost"),
-      limit: -1,
-      inc: deltaCost,
-      ttl: opts.ttlSeconds,
-    },
+    ...attemptSettlementCounters,
     ...scopeCounters(
       payload.domain_id,
       "user",
@@ -1023,17 +986,4 @@ export async function prepareSettlementCounters(
   ];
 
   return counters;
-}
-
-/** 用绝对失效时刻保存快照，延迟重试不移动日/月窗口。 */
-export function freezeCounters(
-  counters: CounterSpec[],
-  now = Date.now(),
-): AccountingCounter[] {
-  return counters.map(({ key, limit, inc, ttl }) => ({
-    key,
-    limit,
-    inc,
-    expires_at: now + ttl * 1000,
-  }));
 }

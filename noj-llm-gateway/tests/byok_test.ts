@@ -112,7 +112,7 @@ async function byokToken(providerId = "byok:user-1"): Promise<string> {
 }
 
 Deno.test("byok proxy: 用用户 Key 转发，只预占单次评测预算，不计成本", async () => {
-  const { db, usageInserts, ledger } = withUserProvider(await userRow());
+  const { db, usageInserts } = withUserProvider(await userRow());
   const redis = new FakeRedis();
   const calls: { url: string; auth: string | null; model: string }[] = [];
   const restore = stubFetch((input, init) => {
@@ -150,11 +150,17 @@ Deno.test("byok proxy: 用用户 Key 转发，只预占单次评测预算，不�
     assertEquals(calls[0].model, "user-model");
     assertEquals(usageInserts[0].provider_id, "byok:user-1");
     assertEquals(usageInserts[0].estimated_cost, 0);
-    const [entry] = [...ledger.values()];
-    const counters = entry.reservation as { key: string }[];
-    assertEquals(counters.length, 3);
-    for (const counter of counters) {
-      assert(counter.key.includes(":attempt:att-byok:"), counter.key);
+    const quotaKeys = redis.evalKeys[0].filter((key) =>
+      key.startsWith("llm:domain:") || key.startsWith("llm:global:")
+    );
+    assertEquals(quotaKeys.length, 3);
+    for (const key of quotaKeys) {
+      assert(key.includes(":attempt:att-byok:"), key);
+    }
+    const settleKeys = redis.evalKeys[1] ?? [];
+    assertEquals(settleKeys.length, 2);
+    for (const key of settleKeys) {
+      assert(key.includes(":attempt:att-byok:"), key);
     }
   } finally {
     restore();
