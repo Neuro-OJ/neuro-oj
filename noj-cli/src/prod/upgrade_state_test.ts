@@ -16,9 +16,6 @@ Deno.test("升级 checkpoint 只允许单调推进并原子读回", async () => 
       from: "v0.10.4",
       to: "v0.10.5",
     });
-    state = advanceUpgradeState(state, "backed_up", {
-      backup_path: "/safe/backup.nojbackup",
-    });
     state = advanceUpgradeState(state, "pulled");
     await writeUpgradeState(path, state);
     assertEquals((await readUpgradeState(path))?.phase, "pulled");

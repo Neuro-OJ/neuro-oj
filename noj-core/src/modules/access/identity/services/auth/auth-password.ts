@@ -21,6 +21,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../../../../../shared/db/connection.ts";
 import { users } from "../../../../../shared/db/schema.ts";
 import { comparePassword, hashPassword } from "../security/password.ts";
+import { invalidateAuthUserCache } from "../security/auth-cache.ts";
 import { logAuthEvent } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
 import {
   BadRequestError,
@@ -107,6 +108,8 @@ export async function changePassword(
   if (!updated) {
     throw new UnauthorizedError("密码已变更，请重新登录");
   }
+
+  invalidateAuthUserCache(userId);
 
   // PR-2 审计：改密成功（事务提交后异步写；写失败不影响主业务）
   await logAuthEvent(

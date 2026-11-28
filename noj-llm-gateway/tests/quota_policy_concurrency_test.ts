@@ -1,36 +1,21 @@
 /**
- * P5.3 政策/预占并发屏障：只使用本 run 的真实 PostgreSQL 与 Redis。
- *
- * 这里同时验证两个容易被“最终 revision 正确”掩盖的性质：
- * 1. 降额提交后开始的新预占读取新政策，而已冻结在 ledger 的调用仍按旧账本结算；
- * 2. 政策写入在预占边界持有共享 advisory lock 时确实处于 PostgreSQL 等待状态，
- *    释放边界后才提交，而不是依赖应用层 sleep 或偶然的调度顺序。
+ * 政策与 Redis 预占并发边界（使用本 run 的真实 PostgreSQL 与 Redis）。
  */
-import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1";
+import { assertEquals, assertRejects } from "jsr:@std/assert@^1";
 import IORedis from "ioredis";
 import { createDb } from "../src/db.ts";
 import { runMigrations } from "../src/db/migrate.ts";
 import type { EvalTokenPayload } from "../src/crypto.ts";
 import type { RedisClient } from "../src/redis.ts";
-import {
-  persistCallUsage,
-  settleCall,
-  withReservationLock,
-} from "../src/accounting.ts";
-import { enforceAndCount } from "../src/limits.ts";
+import { enforceAndCount, settleUsage } from "../src/limits.ts";
 import { TOKEN_REVOCATIONS_READY_KEY } from "../src/revocation.ts";
-import {
-  applyPolicyOperationTx,
-  emptyPolicyCaps,
-  readPolicyForReservation,
-} from "../src/policy-operations.ts";
+import { readCurrentPolicy, updatePolicy } from "../src/quota-policy.ts";
 import {
   gatewayTestDatabaseUrl as databaseUrl,
   gatewayTestRedisUrl as redisUrl,
   runRedisPrefix,
 } from "./integration-env.ts";
 
-/** 该用例只需 ioredis 的三项操作，避免 Deno 下默认导出类型解析漂移。 */
 type RedisConnection = {
   info(section: string): Promise<string>;
   set(key: string, value: string): Promise<unknown>;
@@ -52,17 +37,6 @@ interface Resources {
   schema: string;
   url: string;
   prefix: string;
-}
-
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => resolve = res);
-  return { promise, resolve };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -178,7 +152,6 @@ Deno.test({
         const redis: RedisClient = {
           ...r.redis,
           async eval(script, keys, args) {
-            // 只在身份预检查通过、SQL 预占已经登记后，实际 Lua 执行前注入竞态。
             if (JSON.parse(String(args[3] ?? "{}")).auth) {
               if (mode === "token_revoked") {
                 await r.connection.set(
@@ -208,9 +181,6 @@ Deno.test({
           Error,
           mode,
         );
-        const [ledger] = await r
-          .db`SELECT state FROM llm_call_ledger WHERE id = ${mode}`;
-        assertEquals(ledger.state, "denied");
         const day = new Date().toISOString().slice(0, 10);
         assertEquals(
           await r.redis.get(
@@ -225,60 +195,31 @@ Deno.test({
   },
 });
 
-function usage(id: string) {
-  return {
-    id,
-    domain_id: payload.domain_id,
-    submission_id: payload.submission_id,
-    attempt_id: payload.attempt_id,
-    problem_id: payload.problem_id,
-    user_id: payload.user_id,
-    provider_id: payload.provider_id,
-    model: "policy-model",
-    request_messages: [],
-    request_params: {},
-    prompt_tokens: 2,
-    completion_tokens: 3,
-    total_tokens: 5,
-    billed_total_tokens: 5,
-    estimated_cost: 2,
-    latency_ms: 1,
-    status: "ok",
-    prompt_hash: "policy-hash",
-    created_at: new Date().toISOString(),
-  };
-}
-
 const strictCaps = {
   day: { max_calls: 1, max_tokens: null, max_cost: null },
   month: { max_calls: null, max_tokens: null, max_cost: null },
 };
 
 Deno.test({
-  name: "P5.3 PG/Redis：降额后新预占受限、在途账本按冻结政策结算",
+  name: "PG/Redis：降额后新预占受限、已完成预占按实际用量结算",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
     const resources = await createResources();
     try {
-      await applyPolicyOperationTx(resources.db, {
-        operationId: "policy-concurrency-initial",
-        expectedRevision: 0,
-        caps: strictCaps,
-        actorId: "test",
-      });
+      const initial = await updatePolicy(resources.db, 0, strictCaps);
+      assertEquals(initial.ok, true);
 
       await enforceAndCount(resources.db, resources.redis, payload, {
         ...reserveOptions,
         callId: "policy-inflight",
       });
 
-      await applyPolicyOperationTx(resources.db, {
-        operationId: "policy-concurrency-lower",
-        expectedRevision: 1,
-        caps: { ...strictCaps, day: { ...strictCaps.day, max_calls: 0 } },
-        actorId: "test",
+      const lowered = await updatePolicy(resources.db, 1, {
+        ...strictCaps,
+        day: { ...strictCaps.day, max_calls: 0 },
       });
+      assertEquals(lowered.ok, true);
 
       await assertRejects(
         () =>
@@ -289,29 +230,21 @@ Deno.test({
         Error,
         "limit_exceeded",
       );
-      const [denied] = await resources.db`
-        SELECT state FROM llm_call_ledger WHERE id = 'policy-after-lower'
-      `;
-      assertEquals(denied.state, "denied");
 
-      // 新政策为 0 不能追溯改写已受理调用；settlement 的 limit/inc 来自 ledger 快照。
-      await persistCallUsage(
-        resources.db,
-        "policy-inflight",
-        usage("policy-inflight"),
-        5,
-        2,
-      );
+      await settleUsage(resources.db, resources.redis, payload, {
+        ...reserveOptions,
+        actualPromptTokens: 2,
+        actualCompletionTokens: 3,
+        actualBilledTotalTokens: 5,
+        actualCost: 2,
+      });
+      const day = new Date().toISOString().slice(0, 10);
       assertEquals(
-        await settleCall(resources.db, resources.redis, "policy-inflight"),
-        "ok",
+        await resources.redis.get(
+          "llm:domain:policy-school:domain::day:" + day + ":tokens",
+        ),
+        "5",
       );
-      const [settled] = await resources.db`
-        SELECT state, settlement_result
-        FROM llm_call_ledger WHERE id = 'policy-inflight'
-      `;
-      assertEquals(settled.state, "settled");
-      assertEquals(settled.settlement_result, "ok");
     } finally {
       await cleanup(resources);
     }
@@ -319,60 +252,24 @@ Deno.test({
 });
 
 Deno.test({
-  name: "P5.3 PG advisory lock：政策写入在预占边界释放前真实等待",
+  name: "PG 政策并发 CAS：同 revision 并发修改只有一个成功，其余冲突",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
     const resources = await createResources();
-    const entered = deferred<void>();
-    const release = deferred<void>();
-    let writer: Promise<unknown> | undefined;
     try {
-      const reservation = withReservationLock(resources.db, async (tx) => {
-        await readPolicyForReservation(tx);
-        entered.resolve();
-        await release.promise;
-      });
-      await entered.promise;
-
-      const writerDb = createDb(resources.url);
-      try {
-        writer = applyPolicyOperationTx(writerDb, {
-          operationId: "policy-advisory-writer",
-          expectedRevision: 0,
-          caps: emptyPolicyCaps(),
-          actorId: "test",
-        });
-
-        let waiting = false;
-        for (let attempt = 0; attempt < 50; attempt++) {
-          const rows = await resources.admin`
-            SELECT mode, granted
-            FROM pg_locks
-            WHERE locktype = 'advisory'
-              AND classid = 184789
-              AND objid = 4
-              AND mode = 'ExclusiveLock'
-          `;
-          if (rows.some((row) => row.granted === false)) {
-            waiting = true;
-            break;
-          }
-          await sleep(20);
-        }
-        assert(waiting, "政策写入应在共享预占 advisory lock 上等待");
-
-        release.resolve();
-        await reservation;
-        const result = await writer;
-        assertEquals((result as { status: string }).status, "applied");
-      } finally {
-        release.resolve();
-        await writer?.catch(() => undefined);
-        await writerDb.end({ timeout: 1 });
-      }
+      const results = await Promise.all(
+        Array.from({ length: 5 }, (_, index) =>
+          updatePolicy(resources.db, 0, {
+            day: { max_calls: index + 1, max_tokens: null, max_cost: null },
+            month: { max_calls: null, max_tokens: null, max_cost: null },
+          })),
+      );
+      assertEquals(results.filter((r) => r.ok).length, 1);
+      assertEquals(results.filter((r) => !r.ok).length, 4);
+      const current = await readCurrentPolicy(resources.db);
+      assertEquals(current.revision, 1);
     } finally {
-      release.resolve();
       await cleanup(resources);
     }
   },

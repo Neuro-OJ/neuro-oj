@@ -7,6 +7,7 @@
     "lint": "deno lint",
     "check": "deno fmt --check && deno lint && deno check src/",
     "build:cli": "deno compile -A --frozen --target x86_64-unknown-linux-gnu --output bin/noj-cli-linux-amd64 src/cli.ts",
+    "test:problem": "deno test -A src/problem/",
     "test:production": "deno test -A src/prod/"
   },
   "imports": {

@@ -35,9 +35,10 @@ LLM 调用网关，作为 evaluator 与外部 OpenAI 兼容 LLM API 之间的可
 
 ### LLM 默认配额 fallback（`NOJ_LLM_DEFAULT_*`）
 
-`SCOPE` ∈ `GLOBAL|USER|PROBLEM|USER_PROBLEM`，`WINDOW` ∈ `DAY|MONTH`，`FIELD` ∈
-`CALLS|TOKENS|COST`， 共 **24 个**变量，例如
-`NOJ_LLM_DEFAULT_PROBLEM_MONTH_COST`。
+`SCOPE` ∈ `GLOBAL|USER`，`WINDOW` ∈ `DAY|MONTH`，`FIELD` ∈ `CALLS|TOKENS`， 共
+**8 个**变量，例如 `NOJ_LLM_DEFAULT_GLOBAL_MONTH_TOKENS`。`problem`、
+`user_problem` 及 `*_COST` 缺行时使用网关内置默认值，或通过管理端
+`llm_quotas`（`/internal/quotas`）按精确维度配置。
 
 - **生效条件**：实例总额与默认域原有维度缺少精确配额记录时使用原有
   env/内置限制。 新 Domain 未配置的数值配额为
@@ -101,6 +102,9 @@ deno task db:generate # 使用时间戳前缀生成下一份增量迁移
   `principal_type='platform'` 与 `created_at >= since` 过滤）。
 - `GET /internal/quotas` — 配额列表
 - `POST /internal/quotas` — 新增或更新配额
+- `GET /internal/policy` — 读取实例配额政策与当前 `revision`
+- `PUT /internal/policy` — 乐观 revision CAS 更新实例政策（支持 `If-Match` 或
+  `X-Noj-Expected-Revision`）
 
 Provider 创建、更新、停用及配额写入都必须带 `If-Match`。新建使用 0；Provider
 和配额行的初始 revision 为 1，更新使用列表或详情中读取的 revision。更新和停用 在
@@ -153,66 +157,33 @@ TEST_REDIS_URL=redis://127.0.0.1:6379/15 deno task test
 - `NOJ_LLM_STORE_KEY` 泄露会解密所有 Provider Key；轮换后需重新加密已存 Key。
 - 真实上游 Key 不进入 evaluator 容器、日志或提交代码。
 
-## 调用账本与额度恢复
+## 额度结算与吊销屏障
 
-每次受理生成 `X-Noj-Call-Id`。`llm_call_ledger` 在上游调用前保存使用域、尝试及
-预占计数快照，已知实际用量与待结算快照同事务写入数据库。Redis 结算使用同一调用
-ID 的幂等标记；Lua 已执行但回复丢失、数据库提交失败时可以继续重放，保持额度只扣
-一次。快照保存原窗口与绝对失效时刻，延迟补算不会移到下一日/月。
-
-后台每 5 秒从数据库以 `FOR UPDATE SKIP LOCKED` 领取待结算记录，服务重启继续读取
-持久事实。Redis 暂时不可用时返回 503
-`accounting_pending`，实际用量已保存；恢复后 继续结算。预占基础设施故障返回 503
-`quota_unavailable`，与明确额度不足的 429 区分。 受理前检查 Redis 进程身份与共享
-ready 标记；整库丢失或重启恢复旧快照后先按账本
-重建，再受理新调用。存在无法重建的旧窗口时保持拒绝，等待明确建立测量基线。
-网络失败无法证明上游未计费，保留预估占用及 `unknown` 状态；进程退出留下的预占
-三分钟后也会列为未知，供治理核对，不自动重发上游。
+每次受理生成 `X-Noj-Call-Id`。调用上游前通过 Redis Lua 脚本原子检查分钟限流、
+token 吊销屏障与单次/共享额度并预占，上游返回后按实际 `billed_total_tokens`
+与费用通过 `settleUsage` 修正差额，并将调用审计写入 `llm_usage` 表。预占基础
+设施故障返回 503 `quota_unavailable`，与明确额度不足的 429 区分。网络失败或
+流式中断不自动重发上游，记录对应错误状态审计。
 
 评测 token 的吊销事实由 Core 的 PostgreSQL outbox 持有。Core 启动及周期补偿会
 恢复所有尚可能有效的吊销行（包括 done），再把当前 Redis `run_id` 写入
-`llm:revocations:ready:v1`。Gateway 在等待 Provider 槽位、政策锁后以及 Lua
-原子预占边界重新检查吊销和有效期；过期或吊销返回 401，恢复屏障缺失或属于旧 Redis
-世代返回 503 `revocations_unavailable`，不会转发上游或增加预占额度。 这要求 Core
-与 Gateway 协调升级并共用 Redis，服务账号须允许 `INFO server`。 Redis
-重启后应先等 Core 完成吊销恢复，再恢复 LLM 流量；单独启动 Gateway
-不能自动证明吊销投影完整。该屏障不进入容器健康检查，以避免 Compose
-启动依赖互等。
-
-记账 worker 连续 30 秒没有成功完成整轮处理时，`/health/ready` 返回
-`worker_stalled`，覆盖底层调用卡住而尚未抛错的情况。恢复一个完整成功轮次后才重新就绪。
-
-实例治理（服务凭据及 `X-Noj-Instance-Quota: 1`）可使用：
-
-- `GET /internal/accounting`：当前头指定域的待结算/未知定位；只返回
-  ID、状态与时间。
-- `POST /internal/accounting/reconcile`：从账本重建活动额度键；排他数据库锁与受理/
-  结算共享锁协调，避免覆盖并发调用。
-- `POST /internal/accounting/bootstrap`：旧开发窗口首次建立测量基线。扫描实际存在
-  的 Redis 计数及 TTL，扣除已进入新账本的用量，把旧平台域内维度映射至 main。
-  Redis 和 DB 之间发生失败时复用同一基线标记，不重复累加。
-
-旧审计没有预占快照，`reconcile` 会返回 409
-`accounting_legacy_window_requires_baseline`，保护原计数。先核对并执行明确的
-`bootstrap`；没有可测旧计数则返回
-`accounting_baseline_counts_missing`，未处理的新 调用状态则返回
-`accounting_baseline_unresolved_calls`，由平台治理核对后处理。基线
-只覆盖实际测得的键和值，不把丢失的 Redis 数值或旧上游账单猜成零。
-
-新 HTTP 请求生成新调用 ID；后台对同一笔结算重试的幂等性不代表上游支持重复 POST
-去重。完整账单仍以 Provider 记录为准。
+`llm:revocations:ready:v1`。Gateway 在等待 Provider 槽位后以及 Lua 原子预占边界
+重新检查吊销和有效期；过期或吊销返回 401，恢复屏障缺失或属于旧 Redis 世代返回
+503 `revocations_unavailable`，不会转发上游或增加预占额度。这要求 Core 与
+Gateway 协调升级并共用 Redis，服务账号须允许 `INFO server`。Redis 重启后应先 等
+Core 完成吊销恢复，再恢复 LLM 流量。
 
 ## 实例对各域的 LLM 上限
 
-Gateway 通过 `NOJ_CORE_INTERNAL_URL` 在每次调用前读取 core 内部
-`GET /api/v1/internal/llm/quota-caps`（同一服务凭据）。持久实例设置
-`domain_llm_quota_caps` 提供日/月 `max_calls`、`max_tokens`、`max_cost`，默认全
-`null`。Domain 配额与实例上限取较小值，平台降低配置后下一次调用即时生效；政策
-读取不可用时返回 503 `quota_policy_unavailable`，尚未预占或调用上游。
+Gateway 本地 `llm_policy` 单行持有实例对各域的日/月 `max_calls`、`max_tokens`、
+`max_cost` 上限（默认全 `null`），通过 `GET /internal/policy` 与
+`PUT /internal/policy`（`If-Match` / `X-Noj-Expected-Revision` 乐观 revision
+CAS） 管理。Domain 配额与实例上限取较小值；政策读取不可用时返回 503
+`quota_unavailable`， 尚未预占或调用上游。
 
 Domain 管理员保存配额时也检查该持久上限，不能用更大数值或 `null` 解除数值上限。
 域日/月总额度的当前有限维度只允许降低，换新 ID 也不能绕过；平台治理可在实例
 上限内提高。相同域窗口有多条记录时，各维度取最严格有限值，保留原记录；用户/
 题目分配额度仍可在总限制内调整。新域缺省配额为 `null`，默认域及实例原数值限制
-保留。成本额度为整数，单位与 管理员设置的 Provider 每 1K token
-单价一致，未固定为特定货币。
+保留。成本额度为整数，单位与管理员设置的 Provider 每 1K token 单价一致，未固定为
+特定货币。

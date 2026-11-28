@@ -31,7 +31,6 @@ export {
   type InstallStep,
   type InstallStepName,
   missingConfigError,
-  probeCosign,
 } from "./lifecycle/install.ts";
 export {
   type LifecycleBaseResult,
@@ -45,10 +44,7 @@ export {
 export { restart, start, stop } from "./lifecycle/start-stop.ts";
 export {
   update,
-  UPDATE_BACKUP_UNAVAILABLE_HINT,
   UPDATE_UP_TO_DATE_HINT,
-  type UpdateBackupContext,
-  type UpdateBackupResult,
   type UpdateMigrationContext,
   type UpdateOptions,
   type UpdateResult,
@@ -56,18 +52,6 @@ export {
   type UpdateSyncContext,
   upgrade,
 } from "./lifecycle/update.ts";
-export {
-  assessRollbackMigrationRisk,
-  buildRollbackPlan,
-  formatMigrationGuardError,
-  parseSemverMajorMinor,
-  rollback,
-  type RollbackBackupVerifyResult,
-  type RollbackOptions,
-  type RollbackPlanStep,
-  type RollbackPlanStepName,
-  type RollbackResult,
-} from "./lifecycle/rollback.ts";
 export {
   uninstall,
   UNINSTALL_ALL_CANCELLED_HINT,

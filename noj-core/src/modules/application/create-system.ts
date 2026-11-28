@@ -51,6 +51,7 @@ import {
 } from "../../shared/base/constants.ts";
 import { assertSchemaCompatible } from "../../shared/db/schema-compat.ts";
 import { restoreAttemptTokenRevocations } from "../evaluations/services/versioning/token-revocation.ts";
+import { registerAuthCacheInvalidationListener } from "../access/identity/index.ts";
 
 // 每次 Core 装配拥有独立的 SSE 流 scope：通过 createApp 显式注入，关闭时据此
 // 同步结束所有已建立长连接，让 server.shutdown() 能完成排空。连接只存在于当前
@@ -351,8 +352,9 @@ export async function startCore() {
 
     // 初始化 Redis Pub/Sub 事件订阅者（后台运行，用于 SSE 推送）
     backgroundTasks.add(initEventSubscriber());
-    // 系统设置跨副本失效监听必须归入同一任务组：停止时退订并等待在途 reload。
+    // 系统设置与鉴权跨副本失效监听必须归入同一任务组：停止时退订并等待在途清理。
     backgroundTasks.add(registerSettingsInvalidationListener());
+    backgroundTasks.add(registerAuthCacheInvalidationListener());
 
     // 启动 HTTP 服务（保留 server 句柄用于优雅关闭）
     server = Deno.serve({ port }, app.fetch);

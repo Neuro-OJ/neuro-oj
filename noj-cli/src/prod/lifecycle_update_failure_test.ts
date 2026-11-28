@@ -24,7 +24,7 @@ import {
   UpdateEvent,
 } from "./lifecycle_fixtures.ts";
 
-Deno.test("update --latest：最新 == 当前 → no-op（零 compose、零备份、零配置写入）", async () => {
+Deno.test("update --latest：最新 == 当前 → no-op（零 compose、零配置写入）", async () => {
   const dir = await makeInstalledDir({ NOJ_VERSION: "v0.9.5" });
   try {
     const before = await Deno.readTextFile(join(dir, ENV_FILE));
@@ -37,13 +37,8 @@ Deno.test("update --latest：最新 == 当前 → no-op（零 compose、零备�
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      warn: () => {},
       latest: true,
       fetcher: makeReleaseFetcher([readyUpdateRelease("v0.9.5")]),
-      backup: () => {
-        events.push({ kind: "backup", detail: "should-not-run" });
-        return Promise.resolve({ ok: true, path: null, error: null });
-      },
       syncFiles: () => {
         events.push({ kind: "sync", detail: "should-not-run" });
         return Promise.resolve();
@@ -54,9 +49,8 @@ Deno.test("update --latest：最新 == 当前 → no-op（零 compose、零备�
     assertEquals(result.noOp, true);
     assertEquals(result.from, "v0.9.5");
     assertEquals(result.to, "v0.9.5");
-    assertEquals(result.backupPath, null);
     assertEquals(result.filesSynced, false);
-    assertEquals(events, [], "no-op 必须零 compose / 零备份 / 零同步");
+    assertEquals(events, [], "no-op 必须零 compose / 零同步");
     assertEquals(
       await Deno.readTextFile(join(dir, ENV_FILE)),
       before,
@@ -81,7 +75,6 @@ Deno.test("update --latest：0.9.5（无 v）与 v0.9.5 视为同一版本 → n
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      warn: () => {},
       latest: true,
       fetcher: makeReleaseFetcher([readyUpdateRelease("v0.9.5")]),
     });
@@ -111,10 +104,7 @@ Deno.test("update --latest：有新版本 → 同步文件、升级、最后才�
       io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       latest: true,
       fetcher: makeReleaseFetcher([readyUpdateRelease("v0.10.0")]),
       syncFiles: (context) => {
@@ -124,8 +114,6 @@ Deno.test("update --latest：有新版本 → 同步文件、升级、最后才�
           committedDuringUpgrade = text;
         });
       },
-      backup: () =>
-        Promise.resolve({ ok: true, path: "/tmp/x.nojbackup", error: null }),
     });
 
     assertEquals(result.exitCode, 0, result.error ?? "");
@@ -158,20 +146,12 @@ Deno.test("update --latest：升级成功 → 提交 .env.prod（仅改 NOJ_VERS
       io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      // 进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE：回填门**只**读进程环境，
-      // 故此时不回填 .env.prod，对配置的逐字节断言才成立。
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       latest: true,
       fetcher: makeReleaseFetcher([readyUpdateRelease("v0.10.0")]),
       syncFiles: () => Promise.resolve(),
-      backup: () =>
-        Promise.resolve({ ok: true, path: "/tmp/x.nojbackup", error: null }),
     });
 
-    // 验签在 NOJ_ENFORCE_IMAGE_SIGNATURES=false 下跳过 → 升级成功
     assertEquals(result.exitCode, 0, result.error ?? "");
     assertEquals(result.to, "v0.10.0");
     assertEquals(await configuredVersion(envFile), "v0.10.0");
@@ -197,26 +177,25 @@ Deno.test("update --latest：升级失败 → .env.prod 逐字节不变且暂存
     const { io, stderr } = captureRenderIO();
     const result = await update({
       dir,
-      runner: makeUpdateRunner(events),
+      runner: makeUpdateRunner(
+        events,
+        (args) =>
+          args.includes("pull")
+            ? { code: 1, stderr: "pull failed" }
+            : undefined,
+      ),
       io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      // 进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE：回填门**只**读进程环境，
-      // 故此时不回填 .env.prod，对配置的逐字节断言才成立。
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       latest: true,
       fetcher: makeReleaseFetcher([readyUpdateRelease("v0.10.0")]),
       syncFiles: () => Promise.resolve(),
-      backup: () =>
-        Promise.resolve({ ok: false, path: null, error: "备份失败" }),
     });
 
     assertEquals(result.exitCode, 1);
     assertEquals(await Deno.readTextFile(envFile), before);
-    assertStringIncludes(stderr.join(""), "备份失败");
+    assertStringIncludes(stderr.join(""), "pull failed");
     const names: string[] = [];
     for await (const entry of Deno.readDir(dir)) names.push(entry.name);
     assertEquals(
@@ -243,7 +222,6 @@ Deno.test("update --latest：Release 查询失败 → 退出码 1 且零副作�
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      warn: () => {},
       latest: true,
       fetcher: () => Promise.resolve(new Response("{}", { status: 500 })),
     });
@@ -270,7 +248,6 @@ Deno.test("update --latest：无资产就绪版本 → 报错且不改配置", a
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      warn: () => {},
       latest: true,
       fetcher: makeReleaseFetcher([
         { tag_name: "v0.10.0", draft: false, prerelease: false, assets: [] },
@@ -295,7 +272,6 @@ Deno.test("update：缺 .env.prod → 明确报错且零 compose", async () => {
       io,
       color: NO_COLOR,
       processEnv: {},
-      warn: () => {},
     });
     assertEquals(result.exitCode, 1);
     assertStringIncludes(result.error ?? "", "未找到生产配置");
@@ -318,7 +294,6 @@ Deno.test("update：.env.prod 缺 NOJ_VERSION → 明确报错且零 compose", a
       io,
       color: NO_COLOR,
       processEnv: {},
-      warn: () => {},
     });
     assertEquals(result.exitCode, 1);
     assertStringIncludes(result.error ?? "", "生产配置缺少 NOJ_VERSION");
@@ -328,7 +303,7 @@ Deno.test("update：.env.prod 缺 NOJ_VERSION → 明确报错且零 compose", a
   }
 });
 
-Deno.test("update：前置校验失败（缺 compose 文件）→ 不备份、不 pull", async () => {
+Deno.test("update：前置校验失败（缺 compose 文件）→ 不 pull", async () => {
   const dir = await makeInstalledDir({ NOJ_VERSION: "v0.9.5" });
   try {
     await Deno.remove(join(dir, COMPOSE));
@@ -341,12 +316,7 @@ Deno.test("update：前置校验失败（缺 compose 文件）→ 不备份、�
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      warn: () => {},
       syncFiles: () => Promise.resolve(),
-      backup: () => {
-        events.push({ kind: "backup", detail: "should-not-run" });
-        return Promise.resolve({ ok: true, path: null, error: null });
-      },
     });
     assertEquals(result.exitCode, 1);
     assertStringIncludes(result.error ?? "", "找不到生产 Compose 文件");
@@ -356,7 +326,7 @@ Deno.test("update：前置校验失败（缺 compose 文件）→ 不备份、�
   }
 });
 
-Deno.test("update：文件同步失败 → 退出码 1，不备份、不 pull，暂存配置被清理", async () => {
+Deno.test("update：文件同步失败 → 退出码 1，不 pull，暂存配置被清理", async () => {
   const dir = await makeInstalledDir({ NOJ_VERSION: "v0.9.5" });
   try {
     const envFile = join(dir, ENV_FILE);
@@ -370,14 +340,9 @@ Deno.test("update：文件同步失败 → 退出码 1，不备份、不 pull，
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      warn: () => {},
       latest: true,
       fetcher: makeReleaseFetcher([readyUpdateRelease("v0.10.0")]),
       syncFiles: () => Promise.reject(new Error("同步失败：HTTP 404")),
-      backup: () => {
-        events.push({ kind: "backup", detail: "should-not-run" });
-        return Promise.resolve({ ok: true, path: null, error: null });
-      },
     });
     assertEquals(result.exitCode, 1);
     assertStringIncludes(result.error ?? "", "同步失败：HTTP 404");
@@ -408,15 +373,8 @@ Deno.test("update：compose pull 失败 → 退出码 1，且不执行 up", asyn
       io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      // 进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE：回填门**只**读进程环境，
-      // 故此时不回填 .env.prod，对配置的逐字节断言才成立。
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       syncFiles: () => Promise.resolve(),
-      backup: () =>
-        Promise.resolve({ ok: true, path: "/tmp/x.nojbackup", error: null }),
     });
     assertEquals(result.exitCode, 1);
     assertStringIncludes(result.error ?? "", "pull failed");
@@ -425,14 +383,12 @@ Deno.test("update：compose pull 失败 → 退出码 1，且不执行 up", asyn
       false,
       "拉取失败后不得启动服务",
     );
-    // 备份路径如实回传（备份确实做过）
-    assertEquals(result.backupPath, "/tmp/x.nojbackup");
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
 });
 
-Deno.test("update：健康检查失败 → 退出码 1 且回传备份路径", async () => {
+Deno.test("update：健康检查失败 → 退出码 1", async () => {
   const dir = await makeInstalledDir({ NOJ_VERSION: "v0.9.5" });
   try {
     const events: UpdateEvent[] = [];
@@ -449,19 +405,11 @@ Deno.test("update：健康检查失败 → 退出码 1 且回传备份路径", a
       io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      // 进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE：回填门**只**读进程环境，
-      // 故此时不回填 .env.prod，对配置的逐字节断言才成立。
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       syncFiles: () => Promise.resolve(),
-      backup: () =>
-        Promise.resolve({ ok: true, path: "/tmp/x.nojbackup", error: null }),
     });
     assertEquals(result.exitCode, 1);
     assertEquals(result.error, WAIT_FAILURE_HINT);
-    assertEquals(result.backupPath, "/tmp/x.nojbackup");
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
@@ -474,13 +422,8 @@ Deno.test("upgrade：是 update 的别名，行为逐字一致", async () => {
       runner: makeUpdateRunner([]),
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       syncFiles: () => Promise.resolve(),
-      backup: () =>
-        Promise.resolve({ ok: true, path: "/tmp/x.nojbackup", error: null }),
     };
     const viaUpdate = await update({
       ...shared,
@@ -497,7 +440,6 @@ Deno.test("upgrade：是 update 的别名，行为逐字一致", async () => {
     assertEquals(viaUpgrade.to, viaUpdate.to);
     assertEquals(viaUpgrade.latest, false);
     assertEquals(viaUpgrade.filesSynced, viaUpdate.filesSynced);
-    assertEquals(viaUpgrade.backupPath, viaUpdate.backupPath);
     // --latest 透传见 lifecycle_update_test.ts「upgrade 别名保留 --latest」。
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -521,19 +463,12 @@ Deno.test("update：默认 syncFiles 用 downloadReleaseFiles（overwrite:true�
       io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      // 进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE：回填门**只**读进程环境，
-      // 故此时不回填 .env.prod，对配置的逐字节断言才成立。
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       fetcher: makeFetcher(calls, fetchEvents),
-      backup: () =>
-        Promise.resolve({ ok: true, path: "/tmp/x.nojbackup", error: null }),
     });
 
     assertEquals(result.exitCode, 0, result.error ?? "");
-    assertEquals(calls.length, 6, "必须下载 3 个资产 + 3 个 .sha256");
+    assertEquals(calls.length, 4, "必须下载 2 个资产 + 2 个 .sha256");
     // 资产以 overwrite:true 重新拉取（既有 compose 存在也不被拒绝）
     assertEquals(
       await Deno.readTextFile(join(dir, COMPOSE)),
@@ -561,15 +496,8 @@ Deno.test("update --json：stdout 只有 JSON 文档，人类文字改道 stderr
       color: NO_COLOR,
       args: ["--json"],
       socketExists: SOCKET_PRESENT,
-      // 进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE：回填门**只**读进程环境，
-      // 故此时不回填 .env.prod，对配置的逐字节断言才成立。
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       syncFiles: () => Promise.resolve(),
-      backup: () =>
-        Promise.resolve({ ok: true, path: "/tmp/x.nojbackup", error: null }),
     });
 
     assertEquals(result.exitCode, 0, result.error ?? "");
@@ -584,7 +512,6 @@ Deno.test("update --json：stdout 只有 JSON 文档，人类文字改道 stderr
           noOp: false,
           latest: false,
           filesSynced: true,
-          backupPath: "/tmp/x.nojbackup",
           error: null,
         },
         null,
@@ -612,7 +539,6 @@ Deno.test("update --latest --json：no-op 也输出唯一 JSON 文档", async ()
       args: ["--json"],
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      warn: () => {},
       latest: true,
       fetcher: makeReleaseFetcher([readyUpdateRelease("v0.9.5")]),
     });
@@ -628,7 +554,6 @@ Deno.test("update --latest --json：no-op 也输出唯一 JSON 文档", async ()
           noOp: true,
           latest: true,
           filesSynced: false,
-          backupPath: null,
           error: null,
         },
         null,
@@ -641,7 +566,7 @@ Deno.test("update --latest --json：no-op 也输出唯一 JSON 文档", async ()
   }
 });
 
-Deno.test("update：升级时 prepare_and_check 与 install 同源（六步前置含 compose config）", async () => {
+Deno.test("update：升级时 prepare_and_check 与 install 同源（前置含 compose config）", async () => {
   const dir = await makeInstalledDir({ NOJ_VERSION: "v0.9.5" });
   try {
     const events: UpdateEvent[] = [];
@@ -652,15 +577,8 @@ Deno.test("update：升级时 prepare_and_check 与 install 同源（六步前�
       io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      // 进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE：回填门**只**读进程环境，
-      // 故此时不回填 .env.prod，对配置的逐字节断言才成立。
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       syncFiles: () => Promise.resolve(),
-      backup: () =>
-        Promise.resolve({ ok: true, path: "/tmp/x.nojbackup", error: null }),
     });
     const config = events.findIndex((e) => e.detail.includes("config --quiet"));
     assert(config >= 0, "必须跑 compose config 前置校验");

@@ -16,8 +16,8 @@
 1. 先看下文「1. 前置条件」确认主机满足要求；
 2. 照「2. 安装」下载并运行 `noj-cli install`；
 3. 用「4. 日常运维」里的命令管理服务；
-4. 需要升级/回滚/备份时看「5. 升级与回滚」及「5.1
-   备份、文件校验与恢复」。 :::
+4. 需要升级、版本回退或备份时看「5. 升级与回退」及「5.1
+   数据备份、校验与恢复」。 :::
 
 ## 1. 前置条件
 
@@ -99,18 +99,15 @@ CI、远程管道）或显式 `--non-interactive` 时不会进入
    主密钥等）； 已存在则**逐字节保留**，不做覆盖；
 3. 在 TTY 下进入配置向导（网站地址、HTTP/HTTPS、邮件服务、是否启用 Judge）。
    非交互环境必须显式提供配置，否则**报错且零写入**；
-4. 解析备份口令（`--passphrase-file` / 环境变量 / `.env.prod` 三选一）；
-5. 校验生产配置（env 文件 / 权限 / 必填值 / Judge socket / 端口 / Compose
+4. 校验生产配置（env 文件 / 权限 / 必填值 / Judge socket / 端口 / Compose
    解析）；
-6. 校验镜像签名（仅在 `NOJ_ENFORCE_IMAGE_SIGNATURES` 开启时）；
-7. 拉取镜像 → 等待健康检查 → 记录部署元数据 → 安装 `<dir>/bin/noj-cli` → 注册
-   PATH 命令。
+5. 拉取镜像 → 等待健康检查 → 安装 `<dir>/bin/noj-cli` → 注册 PATH 命令。
 
 > **资产前置**：所选 Release 必须同时包含 CLI 二进制、校验文件与两个部署文件。
 > 缺少任一资产时**明确报错**，不会混用不同版本（issue #431 的过滤规则）。
 
 重复执行 `install` 时，若目标目录已是 NOJ 安装目录，会保留
-`.env.prod`、备份与数据卷； 若 `.env.prod` 权限不是
+`.env.prod` 与数据卷；若 `.env.prod` 权限不是
 `600`/`400`，安装会**在任何写入之前拒绝**。
 
 ### 环境检查
@@ -134,10 +131,9 @@ Docker daemon（这是有意的边界：自动安装 daemon 需要 root
    候选版形如 `vX.Y.Z-rc.N` / `vX.Y.Z-alpha.N` / `vX.Y.Z-beta.N`）。
 2. `release.yml` 只监听 `prereleased` 事件（不监听
    `published`，避免同一次预发布触发两条流水线）：构建 7 个候选镜像 → 漏洞扫描 →
-   签名 / SBOM / 来源证明 → 验证 digest 与 smoke test → 上传同版本 `noj-cli`
+   SBOM / 来源证明 → 验证 digest 与 smoke test → 上传同版本 `noj-cli`
    二进制、`docker-compose.prod.yml`、`env.prod.example` 及各自的 `.sha256` 校验文件（VS Code 扩展已拆出至独立仓库 `Neuro-OJ/noj-vscode` 单独发版）。
-3. 全部门禁与资产上传通过后，工作流最后的 `publish-release` 任务生成并上传
-   `release-set.json`（及 `.sha256`），再按标签格式执行收尾：
+3. 全部门禁与资产上传通过后，工作流最后的 `publish-release` 任务按标签格式执行收尾：
    - **稳定标签（`vX.Y.Z`）**：将 Release
      转正为正式版本（`--draft=false
      --prerelease=false --latest`），`/releases/latest`
@@ -147,8 +143,7 @@ Docker daemon（这是有意的边界：自动安装 daemon 需要 root
      或设为 `--latest`，从而避免存量 `v0.10.x` 节点的 `noj-cli update --latest`
      或默认 `install` 误选到 `v0.11.0-rc.1`。
 
-由此保证：`/releases/latest` 指向的版本一定具备同版本镜像、CLI 资产与
-`release-set.json` 校验文件。`noj-cli install`（省略 `--ref`）与
+由此保证：`/releases/latest` 指向的版本一定具备同版本镜像与 CLI/部署资产。`noj-cli install`（省略 `--ref`）与
 `update --latest` 自动选择版本时只接受非 draft、非 prerelease 且资产齐备的
 Release（历史已转正的如 `v0.10.4-rc.1` 保持向后兼容，而自 `v0.11` 起 RC 等预发布
 后缀始终保持 `prerelease=true`，需显式使用 `--ref vX.Y.Z-rc.N` 安装）。
@@ -171,35 +166,21 @@ Release（历史已转正的如 `v0.10.4-rc.1` 保持向后兼容，而自 `v0.1
 | `JUDGE_ENABLED`                        | 是否启动 Judge，默认 `true`                                                                                                   |
 | `JUDGE_DOCKER_SOCKET`                  | Judge 专用 rootless Docker socket；禁止使用宿主机默认 socket                                                                  |
 | `NGINX_PORT`                           | 对外端口，默认 `8080`                                                                                                         |
-| `NOJ_ENFORCE_IMAGE_SIGNATURES`         | 默认 `false`；只有主动开启时才需要 Cosign                                                                                     |
 
 容器内 Nginx 只处理 HTTP。使用 HTTPS 时，应在宝塔、宿主机 Nginx、Caddy
 或云负载均衡中终止 TLS， 再转发到 `127.0.0.1:8080`。脚本不会自动申请或安装证书。
 
-### 3.1 沙箱镜像签名与专网赛事环境配置（SC-02）
+### 3.1 镜像来源证明与离线/专网赛事环境校验
 
-在生产与赛事环境中，沙箱镜像（`noj-evaluator-python`、`noj-solution-python`
-等）的完整性校验分为两种典型模式：
+Release 工作流为 7 个官方容器镜像推送了 GitHub Build Provenance Attestation 与 SBOM。联网校验可在具备 GitHub CLI 的主机使用 `gh attestation verify oci://ghcr.io/neuro-oj/<image>:<tag> --owner Neuro-OJ`；在离线/专网现场赛事环境，请按以下规范操作：
 
-1. **公网/联网高安全环境（强启 Cosign 验签）**：
-   - 将 `NOJ_ENFORCE_IMAGE_SIGNATURES=true` 写入 `.env.prod`。
-   - 配置 `NOJ_COSIGN_CERTIFICATE_IDENTITY_REGEXP`（如
-     `^https://github\.com/xyber-nova/neuro-oj/\.github/workflows/release\.yml@refs/tags/v.*$`）与
-     `NOJ_COSIGN_CERTIFICATE_OIDC_ISSUER=https://token.actions.githubusercontent.com`。
-   - `noj-cli verify` 将调用 `cosign verify` 强校验 GitHub Actions 无密钥 OIDC
-     签名。
-
-2. **离线/专网现场赛事环境（无法连接公网 OIDC 服务）**：
-   - 维持默认 `NOJ_ENFORCE_IMAGE_SIGNATURES=false`。
-   - **离线安全操作规范**：
-     - 在有网络的构建机上拉取官方 Release 镜像并校验 digest，执行 `docker save`
-       导出 `.tar`；
-     - 连同 Release 页面公布的 SHA-256
-       校验和文件，通过受信任介质拷贝至专网服务器；
-     - 校验介质文件 SHA-256 后，在专网服务器执行 `docker load -i <image.tar>`
-       灌装到 Judge 专属 Rootless Docker Daemon 中；
-     - 检查 `docker images --digests` 确认与官方发布的 digest
-       一致，防止赛事期间未授权镜像篡改。
+- **离线安全操作规范**：
+  - 在有网络的构建机上拉取官方 Release 镜像并核对摘要，执行 `docker save`
+    导出 `.tar`；
+  - 连同镜像 digest 记录与 SHA-256 校验和，通过受信任介质拷贝至专网服务器；
+  - 校验介质文件 SHA-256 后，在专网服务器执行 `docker load -i <image.tar>`
+    灌装到 Judge 专属 Rootless Docker Daemon 中；
+  - 检查 `docker images --digests` 确认与官方发布的 digest 一致，防止赛事期间未授权镜像篡改。
 
 ## 4. 日常运维
 
@@ -213,15 +194,8 @@ noj-cli logs judge --follow   # 持续查看 Judge 日志
 noj-cli start                 # 启动服务
 noj-cli stop                  # 停止服务但保留数据
 noj-cli restart               # 重启服务
-noj-cli backup create         # 创建备份快照（backup 必须带子命令）
-noj-cli backup list           # 列出已有备份
-noj-cli verify                # 校验配置和镜像
 noj-cli config check          # 只检查配置，不改变服务
 ```
-
-::: tip `backup` 必须带子命令 `noj-cli backup`
-本身不创建备份，只打印用法错误。创建用 `noj-cli backup create`，另有 `verify` /
-`list` / `prune` / `restore` 子命令。 :::
 
 如果 `noj-cli` 尚未加入 PATH，可以直接调用安装目录内的二进制：
 
@@ -229,7 +203,7 @@ noj-cli config check          # 只检查配置，不改变服务
 /opt/neuro-oj/bin/noj-cli status
 ```
 
-## 5. 升级与回滚
+## 5. 升级与回退
 
 固定版本升级：
 
@@ -253,23 +227,20 @@ noj-cli update --latest
 > `update --latest` 的节点请先停用该任务。
 
 `update --latest` 与安装器使用同一过滤规则（issue #431）：只选择非 draft、非
-prerelease 且资产中包含 `noj-cli-linux-amd64`、两个部署文件、`release-set.json`
-及各自 `.sha256` 的
-Release，保证安装与升级使用同一版本集合，不会选中资产未就绪的 版本；保持
+prerelease 且资产中包含 `noj-cli-linux-amd64`、两个部署文件及各自 `.sha256` 的
+Release，保证安装与升级使用同一版本集合，不会选中资产未就绪的版本；保持
 `prerelease=true` 的 RC / 测试版（如 `v0.11.0-rc.1`）也不会被自动选中。
 
-升级前会创建并校验备份，拉取镜像，执行数据库迁移并等待健康检查；不会删除数据卷。若失败，
-先查看 `noj-cli status` 和 `noj-cli logs`，再把 `NOJ_VERSION`
-改回上一个已验证版本并执行 `noj-cli update`。
+升级前请先自行备份数据库与对象存储（见 5.1 节）。升级过程会同步部署文件、拉取镜像、排空并执行数据库迁移、等待健康检查，不会删除数据卷。若需要回退应用版本：
+1. 查看 `noj-cli status` 与 `noj-cli logs` 确认故障原因；
+2. 仅当确认新旧版本 schema 兼容时，可将 `.env.prod` 中的 `NOJ_VERSION` 改回上一已验证版本并执行 `noj-cli update`；
+3. 若涉及不可逆迁移或数据异常，请结合 5.1 节在停止服务后先恢复 PostgreSQL 与 MinIO 备份，再将 `NOJ_VERSION` 改回上一版本并启动。
+
 数据库迁移只追加，不会自动回滚，因此跨大版本升级前必须确认迁移兼容性。
-注意：切回镜像标签不是数据库回滚；迁移只增不减，回退版本前需按迁移清单人工评估。
 
-### 升级与备份前的磁盘空间
+### 升级前的磁盘空间
 
-`backup create`（含 `update` 的升级前备份）只做一项硬下限检查：备份目录所在分区
-可用空间低于 `--min-free-mb`（或进程环境变量 `NOJ_BACKUP_MIN_FREE_MB`，默认
-`1024 MiB`）即中止。快照经 `tar | zstd | gpg` 流式直出，启动前会清理上次异常中断
-遗留的 staging/临时产物。升级前请自行用 `df -h` 确认备份分区与 Docker 数据目录
+升级前请自行用 `df -h` 确认备份分区与 Docker 数据目录
 （<span v-pre>`docker info --format '{{.DockerRootDir}}'`</span>）至少留有
 「数据量 + 约 4 GiB 镜像」的余量。
 
@@ -315,8 +286,7 @@ deno task preflight -- --json /tmp/noj-preflight.json
 数据**。报告包含迁移位置、旧 `U` 型题与比赛的数量及标识、相关依赖计数和遗留列
 提示。退出码：`0` 未命中阻塞、`2` 命中阻塞（迁移会中止）、`1` 预检本身失败。
 
-> **预检报告不是备份。** 它只用于决策，不能替代 `noj-cli backup create`、
-> `noj-cli backup verify`。
+> **预检报告不是备份。** 它只用于决策，升级前仍须先完成 5.1 节的数据库与对象存储备份。
 
 #### 新装 runbook
 
@@ -355,7 +325,7 @@ gateway / UI / IDE / CLI 的协调升级**，新旧评测协议**不能混跑**�
 1. 确认 CI、迁移演练与完整验收通过（含 `noj-core` 迁移安全、`noj-tests` E2E）；
 2. 进入维护窗口：停止新提交与题目编辑（可临时把站点切到维护公告）；
 3. 排空 Judge 队列与活动评测（`noj-cli status` / Redis 队列为空）；
-4. 备份数据库与对象存储（`noj-cli backup create`，并 `backup verify`）；
+4. 按 5.1 节备份 PostgreSQL、MinIO 对象存储与 `.env.prod`；
 5. 同步升级全部服务到同一版本（`noj-cli update` 会拉齐 core/judge/gateway/ui
    镜像）；
 6. 核对迁移结果：
@@ -368,10 +338,9 @@ gateway / UI / IDE / CLI 的协调升级**，新旧评测协议**不能混跑**�
 8. 全题型冒烟 + 正式成绩读取验证（题库详情/竞赛榜/个人主页/提交详情各取一条）；
 9. 恢复访问。
 
-**回滚**：只能使用升级前备份 + 同版本服务组合（`noj-cli backup restore` 或
-`backup verify --deep` 校验过的快照）。**不能**只回退 core 二进制去读新
+**回退**：只能使用升级前备份 + 同版本服务组合（先恢复 `pg_dump` 与对象存储备份，再将 `NOJ_VERSION` 改回旧版本启动）。**不能**只回退 core 镜像去读新
 schema——迁移只追加 （`0105` 删 `evaluation_results`、`0107` 删
-`objective_questions`），旧版本代码会引用 已删除的表。
+`objective_questions`），旧版本代码会引用已删除的表。
 
 > 迁移链（本次发布）：`0102` 建表 → `0103` 基线 V1 + 既有结果转尝试 → `0104`
 > 重建 `user_rankings` 视图 → `0105` 删 `evaluation_results` → `0106`
@@ -445,37 +414,52 @@ schema——迁移只追加 （`0105` 删 `evaluation_results`、`0107` 删
 详细政策与资源上限见[工作空间部署与治理](./workspace-deployment.md)，域内
 操作见[配置本域 LLM](../features/workspaces.md#配置本域-llm)。
 
-## 5.1 备份、文件校验与恢复
+## 5.1 数据备份、校验与恢复 {#51-数据备份校验与恢复}
 
-| 层级     | 命令                            | 证明的内容                                                                 |
-| -------- | ------------------------------- | -------------------------------------------------------------------------- |
-| 备份     | `noj-cli backup create`         | PostgreSQL/Redis/MinIO/加密环境文件已写入单个 `.nojbackup`                 |
-| 文件校验 | `noj-cli backup verify`         | 快照完整、口令可用、dump 结构可解析（`--deep` / `--payload-sha` 逐档加深） |
-| 恢复     | `noj-cli backup restore <快照>` | 恢复到已停止的 Compose 环境（省略 `--confirm` 为只规划的 dry-run）         |
+`noj-cli` 专注于安装与 Docker Compose 生命周期运维；生产备份建议直接使用成熟标准工具组合：
 
-`backup verify` 只做**文件级**校验，**不能**证明业务可恢复。需要业务级验收时，
-请在一台独立主机上 `install` 同版本后执行 `backup restore --confirm`，再人工
-完成登录、题目读取与一次评测。
+1. **PostgreSQL 逻辑备份与校验（`pg_dump -Fc` / `pg_restore`）**：
 
-::: danger 口令遗失 = 备份不可恢复 备份快照与 GPG
-解密口令文件必须异地独立保存；口令丢失时快照无法恢复，
-任何恢复验收都无法弥补。建议每季度以及在重要迁移前在独立主机上做一次恢复验收。 :::
+   ```bash
+   mkdir -p /var/backups/noj
+   docker compose --env-file /opt/neuro-oj/.env.prod -f /opt/neuro-oj/docker-compose.prod.yml \
+     exec -T postgres pg_dump -U "${POSTGRES_USER:-postgres}" -Fc "${POSTGRES_DB:-noj}" \
+     > "/var/backups/noj/pg-$(date +%F-%H%M).dump"
+
+   # 文件级校验：验证归档目录完整可读
+   pg_restore --list /var/backups/noj/pg-<ts>.dump > /dev/null
+   ```
+
+2. **MinIO 对象存储与配置备份（`mc mirror` / `restic`）**：
+
+   ```bash
+   # 将题包/提交对象与 .env.prod（权限 600）同步到异地目录或加密 restic 仓库
+   mc mirror --overwrite local/noj-support-packages /var/backups/noj/minio/
+   cp -p /opt/neuro-oj/.env.prod /var/backups/noj/env.prod.bak
+
+   # 或使用 restic 做去重加密异地归档：
+   restic backup /var/backups/noj /opt/neuro-oj/.env.prod
+   ```
+
+3. **恢复流程**：
+   - 先执行 `noj-cli stop --dir /opt/neuro-oj`，如有跨版本 schema 变更需先将 `.env.prod` 中的 `NOJ_VERSION` 改回与备份一致的旧版本；
+   - 仅启动基础设施容器：`docker compose --env-file /opt/neuro-oj/.env.prod -f /opt/neuro-oj/docker-compose.prod.yml up -d postgres minio`；
+   - 执行 `pg_restore --clean --if-exists` 导入数据库 dump，并用 `mc mirror --overwrite /var/backups/noj/minio/ local/noj-support-packages` 还原对象存储；
+   - 最后执行 `noj-cli start --dir /opt/neuro-oj` 并按业务关键路径验收。
+
+> `pg_restore --list` 与 `restic check` 只做文件级校验，不能证明业务可恢复。建议每季度以及重大迁移前在独立主机上 `install` 同版本并完整恢复验证。
 
 ### 5.2 定期备份调度与 RPO
 
-noj-cli 不再管理 crontab。生产安装完成后，请用系统 cron（或 systemd timer）为
-安装用户注册每日备份任务，例如：
+生产安装完成后，请用系统 cron（或 systemd timer）注册每日备份任务，例如：
 
 ```cron
-15 2 * * * cd /opt/neuro-oj && NOJ_BACKUP_PASSPHRASE_FILE=/etc/noj/backup-passphrase ./bin/noj-cli backup create >> backups/backup-cron.log 2>&1
+15 2 * * * /usr/local/bin/noj-backup.sh >> /var/log/noj-backup.log 2>&1
 ```
 
-建议把备份目录和口令文件放在独立磁盘/主机，并由监控检查
-`noj_backup_last_success_unix_time`；任务失败时应立即检查日志和磁盘空间。
+建议把备份落盘目录或 `restic` 仓库放在独立磁盘/异地对象存储，并配合 `node_exporter` textfile collector 暴露备份时间戳；任务失败时应立即检查日志和磁盘空间。
 
-每日快照将 RPO 控制在约 24
-小时以内，但无法保证精确上限：任务失败、主机离线或异地复制延迟 都会扩大实际
-RPO。正式验收仍须记录最近快照时间、RPO、RTO 以及备份是否异地保存。
+每日快照将 RPO 控制在约 24 小时以内，但任务失败、主机离线或异地复制延迟都会扩大实际 RPO。正式验收仍须记录最近快照时间、RPO、RTO 以及备份是否异地保存。
 
 ## 6. 卸载
 
@@ -488,18 +472,16 @@ noj-cli uninstall --all --yes
 ```
 
 ::: danger 不可逆：`uninstall --all` 完全删除会连同 PostgreSQL、Redis、MinIO
-数据卷、备份与安装目录一并删除， **无法恢复**。普通卸载（不带
+数据卷与安装目录一并删除， **无法恢复**。普通卸载（不带
 `--all`）只删容器/网络/本地镜像，要求交互输入 `UNINSTALL`；完全删除要求输入
-`DELETE ALL` 或使用 `--yes`。 执行前请务必确认备份已保存到其他位置。 :::
+`DELETE ALL` 或使用 `--yes`。 执行前请务必确认外部备份已保存到其他位置。 :::
 
 ## 7. CLI 配置模式与源码运行
 
-`noj-cli install/start/stop/status/update/uninstall/logs/backup/verify/config check`
+`noj-cli install/start/stop/status/update/uninstall/logs/check/config check`
 管理 `.env.prod` 生产部署； 全部运维能力由 `noj-cli` 的 TS
 实现直接完成（`src/prod/`），不再经任何 bash 脚本转发，
 因此配置、服务名与数据卷与旧版本完全一致。
-`noj-cli backup restore <快照> --confirm` 要求目标 Compose
-服务已停止；`backup verify` 用于校验快照。
 
 `deploy`/`maintain`/`stack`/`run-server` 与它们使用的 `noj-deploy.json` /
 `noj-secrets.json` 已移除；`noj-cli` 只管理 `.env.prod` 安装。

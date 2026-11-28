@@ -128,10 +128,19 @@ function isSafeOiPath(value: unknown): value is string {
     );
 }
 
+/** 历史已发布 WASM 题允许的最大累计测试点总时限（ms）。 */
+export const LEGACY_WASM_MAX_TOTAL_TIME_MS = 300_000;
+
+export interface ValidateOiRuntimeConfigOptions {
+  /** 仅用于存量已发布 WASM 题归一化执行/重测兼容，允许总时限上限放宽至 300s。 */
+  allowLegacyWasmBudget?: boolean;
+}
+
 /** 校验 OI 题目运行配置。 */
 export function validateOiRuntimeConfig(
   value: unknown,
   allowSelfTest = false,
+  options: ValidateOiRuntimeConfigOptions = {},
 ): asserts value is OiRuntimeConfig {
   if (!isOiRuntimeConfig(value)) {
     throw new BadRequestError("runtime_config OI 配置必须是对象");
@@ -366,8 +375,11 @@ export function validateOiRuntimeConfig(
     }
   }
   if (caseCount > 100) throw new BadRequestError("OI 最多 100 个测试点");
-  if (totalTime > 60000) {
-    throw new BadRequestError("OI 测试点总时限最多 60000ms");
+  const maxTotalTime = options.allowLegacyWasmBudget
+    ? LEGACY_WASM_MAX_TOTAL_TIME_MS
+    : 60000;
+  if (totalTime > maxTotalTime) {
+    throw new BadRequestError(`OI 测试点总时限最多 ${maxTotalTime}ms`);
   }
   if (Math.abs(totalScore - 100) > 1e-7) {
     throw new BadRequestError("runtime_config.subtasks.score 总和必须为 100");

@@ -9,9 +9,7 @@ import {
   positionals,
   rejectUnimplementedProdFlags,
 } from "../prod/commands/args.ts";
-import { hasFlag } from "../util/args.ts";
-import { runProdBackup } from "../prod/commands/backup.ts";
-import { runProdCheck, runProdVerify } from "../prod/commands/check.ts";
+import { runProdCheck } from "../prod/commands/check.ts";
 import { runProdJudge } from "../prod/commands/judge.ts";
 import {
   runProdInstall,
@@ -23,10 +21,6 @@ import {
   runProdUninstall,
 } from "../prod/commands/lifecycle.ts";
 import { runProdUpdate } from "../prod/commands/update.ts";
-import {
-  parseRollbackArgs,
-  runProdRollback,
-} from "../prod/commands/rollback.ts";
 import { UsageError } from "../util/args.ts";
 import type { CommandContext } from "./context.ts";
 import { EXIT_FAILURE, EXIT_USAGE } from "./exit-codes.ts";
@@ -51,28 +45,10 @@ export async function dispatchProduction(
   // **先拒绝未实现的旗标**（在任何副作用之前）：`--dry-run` 在破坏性命令上
   // 被静默忽略会让"预演"真的执行（`uninstall --all --yes --dry-run`
   // 删除了整个安装目录）。必须在解析/分发之前。
-  // 已实现 `--dry-run` 的命令必须放行：`judge`（`judgeInstall` 内的 dry-run 分支）
-  // 与 `backup restore`（`README.md` / CHANGELOG 承诺的"只规划并校验"）。
-  const dryRunAllowed = command === "judge" ||
-    command === "rollback" ||
-    (command === "backup" && args[0] === "restore");
+  // 已实现 `--dry-run` 的命令必须放行：`judge`（`judgeInstall` 内的 dry-run 分支）。
+  const dryRunAllowed = command === "judge";
   rejectUnimplementedProdFlags(args, dryRunAllowed ? ["--dry-run"] : []);
-  // **互相矛盾的旗标在解析目录之前就拒绝**：`--dry-run`（只规划）与
-  // `--confirm`（会真正覆盖数据）同时给出属用法错误——猜哪个都危险，
-  // 且纯参数错误不该依赖"安装目录能否找到"。
-  if (
-    command === "backup" && args[0] === "restore" &&
-    hasFlag(args, "--dry-run") && hasFlag(args, "--confirm")
-  ) {
-    throw new UsageError(
-      "--dry-run 与 --confirm 不能同时使用：前者只规划、后者会真正覆盖数据",
-    );
-  }
   const parsed = parseProdArgs(args);
-  // 纯参数错误不依赖安装目录能否找到（rollback 参数先于 findProductionDir 校验）
-  if (command === "rollback") {
-    parseRollbackArgs(parsed.rest);
-  }
   // install 和独立 judge 允许首次安装时指定空目录。
   const allowsFreshDir = command === "install" || command === "judge";
   const dir = allowsFreshDir && parsed.dir !== undefined
@@ -127,22 +103,9 @@ export async function dispatchProduction(
         say(r.error ?? "");
         return r.exitCode;
       }
-      case "rollback": {
-        const r = await runProdRollback(dir, rest, {});
-        say(r.error ?? "");
-        return r.exitCode;
-      }
       case "uninstall": {
         const r = await runProdUninstall(dir, rest, {});
         say(r.error ?? "");
-        return r.exitCode;
-      }
-      case "verify": {
-        // `verify` = 配置校验 + **镜像验签**（比 `check` 多验签）。
-        // 此前这里误调 `runProdCheck`，与 check/config 完全相同 →
-        // 安全控制报成功却从未运行。
-        const r = await runProdVerify(dir, rest, {});
-        say(r.message);
         return r.exitCode;
       }
       case "config": {
@@ -155,9 +118,6 @@ export async function dispatchProduction(
         const r = await runProdCheck(dir, rest, {});
         say(r.message);
         return r.exitCode;
-      }
-      case "backup": {
-        return await runProdBackup(dir, rest, json);
       }
       case "judge": {
         return await runProdJudge(dir, rest, json);

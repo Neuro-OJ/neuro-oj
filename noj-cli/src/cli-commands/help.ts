@@ -55,38 +55,14 @@ export function renderProductionCommandHelp(command: string): string {
       "",
     ]
     : [];
-  const backupFlags = command === "backup"
-    ? [
-      "",
-      "backup 常用选项:",
-      "  create --retention-days N --min-free-mb N   保留天数 / 备份目录可用空间下限（默认 1024）",
-      "  verify|restore --passphrase-file FILE  GPG 口令（或用",
-      "      NOJ_BACKUP_PASSPHRASE_FILE，或 .env.prod 中的同名键）",
-      "  restore 省略 --confirm（或显式 --dry-run）为只规划、零副作用",
-    ]
-    : command === "update" || command === "upgrade"
+  const updateFlags = command === "update" || command === "upgrade"
     ? [
       "",
       "update 常用选项:",
       "  --latest                 升级到最新稳定正式 Release",
-      "  --min-free-mb N          升级前备份的可用空间下限（默认 1024 MiB）",
       "  --skip-drain             跳过维护模式自动排空",
       "  --drain-timeout N        等待排空超时秒数",
       "  --recover                从上次未完成 checkpoint 恢复升级",
-    ]
-    : command === "rollback"
-    ? [
-      "",
-      "rollback 常用选项:",
-      "  --to <version>           回滚目标版本（缺省读取升级记录中的上一版本）",
-      "  --restore-backup <path>  一并恢复指定 .nojbackup 数据快照",
-      "  --passphrase-file FILE   GPG 口令文件（配合 --restore-backup）",
-      "  --no-encrypt             快照未加密时使用",
-      "  --force-app-only         显式跳过跨版本迁移数据恢复门禁（仅回切镜像/配置）",
-      "  --skip-drain             跳过维护模式自动排空",
-      "  --drain-timeout N        等待排空超时秒数",
-      "  --dry-run                零副作用预演（校验与规划而不执行变更）",
-      "  --json                   机器可读 JSON 输出",
     ]
     : [];
   return renderCommandHelp(`noj-cli ${command} [选项]`, [
@@ -98,6 +74,6 @@ export function renderProductionCommandHelp(command: string): string {
     "  .env.prod）。使用 --dir <path> 指定，或在安装目录内执行。",
     "  `judge` 允许空/新建目录（独立节点不运行 noj-core/noj-ui）。",
     ...judgeFlags,
-    ...backupFlags,
+    ...updateFlags,
   ]);
 }

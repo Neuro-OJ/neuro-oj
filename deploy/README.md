@@ -70,7 +70,6 @@ curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install
 # 日常运维
 noj-cli status
 noj-cli logs core
-noj-cli backup create
 noj-cli restart
 noj-cli stop
 noj-cli start
@@ -79,8 +78,8 @@ noj-cli config check
 
 `noj-cli update` 按 `.env.prod` 中的版本升级，`noj-cli update --latest` 获取最新的资产就绪正式 Release（含已转正的 `-rc.N` 等标签）。
 `noj-cli uninstall` 默认保留数据卷，`noj-cli uninstall --all --yes` 才会执行完全删除。
-`install` 从同版本 Release 下载并校验部署文件，生产机无需安装 Deno。已有 `.env.prod`、备份和数据卷**逐字节保留**。
-`noj-cli backup verify/restore` 提供快照校验与恢复；恢复需要显式 `--confirm`。
+`install` 从同版本 Release 下载并校验部署文件，生产机无需安装 Deno。已有 `.env.prod` 和数据卷**逐字节保留**。
+数据备份请使用标准工具（PostgreSQL `pg_dump -Fc`、MinIO `mc mirror` / `restic` 等），详见 `noj-docs/docs/operators/production-deploy.md`。
 所选 Release 必须已发布 CLI 与部署文件资产；缺少资产时明确报错，不会被静默切换成其他版本。
 
 镜像拉取由 Docker daemon 负责。若官方源访问不稳定，请在 Docker daemon 配置

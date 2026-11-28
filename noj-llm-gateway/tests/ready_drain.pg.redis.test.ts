@@ -1,10 +1,6 @@
 /** P5.3 真实依赖就绪与关闭验收：使用启动器提供的隔离 PostgreSQL/Redis。 */
 import { assertEquals } from "jsr:@std/assert@^1";
 import { createApp } from "../src/app.ts";
-import type {
-  AccountingWorkerHandle,
-  AccountingWorkerStatus,
-} from "../src/accounting.ts";
 import { createDb, type Db } from "../src/db.ts";
 import { runMigrations } from "../src/db/migrate.ts";
 import { createRedis, type RedisClient } from "../src/redis.ts";
@@ -19,22 +15,6 @@ interface RealResources {
   db: Db;
   redis: RedisClient;
   schema: string;
-}
-
-function healthyWorker(): AccountingWorkerHandle {
-  const now = Date.now();
-  const status: AccountingWorkerStatus = {
-    running: true,
-    startedAt: now,
-    lastSuccessAt: now,
-    lastError: null,
-    consecutiveFailures: 0,
-  };
-  return {
-    stop() {},
-    done: Promise.resolve(),
-    getStatus: () => ({ ...status }),
-  };
 }
 
 async function readReady(
@@ -96,7 +76,6 @@ Deno.test({
       const app = createApp(testConfig, {
         db: resources.db,
         redis: resources.redis,
-        accountingWorker: healthyWorker(),
       });
       const result = await readReady(app);
       assertEquals(result.status, 200, JSON.stringify(result.body));
@@ -105,7 +84,6 @@ Deno.test({
         database: "ok",
         policy: "ok",
         redis: "ok",
-        accounting: "ok",
       });
     } finally {
       await cleanupRealResources(resources);
@@ -124,14 +102,12 @@ Deno.test({
       const result = await readReady(createApp(testConfig, {
         db: resources.db,
         redis: resources.redis,
-        accountingWorker: healthyWorker(),
       }));
       assertEquals(result.status, 503, JSON.stringify(result.body));
       assertEquals(result.body.checks, {
         database: "error",
         policy: "error",
         redis: "ok",
-        accounting: "ok",
       });
       assertEquals(result.body.detail, [
         "database_unavailable",
@@ -154,14 +130,12 @@ Deno.test({
       const result = await readReady(createApp(testConfig, {
         db: resources.db,
         redis: resources.redis,
-        accountingWorker: healthyWorker(),
       }));
       assertEquals(result.status, 503);
       assertEquals(result.body.checks, {
         database: "ok",
         policy: "ok",
         redis: "error",
-        accounting: "ok",
       });
       assertEquals(result.body.detail, ["redis_unavailable"]);
     } finally {

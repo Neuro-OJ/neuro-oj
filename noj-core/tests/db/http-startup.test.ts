@@ -149,13 +149,13 @@ async function copyDrizzleAssetsWithDrift(): Promise<string> {
   const journal = JSON.parse(
     await Deno.readTextFile(`${MIGRATIONS_DIR}/meta/_journal.json`),
   ) as { entries: Array<{ tag: string }> };
-  const firstTag = journal.entries[0]?.tag;
-  if (!firstTag) throw new Error("正式迁移 journal 没有首条记录");
+  const latestTag = journal.entries.at(-1)?.tag;
+  if (!latestTag) throw new Error("正式迁移 journal 没有迁移记录");
   for await (const entry of Deno.readDir(MIGRATIONS_DIR)) {
     if (!entry.isFile || !entry.name.endsWith(".sql")) continue;
     const source = `${MIGRATIONS_DIR}/${entry.name}`;
     const target = `${directory}/${entry.name}`;
-    if (entry.name === `${firstTag}.sql`) {
+    if (entry.name === `${latestTag}.sql`) {
       const content = await Deno.readTextFile(source);
       await Deno.writeTextFile(target, `${content}\n-- 发布集漂移探针\n`);
     } else {

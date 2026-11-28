@@ -6,7 +6,7 @@ import type { Fetcher } from "../bootstrap.ts";
 
 /** 所有生产命令的公共注入点（测试用 fake，生产用真实实现）。 */
 export interface ProdCliDeps {
-  /** 命令注入点（docker/cosign/lsof/crontab）。 */
+  /** 命令注入点（docker/lsof）。 */
   runner?: CommandRunner;
   /** 交互通道（install 向导、uninstall 确认、judge 向导）。 */
   io?: PromptIO;

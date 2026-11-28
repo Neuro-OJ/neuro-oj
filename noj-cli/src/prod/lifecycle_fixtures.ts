@@ -12,7 +12,6 @@ import type {
 import type { PromptIO } from "../tui/io.ts";
 import type { RenderIO } from "../output/render.ts";
 import { sha256Hex } from "../util/hash.ts";
-import { RELEASE_SET_FILE } from "./bootstrap.ts";
 import type { Fetcher } from "./bootstrap.ts";
 import type {
   DrainContext,
@@ -40,7 +39,6 @@ export const COMPOSE_BODY = "services:\n  core:\n    image: noj\n";
 
 export const EXAMPLE_BODY = [
   "NOJ_VERSION=change-me-release-tag",
-  "NOJ_ENFORCE_IMAGE_SIGNATURES=false",
   "DOMAIN=change-me.example.com",
   "APP_URL=https://change-me.example.com",
   "CORS_ALLOWED_ORIGINS=https://change-me.example.com",
@@ -62,29 +60,6 @@ export const EXAMPLE_BODY = [
   "JUDGE_ENABLED=true",
   "",
 ].join("\n");
-
-export function releaseSetBody(version: string): Uint8Array<ArrayBuffer> {
-  const digest = "sha256:" + "a".repeat(64);
-  return encoder.encode(
-    JSON.stringify({
-      schema_version: 1,
-      release: version,
-      migration_level: "0139",
-      protocol_versions: { evaluation: 3, gateway: 3 },
-      components: {
-        core: { image: "ghcr.io/neuro-oj/noj-server", digest },
-        ui: { image: "ghcr.io/neuro-oj/noj-ui", digest },
-        judge: { image: "ghcr.io/neuro-oj/noj-judge", digest },
-        gateway: { image: "ghcr.io/neuro-oj/noj-llm-gateway", digest },
-        evaluator: { image: "ghcr.io/neuro-oj/noj-evaluator-python", digest },
-        solution: { image: "ghcr.io/neuro-oj/noj-solution-python", digest },
-        solution_ai: { image: "ghcr.io/neuro-oj/noj-solution-ai", digest },
-      },
-      cli_version: version,
-      ide_version: version,
-    }) + "\n",
-  );
-}
 
 export const ASSETS: Record<string, Uint8Array<ArrayBuffer>> = {
   [COMPOSE]: encoder.encode(COMPOSE_BODY),
@@ -156,26 +131,19 @@ export function makeFetcher(
     calls.push(url);
     events.push("fetch:" + (url.split("/").pop() ?? ""));
     const name = url.split("/").pop() ?? "";
-    const releaseMatch =
-      /\/releases\/download\/([^/]+)\/release-set\.json(?:\.sha256)?$/.exec(
-        url,
-      );
-    const releaseBody = releaseMatch === null
-      ? undefined
-      : releaseSetBody(decodeURIComponent(releaseMatch[1]!));
     if (name.endsWith(".sha256")) {
       const base = name.slice(0, -".sha256".length);
       const override = checksumOverrides[base];
       if (override !== undefined) {
         return new Response(override, { status: 200 });
       }
-      const body = base === RELEASE_SET_FILE.asset ? releaseBody : ASSETS[base];
+      const body = ASSETS[base];
       if (body === undefined) return new Response("missing", { status: 404 });
       return new Response((await sha256Hex(body)) + "  " + base + "\n", {
         status: 200,
       });
     }
-    const body = name === RELEASE_SET_FILE.asset ? releaseBody : ASSETS[name];
+    const body = ASSETS[name];
     return body === undefined
       ? new Response("missing", { status: 404 })
       : new Response(body, { status: 200 });
@@ -207,7 +175,6 @@ export function completeEnv(overrides: Record<string, string> = {}): string {
     NOJ_LLM_STORE_KEY: "d".repeat(64),
     EMAIL_PROVIDER: "disabled",
     JUDGE_ENABLED: "false",
-    NOJ_ENFORCE_IMAGE_SIGNATURES: "false",
   };
   const merged = { ...base, ...overrides };
   return Object.entries(merged).map(([k, v]) => k + "=" + v).join("\n") + "\n";
@@ -223,12 +190,6 @@ export async function makeInstalledDir(
   await Deno.writeTextFile(join(dir, COMPOSE), COMPOSE_BODY);
   await Deno.chmod(join(dir, ENV_FILE), mode);
   return dir;
-}
-
-/** 预置口令文件（600），让 ensureBackupPassphrase 走"复用"分支。 */
-export async function writePassphraseFile(path: string): Promise<void> {
-  await Deno.writeTextFile(path, "e".repeat(64));
-  await Deno.chmod(path, 0o600);
 }
 
 /** 造出可执行 bin/noj-cli，令 PATH 注册不落进"源码运行模式"分支。 */
@@ -320,14 +281,14 @@ export function throwingRunner(
 // 全部注入：Release 元数据走 fetcher、docker 走 runner、备份与文件
 // 同步走注入回调——因此**不触网、不起容器、不改真实配置**。
 //
-// 本任务的三处关键契约：
-// 1. **no-op**：`--latest` 且已是最新 → 零 compose、零备份、**不写 .env.prod**；
-// 2. **顺序**：备份 → pull → wait → metadata（索引比较）；备份失败**不得** pull；
+// 本任务的关键契约：
+// 1. **no-op**：`--latest` 且已是最新 → 零 compose、**不写 .env.prod**；
+// 2. **顺序**：pull → wait；
 // 3. **两段式配置**：升级成功前 `.env.prod` 逐字节不变，成功后一次性提交。
 
-/** 一次升级编排事件（备份 / 同步 / compose / drain 同处一条时间轴，便于索引比较）。 */
+/** 一次升级编排事件（同步 / compose / drain 同处一条时间轴，便于索引比较）。 */
 export interface UpdateEvent {
-  kind: "backup" | "sync" | "run" | "delete" | "drain";
+  kind: "sync" | "run" | "delete" | "drain";
   detail: string;
 }
 
@@ -371,8 +332,6 @@ export const UPDATE_ASSETS = [
   // Release 资产名非点号开头（GitHub 会改写点号名为 default.<name>）。
   "env.prod.example",
   "env.prod.example.sha256",
-  "release-set.json",
-  "release-set.json.sha256",
 ];
 
 /** 造一个 Release 列表 fetcher，并记录请求 URL。 */

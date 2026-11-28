@@ -42,6 +42,9 @@ Deno.test({
         `${prefix}:pool-migration-lock`,
         `${prefix}:ai:high`,
         `${prefix}:oi-native:medium`,
+        `${prefix}:oi-native:high`,
+        `${prefix}:oi-wasm:high`,
+        `${prefix}:oi-wasm:high:processing`,
       ];
       await redis.lpush(`${prefix}:processing`, "claimed");
       await assertRejects(
@@ -50,6 +53,13 @@ Deno.test({
         "尚未排空",
       );
       await redis.del(`${prefix}:processing`);
+      await redis.lpush(`${prefix}:oi-wasm:high:processing`, "claimed-wasm");
+      await assertRejects(
+        () => migratePoolJudgeQueues(prefix),
+        Error,
+        "尚未排空",
+      );
+      await redis.del(`${prefix}:oi-wasm:high:processing`);
       await redis.lpush(
         prefix,
         JSON.stringify({ ...fixture, priority: "high", run_id: "original" }),
@@ -57,6 +67,29 @@ Deno.test({
       await redis.lpush(
         `${prefix}:medium`,
         JSON.stringify({ ...oiFixture, priority: undefined }),
+      );
+      // 模拟旧版 oi-wasm 队列中累计 65s 总时限的历史 WASM 任务，应完整迁入 oi-native
+      await redis.lpush(
+        `${prefix}:oi-wasm:high`,
+        JSON.stringify({
+          ...oiFixture,
+          priority: "high",
+          resource_pool: "oi-wasm",
+          runtime_config: {
+            ...oiFixture.runtime_config,
+            backend: "wasm",
+            subtasks: [
+              {
+                id: "all",
+                score: 100,
+                cases: Array.from({ length: 65 }, (_, i) => ({
+                  input: `testdata/${i + 1}.in`,
+                  output: `testdata/${i + 1}.out`,
+                })),
+              },
+            ],
+          },
+        }),
       );
       await redis.lpush(prefix, "invalid JSON");
       await migratePoolJudgeQueues(prefix);
@@ -67,6 +100,13 @@ Deno.test({
       assertEquals(ai.scheduling_version, 1);
       assertEquals(ai.run_id, "original");
       assertEquals(await redis.llen(`${prefix}:oi-native:medium`), 1);
+      assertEquals(await redis.llen(`${prefix}:oi-wasm:high`), 0);
+      assertEquals(await redis.llen(`${prefix}:oi-native:high`), 1);
+      const migratedWasm = JSON.parse(
+        (await redis.lrange(`${prefix}:oi-native:high`, 0, -1))[0],
+      );
+      assertEquals(migratedWasm.resource_pool, "oi-native");
+      assertEquals(migratedWasm.runtime_config.backend, "native");
       assertEquals(await redis.lrange(`${prefix}:dead`, 0, -1), [
         "invalid JSON",
       ]);

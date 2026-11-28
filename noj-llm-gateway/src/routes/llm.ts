@@ -15,12 +15,8 @@ import {
   enforceAndCount,
   evalTokenIpSetKey,
   QuotaLimitError,
+  settleUsage,
 } from "../limits.ts";
-import {
-  persistCallUsage,
-  recordUnknownCall,
-  settleCall,
-} from "../accounting.ts";
 import { recordRejectedUsage, recordUsage } from "../usage.ts";
 import {
   acquireProviderSlot,
@@ -233,11 +229,15 @@ interface StreamingResponseOptions {
   callId: string;
   startedAt: number;
   promptTokens: number;
+  completionTokens: number;
   estimatedCost: number;
   costPer1kTokens: number;
   upstreamModel: string;
   aliasForAudit?: string;
   providerSlot: ProviderSlot;
+  ttlSeconds: number;
+  byok: boolean;
+  reservedAt: number;
   requestSignal: AbortSignal;
   deps: LlmDeps;
 }
@@ -246,8 +246,7 @@ interface StreamingResponseOptions {
  * 转发 SSE 并把“流结束”作为记账完成边界。
  *
  * 上游响应已经建立后，客户端断开、上游读失败或没有最终 usage 都不能证明未计费，
- * 因而只写 unknown，不自动重发上游。只有收到可解析的最终 usage，才持久化实际用量
- * 并尝试幂等结算；结算失败保留 pending，由后台 worker 重试。
+ * 因而只记 error 审计，不自动重发上游。收到可解析的最终 usage 后按实际用量结算并写入审计。
  */
 async function createStreamingResponse(
   options: StreamingResponseOptions,
@@ -259,11 +258,15 @@ async function createStreamingResponse(
     callId,
     startedAt,
     promptTokens,
+    completionTokens,
     estimatedCost,
     costPer1kTokens,
     upstreamModel,
     aliasForAudit,
     providerSlot,
+    ttlSeconds,
+    byok,
+    reservedAt,
     requestSignal,
     deps,
   } = options;
@@ -311,11 +314,6 @@ async function createStreamingResponse(
   };
 
   const recordUnknownOutcome = async (errorCode: string): Promise<void> => {
-    await recordUnknownCall(deps.db, callId).catch((error) => {
-      logger.warn("流式调用标记 unknown 失败: {error}", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
     const entry = await makeUsageEntry("error", errorCode, undefined);
     await recordUsage(deps.db, entry).catch((error) => {
       logger.warn("流式 unknown 审计写入失败: {error}", {
@@ -326,8 +324,7 @@ async function createStreamingResponse(
 
   const reader = response.body?.getReader();
   if (!reader) {
-    // 已经拿到上游 HTTP 响应但没有可读 body，仍不能把账本留在“已预占”状态。
-    // 这和客户端断开/上游读失败同属无法证明实际用量的 unknown 结果，且绝不重发上游。
+    // 已经拿到上游 HTTP 响应但没有可读 body，按无法证明实际用量写入错误审计，且绝不重发上游。
     await recordUnknownOutcome("stream_body_missing");
     const headers = new Headers(response.headers);
     headers.delete("content-length");
@@ -350,40 +347,50 @@ async function createStreamingResponse(
         return;
       }
       const billed = calcBilledUsage(usage, promptTokens, 0);
+      inc("noj_llm_tokens_total", {}, billed.billedTotalTokens);
       await providerSlot.settle(billed.totalTokens).catch(() => undefined);
       const actualCost = estimateCost(
         billed.billedTotalTokens,
         costPer1kTokens,
       );
+      let settledStatus: string = response.ok ? "ok" : "error";
+      let settledErrorCode: string | null = response.ok
+        ? null
+        : String(response.status);
+      try {
+        await settleUsage(deps.db, deps.redis, payload, {
+          promptTokens,
+          completionTokens,
+          estimatedCost,
+          actualPromptTokens: billed.promptTokens,
+          actualCompletionTokens: billed.completionTokens,
+          actualBilledTotalTokens: billed.billedTotalTokens,
+          actualCost,
+          ip: "unknown",
+          ttlSeconds,
+          sharedQuotas: !byok,
+          reservedAt,
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : "limit_exceeded";
+        if (msg === "limit_exceeded" || msg === "rate_limit_exceeded") {
+          inc("noj_llm_quota_exhausted_total");
+          settledStatus = "rejected";
+          settledErrorCode = msg;
+        } else {
+          logger.warn("流式调用结算失败: {error}", { error: msg });
+        }
+      }
       const entry = await makeUsageEntry(
-        response.ok ? "ok" : "error",
-        response.ok ? null : String(response.status),
+        settledStatus,
+        settledErrorCode,
         usage,
       );
-      try {
-        await persistCallUsage(
-          deps.db,
-          callId,
-          entry,
-          billed.billedTotalTokens,
-          actualCost,
-        );
-      } catch (error) {
-        await recordUnknownOutcome("accounting_persist_failed");
-        logger.warn("流式调用实际用量持久化失败: {error}", {
+      await recordUsage(deps.db, entry).catch((error) => {
+        logger.warn("流式调用审计写入失败: {error}", {
           error: error instanceof Error ? error.message : String(error),
         });
-        return;
-      }
-      try {
-        const settled = await settleCall(deps.db, deps.redis, callId);
-        if (settled !== "ok") inc("noj_llm_quota_exhausted_total");
-      } catch (error) {
-        // ledger 已是 pending，不能把已知用量改写成 unknown；worker 会按同一 ID 重放。
-        logger.warn("流式调用结算暂挂: {error}", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
+      });
     })().catch((error) => {
       logger.warn("流式调用记账失败: {error}", {
         error: error instanceof Error ? error.message : String(error),
@@ -643,8 +650,8 @@ export function createLlmRouter(deps: LlmDeps): Hono {
       promptTokens + completionTokens,
       providerSecret.provider.cost_per_1k_tokens,
     );
-    // 政策读取发生在**预占步骤**（enforceAndCount 的 withReservationLock 内），
-    // 不在 Provider 排队之前读一份：排队期间提交的降额必须对本次新预占生效。
+    // 政策读取发生在预占步骤（enforceAndCount 内），
+    // 不在 Provider 排队之前读一份：排队期间提交的降额对本次新预占生效。
     // 持久政策不可读时预占步骤抛错，由下方 catch 映射为 503 quota_unavailable；
     // 请求不会发往上游，也不消耗 Provider 窗口额度。
 
@@ -720,8 +727,9 @@ export function createLlmRouter(deps: LlmDeps): Hono {
       );
     }
 
+    let reservedAt = startedAt;
     try {
-      await enforceAndCount(deps.db, deps.redis, payload, {
+      ({ reservedAt } = await enforceAndCount(deps.db, deps.redis, payload, {
         callId,
         model,
         promptTokens,
@@ -733,7 +741,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         ipRateLimitPerMinute: deps.config.ipRateLimitPerMinute,
         // BYOK：只受单次评测预算与分钟限流约束，不占用域/用户/题目共享额度
         sharedQuotas: !byok,
-      });
+      }));
     } catch (err) {
       const message = err instanceof Error ? err.message : "limit_exceeded";
       // 请求未发往上游：包括配额服务失败也归还 Provider 窗口额度。
@@ -815,7 +823,6 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         latency_ms: Date.now() - startedAt,
       });
       inc("noj_llm_provider_errors_total");
-      await recordUnknownCall(deps.db, callId);
       await recordUsage(deps.db, {
         id: callId,
         domain_id: payload.domain_id,
@@ -837,6 +844,10 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         error_code: errorCode,
         prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
         created_at: new Date().toISOString(),
+      }).catch((err) => {
+        logger.warn("LLM 失败审计写入失败: {error}", {
+          error: err instanceof Error ? err.message : String(err),
+        });
       });
       return new Response(JSON.stringify({ error: errorCode }), {
         status: errorCode === "client_closed_request"
@@ -856,11 +867,15 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         callId,
         startedAt,
         promptTokens,
+        completionTokens,
         estimatedCost,
         costPer1kTokens: providerSecret.provider.cost_per_1k_tokens,
         upstreamModel,
         ...(aliasForAudit === undefined ? {} : { aliasForAudit }),
         providerSlot,
+        ttlSeconds,
+        byok,
+        reservedAt,
         requestSignal: c.req.raw.signal,
         deps,
       });
@@ -875,7 +890,6 @@ export function createLlmRouter(deps: LlmDeps): Hono {
     } catch (readErr) {
       await providerSlot.release().catch(() => undefined);
       inc("noj_llm_provider_errors_total");
-      await recordUnknownCall(deps.db, callId);
       const errCode = readErr instanceof Error &&
           readErr.message === "upstream_response_too_large"
         ? "upstream_response_too_large"
@@ -908,6 +922,10 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         error_code: errCode,
         prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
         created_at: new Date().toISOString(),
+      }).catch((err) => {
+        logger.warn("LLM 失败审计写入失败: {error}", {
+          error: err instanceof Error ? err.message : String(err),
+        });
       });
       return c.json({ error: errCode }, 502);
     }
@@ -945,49 +963,68 @@ export function createLlmRouter(deps: LlmDeps): Hono {
       providerSecret.provider.cost_per_1k_tokens,
     );
 
-    await persistCallUsage(
-      deps.db,
-      callId,
-      {
-        id: callId,
-        domain_id: payload.domain_id,
-        submission_id: payload.submission_id,
-        attempt_id: payload.attempt_id ?? null,
-        problem_version_id: payload.problem_version_id ?? null,
-        problem_id: payload.problem_id,
-        user_id: payload.user_id,
-        provider_id: payload.provider_id,
-        model: upstreamModel,
-        request_messages: body.messages,
-        request_params: pickParams(body, aliasForAudit),
-        prompt_tokens: actualPromptTokens,
-        completion_tokens: actualCompletionTokens,
-        total_tokens: actualTotalTokens,
-        cached_prompt_tokens: billedUsage.cachedPromptTokens,
-        billed_prompt_tokens: billedUsage.billedPromptTokens,
-        billed_total_tokens: billedUsage.billedTotalTokens,
-        estimated_cost: actualCost,
-        latency_ms: latency,
-        status: upstreamRes.ok ? "ok" : "error",
-        error_code: upstreamRes.ok ? null : String(upstreamRes.status),
-        prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
-        created_at: new Date().toISOString(),
-      },
-      actualBilledTotalTokens,
-      actualCost,
-    );
-    let settled: string;
+    let settledStatus = upstreamRes.ok ? "ok" : "error";
+    let settledErrorCode: string | null = upstreamRes.ok
+      ? null
+      : String(upstreamRes.status);
+    let limitExceededReason: string | null = null;
     try {
-      settled = await settleCall(deps.db, deps.redis, callId);
-    } catch {
-      // 实际用量已持久化；不伪称额度错误，后台在 Redis 恢复后幂等结算。
-      return c.json({ error: "accounting_pending", call_id: callId }, 503);
+      await settleUsage(deps.db, deps.redis, payload, {
+        promptTokens,
+        completionTokens,
+        estimatedCost,
+        actualPromptTokens,
+        actualCompletionTokens,
+        actualBilledTotalTokens,
+        actualCost,
+        ip: c.req.header("x-forwarded-for") ?? "unknown",
+        ttlSeconds,
+        sharedQuotas: !byok,
+        reservedAt,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "limit_exceeded";
+      if (msg === "limit_exceeded" || msg === "rate_limit_exceeded") {
+        limitExceededReason = msg;
+        settledStatus = "rejected";
+        settledErrorCode = msg;
+        inc("noj_llm_quota_exhausted_total");
+      } else {
+        logger.warn("LLM 结算失败（不阻塞响应返回）: {error}", { error: msg });
+      }
     }
-    if (settled !== "ok") {
-      inc("noj_llm_quota_exhausted_total");
-      await deps
-        .db`UPDATE llm_usage SET status='rejected',error_code=${settled} WHERE id=${callId}`;
-      return openAiLimitError(settled);
+
+    await recordUsage(deps.db, {
+      id: callId,
+      domain_id: payload.domain_id,
+      submission_id: payload.submission_id,
+      attempt_id: payload.attempt_id ?? null,
+      problem_version_id: payload.problem_version_id ?? null,
+      problem_id: payload.problem_id,
+      user_id: payload.user_id,
+      provider_id: payload.provider_id,
+      model: upstreamModel,
+      request_messages: body.messages,
+      request_params: pickParams(body, aliasForAudit),
+      prompt_tokens: actualPromptTokens,
+      completion_tokens: actualCompletionTokens,
+      total_tokens: actualTotalTokens,
+      cached_prompt_tokens: billedUsage.cachedPromptTokens,
+      billed_prompt_tokens: billedUsage.billedPromptTokens,
+      billed_total_tokens: billedUsage.billedTotalTokens,
+      estimated_cost: actualCost,
+      latency_ms: latency,
+      status: settledStatus,
+      error_code: settledErrorCode,
+      prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
+      created_at: new Date().toISOString(),
+    }).catch((err) => {
+      logger.warn("LLM 用量审计写入失败: {error}", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+    if (limitExceededReason) {
+      return openAiLimitError(limitExceededReason);
     }
 
     if (!upstreamRes.ok) {

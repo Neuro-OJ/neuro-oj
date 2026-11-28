@@ -35,7 +35,6 @@ export async function makeInstallDir(): Promise<string> {
       `NOJ_LLM_STORE_KEY=${HEX}`,
       "EMAIL_PROVIDER=disabled",
       "JUDGE_ENABLED=false",
-      "NOJ_ENFORCE_IMAGE_SIGNATURES=false",
       "POSTGRES_USER=noj",
       "POSTGRES_DB=noj",
       "",

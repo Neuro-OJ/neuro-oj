@@ -193,6 +193,8 @@ export function buildJudgeTask(input: BuildJudgeTaskInput): JudgeTask {
   if (taskKind === "submission" && input.self_test_run_id !== undefined) {
     throw new BadRequestError("正式提交不能携带 self_test_run_id");
   }
+  const wasLegacyWasm = isOiRuntimeConfig(input.runtime_config) &&
+    (input.runtime_config as { backend?: unknown }).backend === "wasm";
   const runtimeConfig = isOiRuntimeConfig(input.runtime_config)
     ? normalizeOiRuntimeConfig(input.runtime_config)
     : input.runtime_config;
@@ -204,6 +206,7 @@ export function buildJudgeTask(input: BuildJudgeTaskInput): JudgeTask {
     validateOiRuntimeConfig(
       runtimeConfig,
       taskKind === "self_test",
+      { allowLegacyWasmBudget: wasLegacyWasm },
     );
     if (
       !runtimeConfig.languages.includes(input.language as "c" | "cc")

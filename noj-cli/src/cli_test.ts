@@ -7,7 +7,6 @@ import {
   EXIT_USAGE,
 } from "./cli-commands/exit-codes.ts";
 import { parseInstallDirArg, stripCliOwnedFlags } from "./cli-commands/args.ts";
-import { formatBytes } from "./prod/commands/backup.ts";
 import {
   dispatchContainer,
   parseContainerCommand,
@@ -44,13 +43,11 @@ Deno.test("E1: 各子命令 --help / -h 返回 0", async () => {
   const cases: string[][] = [
     ["install", "--help"],
     ["check", "--help"],
-    ["backup", "--help"],
     ["status", "--help"],
     ["start", "--help"],
     ["stop", "--help"],
     ["logs", "--help"],
     ["update", "--help"],
-    ["rollback", "--help"],
     ["config", "--help"],
     ["uninstall", "--help"],
     ["problem", "--help"],
@@ -351,15 +348,6 @@ Deno.test("problem lint/pack 只有位置参数存在时才覆盖 --dir", () => 
   // 两者都没有：dir 保持 undefined（由调用方回落到 cwd）
   assertEquals(parseProblemArgs(["lint"]).dir, undefined);
 });
-// ── #515 P6：备份 list/prune 的 CLI 契约 ─────────────────────────────
-
-Deno.test("P6: formatBytes 人类可读", () => {
-  assertEquals(formatBytes(0), "0B");
-  assertEquals(formatBytes(512), "512B");
-  assertEquals(formatBytes(2048), "2.0K");
-  assertEquals(formatBytes(5 * 1024 * 1024), "5.0M");
-});
-
 // ── 新命令必须可从 help 发现；单数名可到达 Tier 3 ─────────
 
 Deno.test("顶层 help 必须登记 problem init/lint/pack", () => {

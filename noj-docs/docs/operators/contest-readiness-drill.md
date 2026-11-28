@@ -6,7 +6,7 @@
 > - 容量基线方法见 [公测容量基线](./capacity-baseline.md)；
 > - 监控指标与告警规则定义在仓库 `deploy/monitoring/noj-alerts.yml` 与 `deploy/monitoring/noj-slo-alerts.yml`；
 > - 压测与混沌演练套件位于 `noj-tests/stress/`（`contest-load-test.ts` 与 `chaos-drain-verify.ts`）；
-> - 生产生命周期、备份与回滚由宿主机 `noj-cli` 执行（详见 [生产部署指南](./production-deploy.md) 与 [Judge Worker 运维](./judge-workers.md)）。
+> - 生产生命周期由宿主机 `noj-cli` 执行（详见 [生产部署指南](./production-deploy.md) 与 [Judge Worker 运维](./judge-workers.md)）；数据备份使用标准 `pg_dump` + `mc mirror` / `restic`。
 
 ---
 
@@ -64,26 +64,29 @@ deno run -A stress/chaos-drain-verify.ts \
 
 ## 二、赛前检查单（T-24h / T-2h / T-30m）
 
-### T-24h：镜像、配置、备份与回滚预演
+### T-24h：镜像、配置、备份与回退预演
 
-1. **配置与镜像签名校验**
+1. **配置与依赖校验**
    ```bash
-   noj-cli verify --dir /opt/neuro-oj
+   noj-cli check --dir /opt/neuro-oj
    noj-cli judge check --dir /srv/noj-judge
    ```
-2. **创建并深校验赛前基准快照**
+2. **创建并校验赛前基准备份**
    ```bash
-   noj-cli backup create --dir /opt/neuro-oj
-   noj-cli backup list --dir /opt/neuro-oj
-   noj-cli backup verify /opt/neuro-oj/backups/snapshot-<ts>.nojbackup --deep --payload-sha
+   # 1) PostgreSQL 全库导出并校验归档目录
+   docker compose --env-file /opt/neuro-oj/.env.prod -f /opt/neuro-oj/docker-compose.prod.yml \
+     exec -T postgres pg_dump -U "${POSTGRES_USER:-postgres}" -Fc "${POSTGRES_DB:-noj}" \
+     > /var/backups/noj/pg-precontest-$(date +%F-%H%M).dump
+   pg_restore --list /var/backups/noj/pg-precontest-*.dump > /dev/null
+
+   # 2) MinIO 对象存储与 .env.prod 异地镜像（如 mc mirror / restic）
+   mc mirror --overwrite local/noj-support-packages /var/backups/noj/minio/
    ```
-   （如需端到端恢复验证，请在独立主机上 `install` 同版本后执行 `noj-cli backup restore <snapshot> --confirm`。）
-3. **版本回滚零副作用预演（必须提前确认目标版本与门禁路径）**
+   （如需端到端恢复验证，请在独立主机上 `install` 同版本后使用 `pg_restore` 与对象存储同步恢复核验。）
+3. **版本回退确认（提前拉取并核对上一稳定版本镜像与迁移兼容性）**
    ```bash
-   noj-cli rollback --dir /opt/neuro-oj \
-     --to <上一稳定版本> \
-     --restore-backup /opt/neuro-oj/backups/snapshot-<ts>.nojbackup \
-     --dry-run
+   grep '^NOJ_VERSION=' /opt/neuro-oj/.env.prod
+   docker compose --env-file /opt/neuro-oj/.env.prod -f /opt/neuro-oj/docker-compose.prod.yml config --quiet
    ```
 4. **沙箱与题包验收**：所有比赛正式题包通过 `noj-cli problem lint` 与 `noj-cli problem test` 验证；确认评测机使用独立 rootless Docker socket 且 `JUDGE_EVALUATOR_NETWORK` 禁止设为 `bridge`/`host`。
 
@@ -98,11 +101,13 @@ deno run -A stress/chaos-drain-verify.ts \
 
 ### T-30m：封盘与值守准备
 
-1. 执行最终赛前快速增量前快照（确保异常回滚 RPO 最小化）：
+1. 执行最终赛前数据库增量前快照（确保异常回退 RPO 最小化）：
    ```bash
-   noj-cli backup create --dir /opt/neuro-oj
+   docker compose --env-file /opt/neuro-oj/.env.prod -f /opt/neuro-oj/docker-compose.prod.yml \
+     exec -T postgres pg_dump -U "${POSTGRES_USER:-postgres}" -Fc "${POSTGRES_DB:-noj}" \
+     > /var/backups/noj/pg-t30m-$(date +%F-%H%M).dump
    ```
-2. 确认无非赛事的后台批量重测（`low` 队列）或全量索引重建占用资源；开启值守群告警静默解除，确认值班人员拥有 `/opt/neuro-oj` 与 `/srv/noj-judge` 的 SSH 及 GPG 口令访问权限。
+2. 确认无非赛事的后台批量重测（`low` 队列）或全量索引重建占用资源；开启值守群告警静默解除，确认值班人员拥有 `/opt/neuro-oj` 与 `/srv/noj-judge` 的 SSH 及异地备份访问权限。
 
 ---
 
@@ -124,39 +129,38 @@ deno run -A stress/chaos-drain-verify.ts \
 
 ### 场景 B：Core / 数据库故障或升级后回归缺陷（触发 `NojApiErrorRateRecentCritical` / `NojCoreScrapeDown`）
 
-当近期发布引入严重缺陷、无法通过热修复或扩缩容恢复时，立即启动 **一键回滚**：
+当近期发布引入严重缺陷、无法通过热修复或扩缩容恢复时，立即启动 **版本回退**：
 
-1. **评估是否需要连带回滚数据快照**：
-   - `noj-cli rollback` 内置**跨版本迁移安全门禁**：若检测到 `upgrade-state.json` 已开始数据库迁移（`migration_started=true`）或版本号跨越主/次版本（如 `v0.11.0 -> v0.10.6`），默认**安全拒绝**单纯回切镜像，防止旧版应用写入破坏新版库表。
+1. **评估是否需要连带恢复数据备份**：
+   - 数据库迁移只增不减；若目标版本与当前版本之间存在不可逆 DDL/数据迁移，切不可单纯回切 `NOJ_VERSION`（否则旧版应用写入会破坏库表），必须结合维护模式排空后用 `pg_restore` 恢复对应快照。
 2. **决策分支**：
-   - **分支 1：确定存在不可逆库表变更，或已发生数据污染（推荐带快照回滚）**
+   - **分支 1：确定存在不可逆库表变更，或已发生数据污染（带备份恢复回退）**
      ```bash
-     # 先用 --dry-run 核对将要执行的停机、回切与快照恢复计划
-     noj-cli rollback --dir /opt/neuro-oj \
-       --to <目标版本> \
-       --restore-backup /opt/neuro-oj/backups/snapshot-<ts>.nojbackup \
-       --dry-run
+     # 进入维护模式并等待在途评测排空
+     noj-cli maintain enter --dir /opt/neuro-oj
+     noj-cli maintain wait --dir /opt/neuro-oj
+     noj-cli stop --dir /opt/neuro-oj
 
-     # 确认无误后正式执行：前置校验 → 排空服务 → 停机 → 回切配置与文件 → 恢复数据 → 启动并退出维护
-     noj-cli rollback --dir /opt/neuro-oj \
-       --to <目标版本> \
-       --restore-backup /opt/neuro-oj/backups/snapshot-<ts>.nojbackup
+     # 恢复 PostgreSQL / MinIO 备份后改回目标 NOJ_VERSION 并启动
+     sed -i 's/^NOJ_VERSION=.*/NOJ_VERSION=<上一稳定版本>/' /opt/neuro-oj/.env.prod
+     docker compose --env-file /opt/neuro-oj/.env.prod -f /opt/neuro-oj/docker-compose.prod.yml up -d postgres
+     pg_restore --clean --if-exists -d "<目标库连接串>" /var/backups/noj/pg-precontest-<ts>.dump
+     noj-cli update --dir /opt/neuro-oj
      ```
-   - **分支 2：确认本次变更向后兼容数据库 schema（纯代码回退，不丢赛时新增提交）**
+   - **分支 2：确认本次变更向后兼容数据库 schema（纯应用镜像回退，不丢赛时新增提交）**
      ```bash
-     noj-cli rollback --dir /opt/neuro-oj \
-       --to <目标版本> \
-       --force-app-only
+     sed -i 's/^NOJ_VERSION=.*/NOJ_VERSION=<上一稳定版本>/' /opt/neuro-oj/.env.prod
+     noj-cli update --dir /opt/neuro-oj
      ```
-3. **回滚后验证**：
+3. **回退后验证**：
    - 执行 `noj-cli status --dir /opt/neuro-oj` 与 `noj-cli maintain status` 确认服务全部 `Up` 且已退出维护模式；
    - 若因异常中断导致服务停留在维护模式，执行 `noj-cli maintain exit` 恢复写请求；
-   - 配合 `chaos-drain-verify.ts --live` 核对 Redis `processing` / `waiting` 状态正常收敛，随后同步回滚独立 Judge Worker 版本（编辑 `.env.judge` 或使用对应版本镜像重启）。
+   - 配合 `chaos-drain-verify.ts --live` 核对 Redis `processing` / `waiting` 状态正常收敛，随后同步回退独立 Judge Worker 版本（编辑 `.env.judge` 或使用对应版本镜像重启）。
 
 ### 场景 C：磁盘压力告警（`NojJudgeWorkDirPressure` / `NojHostDiskLow`）
 
 1. 检查占用来源：`noj-cli status --dir /opt/neuro-oj` 查看安装分区与 Docker 数据分区余量；
-2. 清理过期容器缓存与旧备份：`noj-cli backup prune --dir /opt/neuro-oj --keep 5 --confirm`（先不加 `--confirm` 预演确认待删列表），并在 Judge 节点清理悬空镜像与退出残留容器。
+2. 按保留策略清理过期备份目录（或 `restic forget --prune`），并在 Judge 节点清理悬空镜像与退出残留容器。
 
 ---
 
@@ -182,13 +186,13 @@ deno run -A stress/chaos-drain-verify.ts \
 
 ## 3. 异常时间线（如无异常写“全程零故障”）
 - `HH:MM`：现象与触发告警
-- `HH:MM`：定位根因与采取措施（削峰 / 扩容 / `noj-cli rollback`）
+- `HH:MM`：定位根因与采取措施（削峰 / 扩容 / 调整 `NOJ_VERSION` 回退）
 - `HH:MM`：恢复与业务校验完成
 
 ## 4. 赛后一致性核对
 - [ ] `noj-cli maintain status` 确认非维护态，队列全部归零
 - [ ] `chaos-drain-verify.ts --live` 确认 Redis `pending=0`、`processing=0`、`waiting=0`
-- [ ] 完成赛后全量备份 `noj-cli backup create` 与校验 `backup verify --deep`
+- [ ] 完成赛后全量备份（`pg_dump -Fc` + 对象存储 `mc mirror`）与校验（`pg_restore --list`）
 - [ ] 榜单冻结/解封与代码相似度复核已按 [竞赛代码相似度SOP](./contest-similarity.md) 收口
 
 ## 5. 改进项（Action Items）

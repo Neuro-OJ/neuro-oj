@@ -107,7 +107,7 @@ Deno.test("judge 子命令接受新建/空目录（独立节点文档流程）",
 Deno.test("放宽只针对 install/judge，其他命令仍要求完整安装目录", async () => {
   const root = await Deno.makeTempDir();
   try {
-    for (const cmd of ["status", "start", "stop", "logs", "backup"]) {
+    for (const cmd of ["status", "start", "stop", "logs"]) {
       let err = "";
       const originalErr = console.error;
       console.error = (...a: unknown[]) => {

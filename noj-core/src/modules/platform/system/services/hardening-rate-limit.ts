@@ -1,9 +1,9 @@
 /**
  * 审计修复（NOJ-093/094/096/069）使用的高风险端点限流。
  *
- * 与登录限流一样走 Redis 固定窗口。Redis 不可用时默认 fail-closed（503）；
- * 低风险写入（社区互动、教学写操作、创建题目）可显式选择放行，见
- * {@link RateLimitUnavailablePolicy}。
+ * 与登录限流一样走 Redis 固定窗口。Redis 不可用时默认使用 `shared/rate-limit/rate-limit.ts`
+ * 的进程内固定窗口降级（`fallback`），避免 Redis 抖动导致全站 503；关键任务或
+ * 显式声明 `reject` 的入口仍可保持 fail-closed，低风险写入亦可显式选 `allow`。
  * 阈值故意保持宽松以兼容现有 API 客户端，同时阻止无差别批量刷接口。
  */
 
@@ -232,12 +232,12 @@ export function submissionUserQuotaRedisKey(userId: string): string {
 /**
  * Redis 不可用时的处理策略。
  *
- * - `reject`（默认）：fail-closed，返回 503。用于认证、提交、导入等被绕过即有
- *   实际代价的入口。
- * - `allow`：放行并记录告警。用于点赞、收藏、教学写操作这类低风险写入，避免
- *   Redis 抖动时整站写入一起不可用（#698 P0-2）。
+ * - `fallback`（默认）：由底层 `checkRateLimit` 降级为进程内固定窗口继续限流，
+ *   避免 Redis 抖动时全站请求返回 503。
+ * - `reject`：fail-closed，返回 503。用于显式要求强一致性拒流的场景。
+ * - `allow`：当调用方注入的计数函数抛 503 时放行并记录告警。
  */
-export type RateLimitUnavailablePolicy = "reject" | "allow";
+export type RateLimitUnavailablePolicy = "fallback" | "reject" | "allow";
 
 /**
  * 按固定窗口扣减一次额度，超限抛 {@link RateLimitedError}。
@@ -245,13 +245,13 @@ export type RateLimitUnavailablePolicy = "reject" | "allow";
  * @param key 未归一化的逻辑键
  * @param cfg 窗口配置
  * @param message 超限时的提示
- * @param onUnavailable Redis 不可用时的处理策略，默认 `reject`
+ * @param onUnavailable Redis 不可用时的处理策略，默认 `fallback`
  */
 export async function enforceRateLimit(
   key: string,
   cfg: RateLimitConfig,
   message = "请求过于频繁，请稍后重试",
-  onUnavailable: RateLimitUnavailablePolicy = "reject",
+  onUnavailable: RateLimitUnavailablePolicy = "fallback",
 ): Promise<void> {
   if (!isRateLimitEnabled()) return;
   await enforceRateLimitWith(checkRateLimit, key, cfg, message, onUnavailable);
@@ -270,9 +270,13 @@ export async function enforceRateLimitWith(
   onUnavailable: RateLimitUnavailablePolicy,
 ): Promise<void> {
   const normalized = `hardening:${normalizeLimitKey(key)}`;
+  const effectiveCfg: RateLimitConfig = {
+    ...cfg,
+    onRedisError: onUnavailable === "reject" ? "fail-closed" : "fallback",
+  };
   let result;
   try {
-    result = await check(normalized, cfg);
+    result = await check(normalized, effectiveCfg);
   } catch (err) {
     if (onUnavailable === "allow" && err instanceof ServiceUnavailableError) {
       logger.warn("限流服务不可用，低风险写入按放行策略处理", {
@@ -329,7 +333,7 @@ export async function tryConsumeRateLimit(
   try {
     const result = await checkRateLimit(
       `hardening:${normalizeLimitKey(key)}`,
-      cfg,
+      { ...cfg, onRedisError: "fail-closed" },
     );
     return {
       allowed: result.allowed,

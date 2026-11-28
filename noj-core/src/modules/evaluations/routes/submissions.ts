@@ -19,7 +19,11 @@ import {
   optionalAuthMiddleware,
 } from "../../access/identity/middleware/auth.ts";
 import { checkPermission } from "../../access/contracts/cross-module/identity_services_security_permissions.ts";
-import { rateLimit } from "../../platform/system/middleware/rate-limit.ts";
+import { rateLimit } from "../../../shared/rate-limit/rate-limit.ts";
+import {
+  getClientIp,
+  isRateLimitEnabled,
+} from "../../platform/contracts/cross-module/system_services_rate-limit-env.ts";
 import { BadRequestError, NotFoundError } from "../../../shared/base/errors.ts";
 import { createFileStream } from "../../../shared/http/file-stream.ts";
 import {
@@ -198,6 +202,13 @@ export function parseArtifactMultipart(
   });
 }
 
+const submissionReadRateLimit = rateLimit({
+  loggedInIntervalMs: 1000,
+  loggedOutIntervalMs: 5000,
+  isEnabled: isRateLimitEnabled,
+  getClientIp,
+});
+
 /**
  * 公开最新评测列表（无需登录）。
  * GET /api/v1/submissions/public/recent
@@ -211,7 +222,7 @@ export function parseArtifactMultipart(
 router.get(
   "/public/recent",
   optionalAuthMiddleware,
-  rateLimit({ loggedInIntervalMs: 1000, loggedOutIntervalMs: 5000 }),
+  submissionReadRateLimit,
   async (c) => {
     const isLoggedIn = !!c.var.userId;
     // PR-6 评审修订：使用 parsePagination，根据登录态动态调整上下限
@@ -237,7 +248,7 @@ router.get(
 router.get(
   "/today-stats",
   optionalAuthMiddleware,
-  rateLimit({ loggedInIntervalMs: 1000, loggedOutIntervalMs: 5000 }),
+  submissionReadRateLimit,
   async (c) => {
     // 未登录用户返回空统计，避免匿名泄露全局提交量
     if (!c.var.userId) {
@@ -255,7 +266,7 @@ router.get(
  */
 router.get(
   "/total-stats",
-  rateLimit({ loggedInIntervalMs: 1000, loggedOutIntervalMs: 5000 }),
+  submissionReadRateLimit,
   async (c) => {
     const stats = await getEvaluationTotalStats();
     return c.json({ data: stats });

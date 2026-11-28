@@ -19,7 +19,6 @@ curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install
 noj-cli status
 noj-cli logs core
 noj-cli update --latest
-noj-cli backup create
 ```
 
 从源码运行（**仅用于开发 noj-cli 自身**，不是部署入口）：
@@ -62,7 +61,6 @@ scripts/
 | **启动/停止/重启/状态**  | `noj-cli start\|stop\|restart\|status`                                                           |
 | **查看日志**             | `noj-cli logs [core,ui,...] [--follow]`                                                          |
 | **升级**                 | `noj-cli update [--latest]`                                                                      |
-| **创建/校验备份**        | `noj-cli backup create` / `noj-cli backup verify <快照>`                                         |
 | **源码运行 noj-cli**     | `cd noj-cli && deno run -A src/cli.ts --help`                                                    |
 | **执行 staging 验收**    | `bash scripts/staging/acceptance.sh all --env-file .env.staging`                                 |
 | **跑跨模块 E2E 测试**    | `bash scripts/e2e/run-all.sh`                                                                    |

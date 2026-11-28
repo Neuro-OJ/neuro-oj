@@ -22,8 +22,8 @@ interface DefaultQuota {
  *   **本表的 global 行是真正生效的**（改这里即改全局默认）。
  * - `scope_type='user' / 'problem' / 'user_problem'`：计入键分别带具体
  *   `user_id` / `problem_id` / `<userId>:<problemId>`，与 `scope_id=""` **不相等**，
- *   故这些行只是"占位记录"，**不参与限额计算**；实际默认值来自 env
- *   （24 个 `NOJ_LLM_DEFAULT_*`，由 `docker-compose.prod.yml` 显式注入）。
+ *   故这些行只是"占位记录"，**不参与限额计算**；global 与 user 的日/月 calls/tokens
+ *   默认值可通过 8 个 `NOJ_LLM_DEFAULT_*` 环境变量覆盖（由 `docker-compose.prod.yml` 注入）。
  *   需要为某个用户/题目/组合单独设预算时，写一条 `scope_id` 为具体 id 的行
  *   （如 `user-1:problem-1`），精确行优先于 env。
  *

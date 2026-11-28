@@ -89,8 +89,6 @@ export const UPDATE_RELEASE_ASSETS: readonly string[] = [
   "noj-cli-linux-amd64",
   "noj-cli-linux-amd64.sha256",
   ...RELEASE_FILES.flatMap(({ asset }) => [asset, `${asset}.sha256`]),
-  "release-set.json",
-  "release-set.json.sha256",
 ];
 
 /** 稳定版本标签报错文案。 */
@@ -132,7 +130,7 @@ export function validateReleaseTag(tag: string): string {
  * **为什么比较时要归一化**：若逐字比较，`.env.prod` 里写成 `NOJ_VERSION=0.9.5`
  * （合法，历史 Release 有不带 `v` 的 tag：`0.1.0-rc.2`、`v0.9.5` 并存）而最新
  * 稳定 Release 是 `v0.9.5` 时，`--latest` 会认为"有新版"，从而**白跑一次**
- * 备份 + 拉镜像 + 重启全部服务。归一化后该情况正确判定为 no-op。
+ * 拉镜像 + 重启全部服务。归一化后该情况正确判定为 no-op。
  *
  * 写入配置时**仍用原始 tag**：`NOJ_VERSION` 直接插入镜像引用，
  * 改写前缀会改变镜像名。

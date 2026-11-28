@@ -1,7 +1,12 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@^1";
 import type { Db } from "../src/db.ts";
 import type { EvalTokenPayload } from "../src/crypto.ts";
-import { enforceAndCount, ipRatePrefix, settleUsage } from "../src/limits.ts";
+import {
+  enforceAndCount,
+  ipRatePrefix,
+  prepareSettlementCounters,
+  settleUsage,
+} from "../src/limits.ts";
 import type { RedisClient } from "../src/redis.ts";
 import { incrByWithTtl, incrWithTtl } from "../src/redis.ts";
 
@@ -330,25 +335,15 @@ function userProblemLimits(redis: FakeRedis): number[] {
   return meta.limits.slice(27, 33);
 }
 
-Deno.test("limits: user_problem 精确 scope_id 行优先于 env（F-06 解析顺序）", async () => {
-  const original = Deno.env.get("NOJ_LLM_DEFAULT_USER_PROBLEM_DAY_CALLS");
-  Deno.env.set("NOJ_LLM_DEFAULT_USER_PROBLEM_DAY_CALLS", "111");
-  try {
-    const redis = new FakeRedis();
-    const db = dbWithQuota(
-      (_scope, scopeId) => scopeId === "user-1:problem-1",
-      { max_calls: 999, max_tokens: 12345, max_cost: 7 },
-    );
-    await enforceAndCount(db, redis, payload, reserveOptions);
-    // 精确行命中：day/month 两个窗口的 3 个字段都取该行，env(111) 不参与
-    assertEquals(userProblemLimits(redis), [999, 12345, 7, 999, 12345, 7]);
-  } finally {
-    if (original === undefined) {
-      Deno.env.delete("NOJ_LLM_DEFAULT_USER_PROBLEM_DAY_CALLS");
-    } else {
-      Deno.env.set("NOJ_LLM_DEFAULT_USER_PROBLEM_DAY_CALLS", original);
-    }
-  }
+Deno.test("limits: user_problem 精确 scope_id 行优先于内置默认（F-06 解析顺序）", async () => {
+  const redis = new FakeRedis();
+  const db = dbWithQuota(
+    (_scope, scopeId) => scopeId === "user-1:problem-1",
+    { max_calls: 999, max_tokens: 12345, max_cost: 7 },
+  );
+  await enforceAndCount(db, redis, payload, reserveOptions);
+  // 精确行命中：day/month 两个窗口的 3 个字段都取该行
+  assertEquals(userProblemLimits(redis), [999, 12345, 7, 999, 12345, 7]);
 });
 
 Deno.test("limits: user_problem 占位行（scope_id=''）不参与限额计算（评审 2026-09-25）", async () => {
@@ -370,28 +365,72 @@ Deno.test("limits: user_problem 占位行（scope_id=''）不参与限额计算�
   ]);
 });
 
-Deno.test("limits: user_problem 无精确行时由 env 提供默认值（F-06）", async () => {
-  const original = Deno.env.get("NOJ_LLM_DEFAULT_USER_PROBLEM_DAY_CALLS");
+Deno.test("limits: 仅 8 个 GLOBAL/USER CALLS/TOKENS 环境变量生效，已移除项不生效", async () => {
+  const keys = [
+    "NOJ_LLM_DEFAULT_USER_PROBLEM_DAY_CALLS",
+    "NOJ_LLM_DEFAULT_GLOBAL_DAY_COST",
+    "NOJ_LLM_DEFAULT_USER_DAY_CALLS",
+    "NOJ_LLM_DEFAULT_GLOBAL_MONTH_TOKENS",
+  ] as const;
+  const originals = Object.fromEntries(keys.map((k) => [k, Deno.env.get(k)]));
   Deno.env.set("NOJ_LLM_DEFAULT_USER_PROBLEM_DAY_CALLS", "321");
+  Deno.env.set("NOJ_LLM_DEFAULT_GLOBAL_DAY_COST", "9999");
+  Deno.env.set("NOJ_LLM_DEFAULT_USER_DAY_CALLS", "456");
+  Deno.env.set("NOJ_LLM_DEFAULT_GLOBAL_MONTH_TOKENS", "7654321");
   try {
     const redis = new FakeRedis();
     await enforceAndCount(emptyDb, redis, payload, reserveOptions);
-    assertEquals(userProblemLimits(redis)[0], 321);
-    // 未覆盖的字段仍取内置默认
-    assertEquals(userProblemLimits(redis).slice(1), [
+    const meta = JSON.parse(String(redis.lastEvalArgs[3])) as {
+      limits: number[];
+    };
+    // 已移除的 USER_PROBLEM / *_COST env 不再生效，维持内置默认
+    assertEquals(userProblemLimits(redis), [
+      500,
       50_000,
       50,
       5_000,
       500_000,
       500,
     ]);
+    assertEquals(meta.limits[17], 1000);
+    // 保留的 8 项中 GLOBAL/USER CALLS/TOKENS 正常生效
+    assertEquals(meta.limits[9], 456);
+    assertEquals(meta.limits[19], 7_654_321);
   } finally {
-    if (original === undefined) {
-      Deno.env.delete("NOJ_LLM_DEFAULT_USER_PROBLEM_DAY_CALLS");
-    } else {
-      Deno.env.set("NOJ_LLM_DEFAULT_USER_PROBLEM_DAY_CALLS", original);
+    for (const k of keys) {
+      if (originals[k] === undefined) Deno.env.delete(k);
+      else Deno.env.set(k, originals[k]!);
     }
   }
+});
+
+Deno.test("limits: 跨 UTC 零点/跨月结算必须落回原始预占窗口", async () => {
+  const redis = new FakeRedis();
+  const reservedBeforeMidnight = Date.UTC(2026, 10, 30, 23, 59, 59);
+  const { reservedAt } = await enforceAndCount(emptyDb, redis, payload, {
+    ...reserveOptions,
+    now: reservedBeforeMidnight,
+  });
+  assertEquals(reservedAt, reservedBeforeMidnight);
+  const counters = await prepareSettlementCounters(emptyDb, payload, {
+    promptTokens: 500,
+    completionTokens: 500,
+    estimatedCost: 0.1,
+    actualBilledTotalTokens: 100,
+    actualCost: 0.01,
+    ttlSeconds: 300,
+    sharedQuotas: true,
+    reservedAt,
+  });
+  const dayTokenCounter = counters.find((c) =>
+    c.key.includes(":user:user-1:day:") && c.key.endsWith(":tokens")
+  );
+  const monthTokenCounter = counters.find((c) =>
+    c.key.includes(":user:user-1:month:") && c.key.endsWith(":tokens")
+  );
+  assertEquals(dayTokenCounter?.key.includes(":2026-11-30:"), true);
+  assertEquals(monthTokenCounter?.key.includes(":2026-11:"), true);
+  assertEquals(dayTokenCounter?.inc, -900);
 });
 
 Deno.test("limits: 配额 max_calls=0 禁止调用、-1 不设限（产品决策 2026-09-29）", async () => {

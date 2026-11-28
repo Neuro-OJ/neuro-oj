@@ -37,7 +37,6 @@ import {
   REPO,
   RunnerCall,
   SOCKET_PRESENT,
-  writePassphraseFile,
 } from "./lifecycle_fixtures.ts";
 
 // ---------------- start / stop / restart / status（状态机） ----------------
@@ -758,8 +757,6 @@ Deno.test("前置（顺序）：compose config 失败早于任何 up/stop/down�
 Deno.test("前置（步骤 6）：install 与生命周期命令共享同一 compose config 文案", async () => {
   const dir = await makeInstalledDir();
   try {
-    const passphrase = join(dir, "backup-passphrase");
-    await writePassphraseFile(passphrase);
     const records: RunnerCall[] = [];
     await assertRejects(
       () =>
@@ -776,9 +773,7 @@ Deno.test("前置（步骤 6）：install 与生命周期命令共享同一 comp
           }),
           fetcher: makeFetcher([], []),
           nonInteractive: true,
-          passphraseFile: passphrase,
-          processEnv: { NOJ_BACKUP_PASSPHRASE_FILE: passphrase },
-          cosignAvailable: () => Promise.resolve(true),
+          processEnv: {},
           socketExists: SOCKET_PRESENT,
           warn: () => {},
         }),

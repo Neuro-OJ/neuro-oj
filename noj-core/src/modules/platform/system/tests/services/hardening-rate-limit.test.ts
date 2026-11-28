@@ -27,6 +27,11 @@ import {
   RateLimitedError,
   ServiceUnavailableError,
 } from "../../../../../shared/base/errors.ts";
+import {
+  _resetRateLimitFallbackForTest,
+  checkRateLimit,
+  checkRateLimitWith,
+} from "../../../../../shared/rate-limit/rate-limit.ts";
 import { enforceRateLimitWith } from "../../services/hardening-rate-limit.ts";
 
 const hasRedis = !!Deno.env.get("REDIS_URL");
@@ -117,7 +122,7 @@ const unavailableCheck = () =>
   Promise.reject(new ServiceUnavailableError("限流服务暂时不可用"));
 
 Deno.test({
-  name: "hardening rate limit: Redis 不可用时默认 reject 抛 503",
+  name: "hardening rate limit: 显式 reject 策略在不可用时抛 503",
   fn: async () => {
     await assertRejects(
       () =>
@@ -129,6 +134,46 @@ Deno.test({
           "reject",
         ),
       ServiceUnavailableError,
+    );
+  },
+});
+
+Deno.test({
+  name:
+    "hardening rate limit: fallback 策略在 Redis 故障时降级内存限流，不抛 503 且超限仍抛 429",
+  fn: async () => {
+    _resetRateLimitFallbackForTest();
+    const brokenCheck: typeof checkRateLimit = (key, cfg) =>
+      checkRateLimitWith(key, cfg, {
+        getRedisClient: () => {
+          throw new Error("redis down");
+        },
+      });
+    const cfg = { windowSec: 60, max: 2 };
+    await enforceRateLimitWith(
+      brokenCheck,
+      "test:fallback",
+      cfg,
+      "限流触发",
+      "fallback",
+    );
+    await enforceRateLimitWith(
+      brokenCheck,
+      "test:fallback",
+      cfg,
+      "限流触发",
+      "fallback",
+    );
+    await assertRejects(
+      () =>
+        enforceRateLimitWith(
+          brokenCheck,
+          "test:fallback",
+          cfg,
+          "限流触发",
+          "fallback",
+        ),
+      RateLimitedError,
     );
   },
 });

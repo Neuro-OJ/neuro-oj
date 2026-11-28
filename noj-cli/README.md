@@ -49,8 +49,7 @@ noj-cli status
 
 安装过程会：拉取同版本 `docker-compose.prod.yml` / `.env.prod.example` 并校验
 SHA-256 → 生成 `.env.prod`（600，含自动生成的强随机密钥）→ 在 TTY 下进入配置向导
-（网站地址、邮件、Judge）→ 校验镜像签名 → 拉取镜像并等待健康检查 →
-记录部署元数据 → 注册 PATH。
+（网站地址、邮件、Judge）→ 拉取镜像并等待健康检查 → 注册 PATH。
 
 > Release 必须同时包含 CLI
 > 二进制、校验文件与两个部署文件；缺少资产时**明确报错**， 不会混用不同版本。
@@ -78,32 +77,25 @@ SHA-256 → 生成 `.env.prod`（600，含自动生成的强随机密钥）→ �
 
 ```bash
 noj-cli check                  # 配置与依赖校验
-noj-cli verify                 # check + 镜像签名验证
 noj-cli config check           # 只做本地配置校验
 noj-cli status                 # 状态（含 compose ps 表）
 noj-cli logs core --follow     # 日志（着色契约 + 实时跟随）
 noj-cli start | stop | restart # 启停（stop 不删数据卷）
-noj-cli update                 # 按 .env.prod 的版本升级（先自动备份，再排空）
+noj-cli update                 # 按 .env.prod 的版本升级（含排空与迁移）
 noj-cli update --latest        # 升级到最新的资产就绪正式 Release（已是最新则 no-op）
-noj-cli rollback               # 回滚到上一版本或指定版本（支持 --to / --restore-backup / --dry-run）
 noj-cli maintain status        # 维护模式/排空状态（blockers、队列与在途任务）
 noj-cli maintain enter | wait | exit   # 人工进入 / 等待排空 / 退出维护模式
-noj-cli backup create          # 创建 .nojbackup 单文件快照（流式打包，启动前清理崩溃残留）
-noj-cli backup verify <快照> --deep
-noj-cli backup list | prune    # prune 默认 dry-run，--confirm 才真正删除
-noj-cli backup restore <快照> --dry-run   # 只规划并校验（等价于省略 --confirm）
-noj-cli backup restore <快照> --confirm   # 真实恢复（不可逆）
-noj-cli uninstall              # 保留数据卷、配置与备份
+noj-cli uninstall              # 保留数据卷与配置
 noj-cli uninstall --all --yes  # 连数据卷与安装目录一起删除（需确认）
 ```
 
-`upgrade` 是 `update` 的别名。升级序列为：同步部署文件 → **备份** → 拉取镜像 →
-**验签** → **进入维护并等待排空** → 启动并等待健康检查 → **退出维护** →
-记录元数据； 任一阶段失败即中止且不宣称成功。
+`upgrade` 是 `update` 的别名。升级序列为：同步部署文件 → 拉取镜像 →
+**进入维护并等待排空** → 执行迁移 → 启动并等待健康检查 → **退出维护**；
+任一阶段失败即中止且不宣称成功。
 
 ### 维护模式与自动排空（P1d）
 
-`update` 默认在**验签通过之后、启动目标栈之前**调用 core 的内部排空 API：
+`update` 默认在**拉取镜像之后、启动目标栈之前**调用 core 的内部排空 API：
 
 1. `maintain enter`：进入维护模式（此后写请求返回 503 `MAINTENANCE`）；
 2. `maintain wait`：轮询直到在途评测、judge/result 队列全部清空 （默认间隔 5
@@ -129,18 +121,9 @@ openssl rand -hex 32    # → NOJ_INTERNAL_SERVICE_TOKEN=<上一步输出>
 - 人工干预：`noj-cli maintain enter|status|wait|exit`（Tier 3，容器内执行； 支持
   `--json`、`--timeout`、`--interval` 透传）。
 
-**备份是 `.nojbackup` 单文件**（通过 `tar | zstd | gpg` 流式管道整包 AES-256
-加密，不落中间 `.tar.zst` 并在打包后立即清理 staging；manifest 标
-`payload_layout=prod-raw`），同级 `.sha256` 为校验文件。包内含
-`postgres.dump`（原始二进制）、`redis.rdb`、`minio/` 与加密后的
-`.env.prod`。`backup create` 启动前会按 `.nojbackup-create.lock` 与 PID
-存活检查清理崩溃残留的临时文件；备份目录可用空间低于 `--min-free-mb`
-（或环境变量 `NOJ_BACKUP_MIN_FREE_MB`，默认 1024）即中止。
-
-> 精简说明（2026-11）：隔离恢复演练 `backup drill`、`backup schedule`（crontab
-> 管理）以及按数据量估算磁盘空间的预检已移除。定期备份请用系统 cron 调用
-> `noj-cli backup create`；业务级恢复验收请在独立主机上 `install` 同版本后执行
-> `backup restore --confirm`。
+数据备份与恢复请使用标准运维工具（如 PostgreSQL `pg_dump -Fc` / `pg_restore` 与
+MinIO `mc mirror` / `restic`），详见
+`noj-docs/docs/operators/production-deploy.md`。
 
 ## 目录定位
 
@@ -237,8 +220,7 @@ deno task build:cli       # 交叉编译 Linux amd64 → bin/noj-cli-linux-amd64
     update/uninstall 的实现与共享步骤
   - `compose.ts`：`docker-compose.prod.yml` 调用封装（不引入运行时渲染）
   - `bootstrap.ts` / `release.ts`：Release 资产下载与版本解析
-  - `config.ts`：配置校验、向导、口令、镜像验签
-  - `backup/`：`.nojbackup` 容器、prod-raw 驱动、verify/list/prune/restore
+  - `config.ts`：配置校验与交互向导
   - `judge/`：独立 Judge 部署
   - `maintain.ts`：维护模式/排空的 Tier 3 容器包装（`noj-cli maintain …`）
   - `lifecycle/drain.ts`：`update` 自动排空（enter/wait/exit 的默认实现与解析）
@@ -251,4 +233,5 @@ deno task build:cli       # 交叉编译 Linux amd64 → bin/noj-cli-linux-amd64
 
 ## 生产入口
 
-生产部署、备份与恢复统一使用 `noj-cli`；仓库不再保留 Bash 部署入口或弃用闸门。
+生产部署与 Compose 运维统一使用 `noj-cli`；仓库不再保留 Bash
+部署入口或弃用闸门。

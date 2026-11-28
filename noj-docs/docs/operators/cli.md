@@ -7,7 +7,7 @@
 
 ::: info 两个 `noj` 别混淆
 
-- **`noj-cli`**：宿主机上的部署/运维 CLI（`status`/`logs`/`update`/`backup`…）。
+- **`noj-cli`**：宿主机上的部署/运维 CLI（`status`/`logs`/`update`/`check`…）。
 - **`/app/bin/noj`**：`noj-server` 容器内的一次性管理
   CLI（`db`/`init`/`bootstrap`/`problem`）。 本页讲的是后者，需在 `core`
   容器内以 `--entrypoint` 方式执行。 :::

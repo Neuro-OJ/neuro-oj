@@ -11,6 +11,7 @@ import { ROOT_USER_ID } from "../../../../shared/base/constants.ts";
 import { enqueueSearchIndexTaskTx } from "../../../application/search-tasks.ts";
 import { validatePasswordStrength } from "./auth/auth-register.ts";
 import { hashTemporaryPassword, passwordUpdate } from "./security/password.ts";
+import { invalidateAuthUserCache } from "./security/auth-cache.ts";
 
 /** 仅在操作响应中返回的初始凭据，不写入日志或持久存储。 */
 export interface InitialCredential {
@@ -198,5 +199,6 @@ export async function adminResetPassword(
       id: users.id,
     });
   if (!updated) throw new NotFoundError("用户不存在或已注销");
+  invalidateAuthUserCache(userId);
   return { id: user.id, username: user.username, email: user.email, password };
 }

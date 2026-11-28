@@ -1,17 +1,18 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@^1";
-import { capDomainQuota, loadCurrentQuotaCaps } from "../src/quota-policy.ts";
+import { Hono } from "hono";
 import {
-  canonicalPolicyJson,
-  emptyPolicyCaps,
+  capDomainQuota,
+  loadCurrentQuotaCaps,
   readCurrentPolicy,
   validateCaps,
-} from "../src/policy-operations.ts";
+} from "../src/quota-policy.ts";
+import { createInternalPolicyRouter } from "../src/routes/internal-policy.ts";
 import type { Db } from "../src/db.ts";
 import { createFakeDb, makeProvider, testConfig } from "./helpers.ts";
 
-/** 构造只响应 llm_policy 查询的假连接。 */
+/** 构造只响应 llm_policy 查询/更新的假连接。 */
 function fakePolicyDb(
-  row:
+  initialRow:
     | {
       revision: number;
       day_max_calls: number | null;
@@ -24,8 +25,39 @@ function fakePolicyDb(
     }
     | null,
 ): Db {
-  return ((strings: TemplateStringsArray) => {
+  let row = initialRow ? { ...initialRow } : null;
+  return ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = strings.join("?");
+    if (sql.includes("INSERT INTO llm_policy")) {
+      if (!row) {
+        row = {
+          revision: 0,
+          day_max_calls: null,
+          day_max_tokens: null,
+          day_max_cost: null,
+          month_max_calls: null,
+          month_max_tokens: null,
+          month_max_cost: null,
+          updated_at: String(values[1] ?? new Date().toISOString()),
+        };
+      }
+      return Promise.resolve([]);
+    }
+    if (sql.includes("UPDATE llm_policy SET")) {
+      const expectedRev = Number(values[8]);
+      if (!row || row.revision !== expectedRev) return Promise.resolve([]);
+      row = {
+        revision: row.revision + 1,
+        day_max_calls: values[0] as number | null,
+        day_max_tokens: values[1] as number | null,
+        day_max_cost: values[2] as number | null,
+        month_max_calls: values[3] as number | null,
+        month_max_tokens: values[4] as number | null,
+        month_max_cost: values[5] as number | null,
+        updated_at: String(values[6]),
+      };
+      return Promise.resolve([row]);
+    }
     if (sql.includes("FROM llm_policy")) {
       return Promise.resolve(row ? [row] : []);
     }
@@ -109,10 +141,74 @@ Deno.test("实例政策：非法上限被拒绝", () => {
   assertEquals(ok.month.max_cost, 0);
 });
 
-Deno.test("实例政策：规范化 JSON 字段顺序稳定", () => {
-  const a = emptyPolicyCaps();
-  const b = { month: { ...a.month }, day: { ...a.day } };
-  assertEquals(canonicalPolicyJson(a), canonicalPolicyJson(b));
+Deno.test("实例政策路由：兼容 If-Match 与 X-Noj-Expected-Revision 并忽略可选幂等字段", async () => {
+  const db = fakePolicyDb(null);
+  const app = new Hono().route("/", createInternalPolicyRouter({ db }));
+
+  const initial = await app.request("/internal/policy");
+  assertEquals(initial.status, 200);
+  assertEquals((await initial.json()).data.revision, 0);
+
+  // 缺 revision 头返回 428
+  const missingRev = await app.request("/internal/policy", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ day: { max_calls: 1 }, month: {} }),
+  });
+  assertEquals(missingRev.status, 428);
+
+  // Core 兼容形式：X-Noj-Expected-Revision + X-Noj-Operation-Id + X-Noj-Actor-Id
+  const putCore = await app.request("/internal/policy", {
+    method: "PUT",
+    headers: {
+      "content-type": "application/json",
+      "X-Noj-Expected-Revision": "0",
+      "X-Noj-Operation-Id": "op-ignored-1",
+      "X-Noj-Actor-Id": "admin-1",
+    },
+    body: JSON.stringify({
+      day: { max_calls: 10, max_tokens: 1000, max_cost: 3 },
+      month: { max_calls: null, max_tokens: null, max_cost: 7 },
+    }),
+  });
+  assertEquals(putCore.status, 200);
+  const coreBody = (await putCore.json()).data;
+  assertEquals(coreBody.revision, 1);
+  assertEquals(coreBody.status, "applied");
+  assertEquals(coreBody.day.max_calls, 10);
+
+  // If-Match + Idempotency-Key + body.operation_id 同样工作
+  const putIfMatch = await app.request("/internal/policy", {
+    method: "PUT",
+    headers: {
+      "content-type": "application/json",
+      "If-Match": '"1"',
+      "Idempotency-Key": "idem-ignored",
+    },
+    body: JSON.stringify({
+      operation_id: "body-op-ignored",
+      day: { max_calls: 20 },
+      month: {},
+    }),
+  });
+  assertEquals(putIfMatch.status, 200);
+  const ifMatchBody = (await putIfMatch.json()).data;
+  assertEquals(ifMatchBody.revision, 2);
+  assertEquals(ifMatchBody.day.max_calls, 20);
+
+  // 旧 revision 冲突返回 409 + 当前 revision
+  const conflict = await app.request("/internal/policy", {
+    method: "PUT",
+    headers: {
+      "content-type": "application/json",
+      "If-Match": "1",
+    },
+    body: JSON.stringify({ day: { max_calls: 30 }, month: {} }),
+  });
+  assertEquals(conflict.status, 409);
+  const conflictBody = await conflict.json();
+  assertEquals(conflictBody.error, "POLICY_REVISION_CONFLICT");
+  assertEquals(conflictBody.revision, 2);
 });
 
 Deno.test("实例政策不可用：新调用 503，未预占、未访问上游", async () => {

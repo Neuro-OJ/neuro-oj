@@ -5,12 +5,7 @@
  */
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { join } from "@std/path";
-import { RELEASE_SET_FILE } from "./bootstrap.ts";
-import {
-  update,
-  UPDATE_BACKUP_UNAVAILABLE_HINT,
-  upgrade,
-} from "./lifecycle.ts";
+import { update, upgrade } from "./lifecycle.ts";
 import {
   advanceUpgradeState,
   createUpgradeState,
@@ -32,12 +27,11 @@ import {
   makeUpdateRunner,
   NO_COLOR,
   readyUpdateRelease,
-  releaseSetBody,
   SOCKET_PRESENT,
   UpdateEvent,
 } from "./lifecycle_fixtures.ts";
 
-Deno.test("update：默认按 NOJ_VERSION 升级，顺序为 同步 → 备份 → pull → wait → metadata", async () => {
+Deno.test("update：默认按 NOJ_VERSION 升级，顺序为 同步 → pull → wait", async () => {
   const dir = await makeInstalledDir({ NOJ_VERSION: "v0.9.5" });
   try {
     const events: UpdateEvent[] = [];
@@ -49,61 +43,45 @@ Deno.test("update：默认按 NOJ_VERSION 升级，顺序为 同步 → 备份 �
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      cosignAvailable: () => Promise.resolve(false),
-      warn: () => {},
-      passphraseFile: join(dir, "backup-passphrase"),
       syncFiles: (context) => {
         events.push({ kind: "sync", detail: context.ref });
         return Promise.resolve();
       },
-      backup: (context) => {
-        events.push({ kind: "backup", detail: context.version });
-        return Promise.resolve({
-          ok: true,
-          path: join(dir, "backups/snapshot.nojbackup"),
-          error: null,
-        });
-      },
       now: new Date("2026-09-19T00:00:00Z"),
     });
 
-    // NOJ_ENFORCE_IMAGE_SIGNATURES=false 时验签跳过，因此 upgrade 应成功。
     assertEquals(result.exitCode, 0, result.error ?? "");
     assertEquals(result.from, "v0.9.5");
     assertEquals(result.to, "v0.9.5");
     assertEquals(result.latest, false);
     assertEquals(result.filesSynced, true);
-    assertEquals(result.backupPath, join(dir, "backups/snapshot.nojbackup"));
 
     const sync = indexOfUpdate(events, "sync", "v0.9.5");
-    const backup = indexOfUpdate(events, "backup", "v0.9.5");
     const pull = indexOfUpdate(events, "run", "pull");
     const wait = indexOfUpdate(events, "run", "up -d --wait");
     const nginx = indexOfUpdate(events, "run", "--force-recreate");
     const config = indexOfUpdate(events, "run", "config --quiet");
     assert(sync >= 0, "必须先同步部署文件");
-    assert(backup > sync, "备份必须在文件同步之后");
-    assert(pull > backup, "备份必须**先于**镜像拉取");
+    assert(pull > sync, "同步必须在镜像拉取之前");
     assert(wait > pull, "健康等待必须在拉取之后");
     assert(nginx > wait, "nginx 刷新必须在健康等待之后");
-    assert(config >= 0 && config < backup, "compose config 前置校验必须最早");
+    assert(
+      config >= 0 && config < pull,
+      "compose config 前置校验必须早于 pull",
+    );
     assertStringIncludes(stdout.join(""), "同步生产部署文件：v0.9.5");
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
 });
 
-Deno.test("update --recover：沿用 checkpoint 目标版本与暂存发布集，不重新下载", async () => {
+Deno.test("update --recover：沿用 checkpoint 目标版本与暂存发布文件，不重新下载", async () => {
   const dir = await makeInstalledDir({ NOJ_VERSION: "v0.9.5" });
   try {
     const staged = join(dir, ".update-staging-recover");
     await Deno.mkdir(staged, { recursive: true });
     await Deno.writeTextFile(join(staged, COMPOSE), COMPOSE_BODY);
     await Deno.writeTextFile(join(staged, ENV_EXAMPLE), EXAMPLE_BODY);
-    await Deno.writeFile(
-      join(staged, RELEASE_SET_FILE.target),
-      releaseSetBody("v0.9.6"),
-    );
     const files = await digestCandidateFiles(staged);
     const statePath = upgradeStatePath(dir);
     await Deno.mkdir(join(dir, "backups"), { recursive: true });
@@ -114,7 +92,6 @@ Deno.test("update --recover：沿用 checkpoint 目标版本与暂存发布集�
           runId: "run-recover",
           from: "v0.9.5",
           to: "v0.9.6",
-          releaseSetRelease: "v0.9.6",
           now: new Date("2026-09-19T00:00:00Z"),
         }),
         "draining",
@@ -132,7 +109,6 @@ Deno.test("update --recover：沿用 checkpoint 目标版本与暂存发布集�
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      warn: () => {},
       upgradeStatePath: statePath,
       now: new Date("2026-09-19T00:00:00Z"),
     });
@@ -148,21 +124,12 @@ Deno.test("update --recover：沿用 checkpoint 目标版本与暂存发布集�
       io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       upgradeStatePath: statePath,
       recover: true,
       fetcher: () => {
         throw new Error("恢复必须复用暂存文件，不得下载");
       },
-      backup: () =>
-        Promise.resolve({
-          ok: true,
-          path: join(dir, "backups/snapshot.nojbackup"),
-          error: null,
-        }),
       now: new Date("2026-09-19T00:00:00Z"),
     });
 
@@ -192,10 +159,6 @@ Deno.test("update --recover：迁移失败保留候选文件、备份与未完�
     const candidateCompose = "services:\n  core:\n    image: noj-v096\n";
     await Deno.writeTextFile(join(staged, COMPOSE), candidateCompose);
     await Deno.writeTextFile(join(staged, ENV_EXAMPLE), EXAMPLE_BODY);
-    await Deno.writeFile(
-      join(staged, RELEASE_SET_FILE.target),
-      releaseSetBody("v0.9.6"),
-    );
     const files = await digestCandidateFiles(staged);
     const statePath = upgradeStatePath(dir);
     await Deno.mkdir(join(dir, "backups"), { recursive: true });
@@ -206,7 +169,6 @@ Deno.test("update --recover：迁移失败保留候选文件、备份与未完�
           runId: "run-migrate-fail",
           from: "v0.9.5",
           to: "v0.9.6",
-          releaseSetRelease: "v0.9.6",
           now: new Date("2026-09-19T00:00:00Z"),
         }),
         "draining",
@@ -222,21 +184,12 @@ Deno.test("update --recover：迁移失败保留候选文件、备份与未完�
       io: captureRenderIO().io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       upgradeStatePath: statePath,
       recover: true,
       fetcher: () => {
         throw new Error("恢复必须复用暂存文件，不得下载");
       },
-      backup: () =>
-        Promise.resolve({
-          ok: true,
-          path: join(dir, "backups/snapshot.nojbackup"),
-          error: null,
-        }),
       migrate: () => Promise.reject(new Error("迁移失败：SQL 语法错误")),
       now: new Date("2026-09-19T00:00:00Z"),
     });
@@ -278,10 +231,6 @@ Deno.test("update --recover：只读预检失败发生在排空前，候选文�
       "services:\n  core:\n    image: noj-v096\n",
     );
     await Deno.writeTextFile(join(staged, ENV_EXAMPLE), EXAMPLE_BODY);
-    await Deno.writeFile(
-      join(staged, RELEASE_SET_FILE.target),
-      releaseSetBody("v0.9.6"),
-    );
     const files = await digestCandidateFiles(staged);
     const statePath = upgradeStatePath(dir);
     await Deno.mkdir(join(dir, "backups"), { recursive: true });
@@ -292,7 +241,6 @@ Deno.test("update --recover：只读预检失败发生在排空前，候选文�
           runId: "run-precheck-fail",
           from: "v0.9.5",
           to: "v0.9.6",
-          releaseSetRelease: "v0.9.6",
           now: new Date("2026-09-19T00:00:00Z"),
         }),
         "draining",
@@ -314,21 +262,12 @@ Deno.test("update --recover：只读预检失败发生在排空前，候选文�
       io: captureRenderIO().io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       upgradeStatePath: statePath,
       recover: true,
       fetcher: () => {
         throw new Error("恢复必须复用暂存文件，不得下载");
       },
-      backup: () =>
-        Promise.resolve({
-          ok: true,
-          path: join(dir, "backups/snapshot.nojbackup"),
-          error: null,
-        }),
       drain: makeDrain(events),
       now: new Date("2026-09-19T00:00:00Z"),
     });
@@ -368,10 +307,6 @@ Deno.test("update --recover：排空失败不提交候选文件、不执行迁�
       "services:\n  core:\n    image: noj-v096\n",
     );
     await Deno.writeTextFile(join(staged, ENV_EXAMPLE), EXAMPLE_BODY);
-    await Deno.writeFile(
-      join(staged, RELEASE_SET_FILE.target),
-      releaseSetBody("v0.9.6"),
-    );
     const files = await digestCandidateFiles(staged);
     const statePath = upgradeStatePath(dir);
     await Deno.mkdir(join(dir, "backups"), { recursive: true });
@@ -382,7 +317,6 @@ Deno.test("update --recover：排空失败不提交候选文件、不执行迁�
           runId: "run-drain-fail",
           from: "v0.9.5",
           to: "v0.9.6",
-          releaseSetRelease: "v0.9.6",
           now: new Date("2026-09-19T00:00:00Z"),
         }),
         "draining",
@@ -398,21 +332,12 @@ Deno.test("update --recover：排空失败不提交候选文件、不执行迁�
       io: captureRenderIO().io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       upgradeStatePath: statePath,
       recover: true,
       fetcher: () => {
         throw new Error("恢复必须复用暂存文件，不得下载");
       },
-      backup: () =>
-        Promise.resolve({
-          ok: true,
-          path: join(dir, "backups/snapshot.nojbackup"),
-          error: null,
-        }),
       drain: makeDrain(events, {
         wait: { ok: false, code: "timeout", error: "排空超时" },
       }),
@@ -440,78 +365,6 @@ Deno.test("update --recover：排空失败不提交候选文件、不执行迁�
   }
 });
 
-Deno.test("update：备份失败 → 退出码 1，且**零 pull / 零 up**", async () => {
-  const dir = await makeInstalledDir({ NOJ_VERSION: "v0.9.5" });
-  try {
-    const events: UpdateEvent[] = [];
-    const { io, stderr } = captureRenderIO();
-    const result = await update({
-      dir,
-      runner: makeUpdateRunner(events),
-      io,
-      color: NO_COLOR,
-      socketExists: SOCKET_PRESENT,
-      // 进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE：回填门**只**读进程环境，
-      // 故此时不回填 .env.prod，对配置的逐字节断言才成立。
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
-      syncFiles: () => Promise.resolve(),
-      backup: () =>
-        Promise.resolve({
-          ok: false,
-          path: null,
-          error: "备份失败：gpg 不可用",
-        }),
-    });
-
-    assertEquals(result.exitCode, 1);
-    assertStringIncludes(result.error ?? "", "备份失败：gpg 不可用");
-    assertStringIncludes(stderr.join(""), "备份失败：gpg 不可用");
-    assertEquals(
-      events.some((e) => e.kind === "run" && e.detail.includes(" pull")),
-      false,
-      "备份失败后不得拉取镜像",
-    );
-    assertEquals(
-      events.some((e) => e.kind === "run" && e.detail.includes("up -d")),
-      false,
-      "备份失败后不得启动服务",
-    );
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("update：未接线备份（缺省注入点）→ 明确失败，绝不静默跳过", async () => {
-  const dir = await makeInstalledDir({ NOJ_VERSION: "v0.9.5" });
-  try {
-    const events: UpdateEvent[] = [];
-    const { io } = captureRenderIO();
-    const result = await update({
-      dir,
-      runner: makeUpdateRunner(events),
-      io,
-      color: NO_COLOR,
-      socketExists: SOCKET_PRESENT,
-      // 进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE：回填门**只**读进程环境，
-      // 故此时不回填 .env.prod，对配置的逐字节断言才成立。
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
-      syncFiles: () => Promise.resolve(),
-    });
-    assertEquals(result.exitCode, 1);
-    assertStringIncludes(result.error ?? "", UPDATE_BACKUP_UNAVAILABLE_HINT);
-    assertEquals(events.filter((e) => e.kind === "run").length, 1);
-    assertStringIncludes(events[0]!.detail, "config --quiet");
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
 Deno.test("update --latest --recover：配置已提交但迁移未完成时不得 no-op", async () => {
   // 迁移阶段失败后 .env.prod 已是目标版本（from === to），而服务已停、维护
   // 模式未退出；恢复必须重新跑完迁移与启动，而不是报告“已是最新”。
@@ -526,7 +379,6 @@ Deno.test("update --latest --recover：配置已提交但迁移未完成时不�
           runId: "run-latest-recover",
           from: "v0.9.5",
           to: "v0.9.6",
-          releaseSetRelease: "v0.9.6",
           now: new Date("2026-09-19T00:00:00Z"),
         }),
         "failed",
@@ -543,10 +395,7 @@ Deno.test("update --latest --recover：配置已提交但迁移未完成时不�
       io: captureRenderIO().io,
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
-      processEnv: {
-        NOJ_BACKUP_PASSPHRASE_FILE: join(dir, "backup-passphrase"),
-      },
-      warn: () => {},
+      processEnv: {},
       upgradeStatePath: statePath,
       latest: true,
       recover: true,
@@ -555,12 +404,6 @@ Deno.test("update --latest --recover：配置已提交但迁移未完成时不�
         events.push({ kind: "sync", detail: ctx.ref });
         return Promise.resolve();
       },
-      backup: () =>
-        Promise.resolve({
-          ok: true,
-          path: join(dir, "backups/snapshot.nojbackup"),
-          error: null,
-        }),
       migrate: () => {
         migrations++;
         return Promise.resolve();
@@ -594,7 +437,6 @@ Deno.test("upgrade 别名保留 --latest，与 update 行为一致", async () =>
       color: NO_COLOR,
       socketExists: SOCKET_PRESENT,
       processEnv: {},
-      warn: () => {},
       latest: true,
       fetcher: makeReleaseFetcher([readyUpdateRelease("v0.9.5")], urls),
       now: new Date("2026-09-19T00:00:00Z"),

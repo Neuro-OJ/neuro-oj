@@ -1,20 +1,9 @@
 /** Gateway 后台任务、真实 socket 排空与资源依赖测试。 */
 import { assertEquals, assertFalse, assertRejects } from "jsr:@std/assert@^1";
 import type { Db } from "../src/db.ts";
-import {
-  type AccountingWorkerHandle,
-  startAccountingWorker,
-} from "../src/accounting.ts";
 import { startUsageRetention } from "../src/usage.ts";
-import { createDb, type Db as PostgresDb } from "../src/db.ts";
-import { runMigrations } from "../src/db/migrate.ts";
-import { createRedis, type RedisClient } from "../src/redis.ts";
+import type { RedisClient } from "../src/redis.ts";
 import { assertGatewayDependencies } from "../src/runtime.ts";
-import {
-  gatewayTestDatabaseUrl as integrationDatabaseUrl,
-  gatewayTestRedisUrl as integrationRedisUrl,
-  runRedisPrefix,
-} from "./integration-env.ts";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -52,30 +41,6 @@ Deno.test("usage retention: stop 后 done 等待在途清理完成", async () =>
   assertEquals(done, true);
 });
 
-Deno.test("accounting worker: stop 后 done 等待在途对账完成", async () => {
-  const serverId = deferred<string>();
-  const redis = {
-    serverId: () => serverId.promise,
-    get: () => Promise.resolve(null),
-    eval: () => Promise.resolve("ok"),
-  } as unknown as RedisClient;
-  const db = (() => Promise.resolve([])) as unknown as Db;
-
-  const worker = startAccountingWorker(db, redis) as AccountingWorkerHandle & {
-    done: Promise<void>;
-  };
-  let done = false;
-  worker.done.then(() => done = true);
-  worker.stop();
-  await Promise.resolve();
-  assertEquals(done, false);
-
-  serverId.resolve("test-server");
-  await worker.done;
-  assertEquals(done, true);
-  assertEquals(worker.getStatus().running, false);
-});
-
 Deno.test("Gateway HTTP: shutdown 停止新连接并排空真实流式 response body", async () => {
   const bodyReleased = deferred<void>();
   const server = Deno.serve({ port: 0 }, () => {
@@ -89,7 +54,7 @@ Deno.test("Gateway HTTP: shutdown 停止新连接并排空真实流式 response 
           });
         },
       }),
-      { headers: { "content-type": "text/plain" } },
+      { headers: { "content-type": "text/event-stream" } },
     );
   });
   const port = (server.addr as Deno.NetAddr).port;
@@ -137,140 +102,4 @@ Deno.test("Gateway 依赖检查：DB/Redis 任一不可用时失败而不是继�
     AggregateError,
     "必需依赖检查失败",
   );
-});
-
-interface IsolatedRuntimeResources {
-  db: PostgresDb;
-  redis: RedisClient;
-  cleanup: () => Promise<void>;
-}
-
-/** 在专用 schema 与随机 Redis 前缀中运行 worker 生命周期测试。 */
-async function createIsolatedRuntimeResources(): Promise<
-  IsolatedRuntimeResources
-> {
-  const admin = createDb(integrationDatabaseUrl!);
-  const schema = "gw_runtime_" + crypto.randomUUID().replaceAll("-", "");
-  await admin.unsafe(`CREATE SCHEMA "${schema}"`);
-  const databaseUrl = new URL(integrationDatabaseUrl!);
-  databaseUrl.searchParams.set("options", "-csearch_path=" + schema);
-  const db = createDb(databaseUrl.toString());
-  const baseRedis = createRedis(integrationRedisUrl!);
-  const prefix = runRedisPrefix("runtime");
-  const readyKey = prefix + "llm:accounting:ready:v1";
-  const redis = {
-    serverId: () => baseRedis.serverId!(),
-    get: (key: string) => baseRedis.get!(prefix + key),
-    eval: (script: string, keys: string[], args: (string | number)[]) =>
-      baseRedis.eval!(script, keys.map((key: string) => prefix + key), args),
-  } as unknown as RedisClient;
-  try {
-    await runMigrations(databaseUrl.toString());
-  } catch (error) {
-    await baseRedis.quit?.();
-    await db.end();
-    await admin.unsafe(`DROP SCHEMA "${schema}" CASCADE`);
-    await admin.end();
-    throw error;
-  }
-  return {
-    db,
-    redis,
-    cleanup: async () => {
-      await baseRedis.eval(
-        "return redis.call('DEL', KEYS[1])",
-        [readyKey],
-        [],
-      );
-      await baseRedis.quit?.();
-      await db.end();
-      await admin.unsafe(`DROP SCHEMA "${schema}" CASCADE`);
-      await admin.end();
-    },
-  };
-}
-
-Deno.test({
-  name: "accounting worker: 真实 PG 慢在途操作在 done 前完成",
-  sanitizeOps: false,
-  sanitizeResources: false,
-  async fn() {
-    const resources = await createIsolatedRuntimeResources();
-    const entered = deferred<void>();
-    const release = deferred<void>();
-    const realBegin = resources.db.begin.bind(resources.db) as unknown as (
-      ...args: unknown[]
-    ) => Promise<unknown>;
-    const slowDb = ((...args: unknown[]) =>
-      (resources.db as unknown as (...args: unknown[]) => unknown)(
-        ...args,
-      )) as unknown as PostgresDb;
-    (slowDb as unknown as { begin: (...args: unknown[]) => Promise<unknown> })
-      .begin = (...args) => {
-        entered.resolve();
-        return release.promise.then(() =>
-          realBegin(...args)
-        );
-      };
-    const worker = startAccountingWorker(slowDb, resources.redis);
-    try {
-      await entered.promise;
-      let done = false;
-      worker.done.then(() => done = true);
-      worker.stop();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      assertFalse(done);
-      release.resolve();
-      await worker.done;
-      assertEquals(worker.getStatus().running, false);
-    } finally {
-      release.resolve();
-      await worker.done.catch(() => {});
-      await resources.cleanup();
-    }
-  },
-});
-
-Deno.test({
-  name: "accounting worker: 真实 Redis 慢在途操作在 done 前完成",
-  sanitizeOps: false,
-  sanitizeResources: false,
-  async fn() {
-    const resources = await createIsolatedRuntimeResources();
-    const entered = deferred<void>();
-    const release = deferred<void>();
-    let firstEval = true;
-    const slowRedis = {
-      serverId: () => resources.redis.serverId!(),
-      get: (key: string) => resources.redis.get!(key),
-      eval: async (
-        script: string,
-        keys: string[],
-        args: (string | number)[],
-      ) => {
-        if (firstEval) {
-          firstEval = false;
-          entered.resolve();
-          await release.promise;
-        }
-        return await resources.redis.eval!(script, keys, args);
-      },
-    } as unknown as RedisClient;
-    const worker = startAccountingWorker(resources.db, slowRedis);
-    try {
-      await entered.promise;
-      let done = false;
-      worker.done.then(() => done = true);
-      worker.stop();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      assertFalse(done);
-      release.resolve();
-      await worker.done;
-      assertEquals(worker.getStatus().running, false);
-    } finally {
-      release.resolve();
-      await worker.done.catch(() => {});
-      await resources.cleanup();
-    }
-  },
 });

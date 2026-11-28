@@ -27,17 +27,11 @@ import {
   checkEnvFileMode,
   judgeEnabledError,
 } from "../../core/config-schema.ts";
-import { writeEnvFileAtomic } from "../../core/env-file.ts";
 import { type CommandRunner } from "../../runtime/command.ts";
 import {
-  backupPassphrasePath,
   checkJudgeSocket,
   checkPortValue,
   checkRequiredValues,
-  ensureBackupPassphrase,
-  type ExistingPassphraseResult,
-  toEntries,
-  validateExistingBackupPassphrase,
 } from "../config.ts";
 import { type EnvValues, type RequiredValuesReport } from "../config.ts";
 import {
@@ -282,112 +276,6 @@ export function composeOutputText(result: ComposeResult): string {
 
 /** 步骤输出的汇聚点：人类可读诊断，调用方决定去 stdout / stderr。 */
 export type StepSink = (text: string) => void;
-
-// ---------------- 备份口令步骤（install / update 共用） ----------------
-
-/** 口令新生成时的告警文案。 */
-export const PASSPHRASE_CARRY_HINT =
-  "请将该口令文件安全复制到仓库外的异地位置，否则无法恢复加密快照";
-
-/** {@link ensureCommandPassphrase} 的输入。 */
-export interface PassphraseStepOptions {
-  /** `.env.prod` 路径（回填目标）。 */
-  envFile: string;
-  /** 当前 `.env.prod` 键值（`NOJ_BACKUP_PASSPHRASE_FILE` 参与选目标路径）。 */
-  env: EnvValues;
-  /** 进程环境快照（`NOJ_BACKUP_PASSPHRASE_FILE` 抑制回填且优先选路径）。 */
-  processEnv: Record<string, string | undefined>;
-  /** `--passphrase-file` 旗标（优先级最高，但**不**抑制回填）。 */
-  passphraseFile?: string;
-  /** 口令新生成时的告警汇聚点。 */
-  warn?: (message: string) => void;
-}
-
-/** {@link ensureCommandPassphrase} 的结果。 */
-export interface PassphraseStepResult {
-  /** 口令文件路径（无论新建还是复用）。 */
-  path: string;
-  /** 本次是否新生成口令文件。 */
-  created: boolean;
-  /** 回填后**重新读取**的 env（未回填时为传入的 `env` 原值）。 */
-  env: EnvValues;
-  /** 面向用户的失败文案；成功为 null。 */
-  error: string | null;
-}
-
-/** {@link resolveExistingCommandPassphrase} 的输入（只读校验既有口令）。 */
-export interface ExistingPassphraseStepOptions {
-  /** 当前 `.env.prod` 键值（`NOJ_BACKUP_PASSPHRASE_FILE` 参与选目标路径）。 */
-  env: EnvValues;
-  /** 进程环境快照（`NOJ_BACKUP_PASSPHRASE_FILE` 优先于 `.env.prod`）。 */
-  processEnv: Record<string, string | undefined>;
-  /** `--passphrase-file` 旗标（优先级最高）。 */
-  passphraseFile?: string;
-}
-
-function resolveCommandPassphraseTarget(
-  opts: ExistingPassphraseStepOptions,
-): string {
-  return backupPassphrasePath({
-    flag: opts.passphraseFile,
-    explicit: opts.processEnv["NOJ_BACKUP_PASSPHRASE_FILE"],
-    configured: opts.env["NOJ_BACKUP_PASSPHRASE_FILE"],
-  });
-}
-
-/**
- * 只读解析并校验既有备份口令文件（供 `rollback` 等仅解密场景使用）：
- * 沿用 `--passphrase-file > 进程环境 > .env.prod > 默认路径` 四级优先级，
- * 但文件缺失时绝不创建新口令文件、不发出新建告警，也不回填 `.env.prod`。
- */
-export async function resolveExistingCommandPassphrase(
-  opts: ExistingPassphraseStepOptions,
-): Promise<ExistingPassphraseResult> {
-  const target = resolveCommandPassphraseTarget(opts);
-  return await validateExistingBackupPassphrase(opts.env, {
-    targetFile: target,
-  });
-}
-
-/**
- * 备份口令的命令级装配，install（第 4 步）与 update（升级序列第 2 步）共用：
- *
- * 1. 目标路径 = `backupPassphrasePath({ flag, explicit: 进程环境, configured: 配置文件 })`
- *    ——四级优先；
- * 2. `configuredFromEnv` **只**看进程环境是否设置了 `NOJ_BACKUP_PASSPHRASE_FILE`；
- *    `--passphrase-file` 旗标不抑制回填（见 `config.ts` 的 JSDoc）；
- * 3. 需要回填时经 `writeEnvFileAtomic` 就地改写（保留注释与顺序）并**重新读取**，
- *    让调用方拿到回填后的真实值；
- * 4. 新生成时转出告警——口令丢失等于备份不可恢复，静默不是选项。
- *
- * 失败以 `error` 返回而非抛错：调用方（install 抛错 / update 转退出码 1）各自决定。
- */
-export async function ensureCommandPassphrase(
-  opts: PassphraseStepOptions,
-): Promise<PassphraseStepResult> {
-  const explicit = opts.processEnv["NOJ_BACKUP_PASSPHRASE_FILE"];
-  const target = resolveCommandPassphraseTarget(opts);
-  const ensured = await ensureBackupPassphrase(opts.env, {
-    targetFile: target,
-    configuredFromEnv: (explicit ?? "") !== "",
-  });
-  if (ensured.error !== null) {
-    return {
-      path: ensured.path,
-      created: false,
-      env: opts.env,
-      error: ensured.error,
-    };
-  }
-  if (ensured.created) opts.warn?.(PASSPHRASE_CARRY_HINT);
-
-  let env = opts.env;
-  if (ensured.envUpdate !== null) {
-    await writeEnvFileAtomic(opts.envFile, toEntries(ensured.envUpdate));
-    env = await readEnvValues(opts.envFile);
-  }
-  return { path: ensured.path, created: ensured.created, env, error: null };
-}
 
 /**
  * 健康等待 + 反向代理刷新，两段 compose：

@@ -1,3 +1,10 @@
+import {
+  _resetRateLimitForTest,
+  type IntervalRateLimitOptions,
+  rateLimit as sharedRateLimit,
+} from "../../../shared/rate-limit/rate-limit.ts";
+import { getClientIp, isRateLimitEnabled } from "./services/rate-limit-env.ts";
+
 export {
   _resetAuditLogRetentionForTest,
   cleanupOldAuditLogs,
@@ -169,7 +176,19 @@ export {
   maskEmail,
   normalizeEmailDeliveryEvent,
 } from "./services/email-delivery/service.ts";
-export { _resetRateLimitForTest, rateLimit } from "./middleware/rate-limit.ts";
+export { _resetRateLimitForTest };
+export function rateLimit(
+  opts: Pick<
+    IntervalRateLimitOptions,
+    "loggedInIntervalMs" | "loggedOutIntervalMs"
+  >,
+) {
+  return sharedRateLimit({
+    ...opts,
+    isEnabled: isRateLimitEnabled,
+    getClientIp,
+  });
+}
 export {
   enterTestContext,
   getRequestContext,
