@@ -10,41 +10,111 @@
 
 ## [Unreleased]
 
+---
+
+## [0.12.0] - 2026-11-28
+
+### 升级须知（破坏性）
+
+- **存量 `v0.11.0` 节点升级前须先替换新版 `noj-cli`**：`v0.12.0` 精简了发布资产，
+  移除 `release-set.json` 与 Cosign 镜像强验签（#815）。`v0.11.0` 自带的旧版
+  `noj-cli update --latest` 会因缺少 `release-set.json` 而跳过新版，`--ref`
+  也会校验失败。升级前请先从 `v0.12.0` Release 下载并校验新版 `noj-cli-linux-amd64`
+  替换 `/opt/neuro-oj/bin/noj-cli`，按文档备份 PostgreSQL 与 MinIO 后再执行
+  `noj-cli update --ref v0.12.0`。
+- **0.10.x 节点仍禁止原地升级**：须先升级到 `v0.10.6`，再按
+  [从 v0.10.6 逻辑升级至 v0.11](../noj-docs/docs/operators/upgrade-v010-to-v011.md)
+  走逻辑迁移路径。
+- **数据库迁移**：Core 新增 `0145`（删除 `education_outbox` 并把未完成事件迁入
+  `background_tasks`）、`0146`（`user_knowledge_placements`）与 `0147`
+  （`user_knowledge_mastery` 能力分与遗忘衰减列）；Gateway 新增
+  `20261124141600`（`llm_user_providers`）。升级前请先完成备份，升级时确保
+  Core 与 Gateway 均执行 `db:migrate`。
+- **Judge 收敛为单本地 Docker OI 后端**：移除 Wasmtime/WASI 与远程 `go-judge`
+  OI 后端，移除 Redis `SETNX` 三池资源配置锁（改用 Worker 本地并发信号量
+  `MAX_CONCURRENT_JUDGES`），并移除 `noj-cli judge reset-config` 与旧 `oi-wasm`
+  队列配置（#813）。
+- **`noj-cli` 运维命令与发布资产精简**：移除自定义 `.nojbackup` 加密备份子系统
+  （`backup` 系列命令）与多阶段 `rollback` 状态机，改为标准 `pg_dump` + MinIO
+  `mc mirror` / `restic` 运维方案（#788、#815）。
+- **Gateway 环境变量精简**：将 24 个 `NOJ_LLM_DEFAULT_*` 环境变量收敛为 8 个基础
+  默认值（`GLOBAL`/`USER` × `DAY`/`MONTH` × `CALLS`/`TOKENS`），并移除
+  `llm_call_ledger` 双阶段账本与 `llm_policy_operations`（#815）。
+- **Core 删除旧无域接口**：删除无域题目草稿/版本读接口（#775）与管理端无域比赛接口
+  `/api/v1/admin/contest/**`（#774），详见下方「变更」。
+- **VS Code 扩展独立发版**：VS Code 扩展已拆分至独立仓库
+  [`Neuro-OJ/noj-vscode`](https://github.com/Neuro-OJ/noj-vscode)，不再随主仓库
+  Release 打包发布（#794）。
+
 ### 新增
 
+- **一键部署脚本 `deploy/install.sh`**：作为 Release 资产随版本发布，支持
+  `curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh | bash`
+  自动校验环境与 SHA-256，并交由同版本 `noj-cli install` 完成部署（#788）。
 - **用户自带模型（BYOK）**：练习提交 LLM 题时可选用自己保存的 OpenAI 兼容
   Provider（设置页「自带模型」），题目声明的全部模型别名映射到用户指定的模型，
   不消耗域/平台共享额度，只保留单次尝试的调用与 token 上限；比赛与作业提交
   拒绝（`BYOK_NOT_ALLOWED`）。网关新增表 `llm_user_providers`（需执行
   `db:migrate`）与环境变量 `NOJ_LLM_BYOK_ALLOWED_HOSTS`（精确主机白名单，
-  默认为空即关闭）。JudgeTask 契约不变，judge 无需升级。
+  默认为空即关闭）。JudgeTask 契约不变，judge 无需升级（#789）。
+- **AI 评测可视化反馈**：新增 LLM 调用时间线瀑布流（Trace）、纯 SVG 指标雷达图与
+  Badcase 左右分栏行级对比面板，接入正式提交与自测详情页；严格遵循
+  `result_visibility` 门控并过滤隐藏测试点，普通正式提交默认不返回
+  `request_messages`（#792）。
+- **练习能力值（Best-30 Practice Rating）与能力值榜**：基于主域（`main`）公开题库
+  有效最高分派生计算练习能力值（`b30-v1`），个人主页新增「练习能力值（Best 30）」
+  卡片与 Top-30 明细表，全站榜单页新增「能力值榜」Tab，零数据库迁移、不侵入提交
+  热路径（#814）。
+- **高密度终端风格黑白双主题与域首页卡片**：题库、提交、比赛、题单、榜单重构为
+  紧凑单行表格与等宽数字，提供默认深色与浅色两套终端风格主题（`noj-theme` Cookie
+  SSR 写入，首屏无闪烁，#796）；域首页新增推荐题目、近期比赛与公开题单卡片（#805）。
+- **知识图谱技能树 DAG 与轻量级 Elo 能力分**：新增全图交互式 DAG 技能树、30 篇核心
+  节点讲解、摸底定位与一键标熟，升级为轻量级 Elo 能力分与读时遗忘衰减模型
+  （#795、#806）。
+- **产物分层保留、沙箱对抗测试与竞赛防作弊**：补充沙箱逃逸对抗测试与模拟赛压测套件
+  （#791），新增分层产物保留策略与竞赛代码相似度防作弊引擎（#801）。
+
+### 性能与架构改进
+
+- **Gateway 热路径去锁**：移除 `/v1/chat/completions` 热路径上的 2 把 PG session
+  级 `pg_advisory_lock_shared`，改为无锁 Redis Lua 额度校验 + 直接写入
+  `llm_usage`；`/internal/policy` 改为单句 PG 乐观锁 CAS 更新（#815）。
+- **Core 高并发读路径减压与启动提速**：新增 10s TTL 认证用户 LRU 缓存并在改密、改角色、
+  封禁、登出与邮箱验证链路联动失效；非关键路径限流在 Redis 异常时降级为有界进程内
+  固定窗口限流（消除全站 `fail-closed 503`）；启动期 `schema-compat` 改为单次校验
+  `_journal.json` 与最新迁移 SQL，不再全量哈希历史迁移文件（#815）。
+- **前端架构与工程门禁提速**：完成 UI 目录按领域重组、按需代码高亮、SSR 路由收口与
+  设置页拆解（#785、#802），并大幅精简提速 CI / E2E / Security 流水线与仓库门禁
+  （#804、#808）。
 
 ### 修复
 
 - **全站排行榜与签到活跃榜恢复可访问**：迁到新地址 `/leaderboard`（v0.11.0 把
   `/ranking` 301 到了 `/d/main/rankings`，浏览器可能已缓存）；未缓存的
   `/ranking` 转到新地址，个人主页「全站排名」与域排行榜页均链接到它（#726）。
+- **修复 `noj-cli` 升级参数处理**：修复 `update --latest --recover` 误判已是最新以及
+  `upgrade` 别名丢弃 `--latest` 的问题（#777）。
 
 ### 变更
 
 - **core 教学事件统一到通用后台任务**：删除 `education_outbox` 表（迁移
   `0145`），教学事件、分页游标与通知投递进度都保存在 `education.recompute`
   任务中；升级时未完成的事件自动转换，无需人工处理。告警
-  `NojEducationProjectionStale` 改为统计已到期未完成的教学任务（#726）。
+  `NojEducationProjectionStale` 改为统计已到期未完成的教学任务（#726、#787）。
 - **ui 旧 URL 重定向收口为一套规则**：旧无域入口统一由全局中间件按
   `utils/default-workspace.ts` 301 到 `main` 域，新增 `/queue` 与
   `/problems/new/bundle`；静态路径段不区分大小写；规则之外的未知路径一律
-  404（#726）。
+  404（#726、#771）。
 - **core 删除无域题目草稿 / 版本读接口**（破坏性）：`GET /api/v1/problems/:id/draft`、
   `/draft/preflight`、`/versions`、`/versions/:versionId` 改用域入口
   `/api/v1/domains/:slug/problems/:reference/{draft,publish-preflight,versions}`，
-  历史版本用 `?version_id=` 读取。前端未调用的 `useProblemVersions` 一并删除（#726）。
+  历史版本用 `?version_id=` 读取。前端未调用的 `useProblemVersions` 一并删除（#726、#775）。
 - **core 删除管理端无域比赛接口 `/api/v1/admin/contest/**`**（破坏性）：比赛
   CRUD、参与者、提交列表与成绩发布早已有域入口；独有的两项迁到域入口——
   正式成绩导出 `GET /api/v1/domains/:slug/contests/:id/snapshots/<latest|版本号>.<json|csv>`、
   相似提交 `GET /api/v1/domains/:slug/contests/:id/anti-cheat/similar-submissions`
   （需比赛组织者 + `contest:anti_cheat_read`，`problem_id` 只接受本场赛题）。
-  比赛管理页的正式成绩版本列表新增「导出 CSV」（#726）。
+  比赛管理页的正式成绩版本列表新增「导出 CSV」（#726、#774）。
 - **core 删除启动期「教学 outbox 迁移」步骤**：`education_outbox` 由 0.11 新建，
   且生产者始终同事务登记通用任务；正式升级路径不受影响（#726）。
 
