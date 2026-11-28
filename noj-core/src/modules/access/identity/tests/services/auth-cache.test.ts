@@ -6,12 +6,17 @@ import {
   DEFAULT_AUTH_CACHE_TTL_MS,
   getCachedAuthUser,
   invalidateAuthUserCache,
+  registerAuthCacheInvalidationListener,
   resolveAuthCacheTtlMs,
 } from "../../services/security/auth-cache.ts";
 import {
   _resetBanCacheForTest,
   getCached as getBanCached,
 } from "../../services/security/banCache.ts";
+import {
+  _dispatchToLocalListenersForTest,
+  Channels,
+} from "../../../../../shared/sse/event-bus.ts";
 
 function withAuthCacheEnv<T>(
   overrides: Record<string, string | undefined>,
@@ -172,6 +177,46 @@ Deno.test("auth-cache: invalidateAuthUserCache 立即失效用户与封禁缓存
     assertEquals(b2.banned, true);
     assertEquals(userLoads, 2);
     assertEquals(banLoads, 2);
+  });
+});
+
+Deno.test("auth-cache: 跨副本 Redis Pub/Sub 失效事件立即驱逐本地用户与封禁缓存", async () => {
+  await withAuthCacheEnv({ NOJ_AUTH_CACHE_TTL_MS: "5000" }, async () => {
+    _resetAuthUserCacheForTest();
+    _resetBanCacheForTest();
+    const listener = registerAuthCacheInvalidationListener();
+    try {
+      let userLoads = 0;
+      let banLoads = 0;
+      const loadUser = () => {
+        userLoads++;
+        return Promise.resolve(makeSnapshot({ sessionVersion: userLoads }));
+      };
+      const loadBan = () => {
+        banLoads++;
+        return Promise.resolve({ banned: banLoads > 1 });
+      };
+
+      await getCachedAuthUser("u-remote", loadUser);
+      await getBanCached("user:u-remote", loadBan);
+      assertEquals(userLoads, 1);
+      assertEquals(banLoads, 1);
+
+      _dispatchToLocalListenersForTest(
+        Channels.authCache,
+        JSON.stringify({ userId: "u-remote" }),
+      );
+
+      const refreshed = await getCachedAuthUser("u-remote", loadUser);
+      const refreshedBan = await getBanCached("user:u-remote", loadBan);
+      assertEquals(refreshed?.sessionVersion, 2);
+      assertEquals(refreshedBan.banned, true);
+      assertEquals(userLoads, 2);
+      assertEquals(banLoads, 2);
+    } finally {
+      listener.stop();
+      await listener.done;
+    }
   });
 });
 

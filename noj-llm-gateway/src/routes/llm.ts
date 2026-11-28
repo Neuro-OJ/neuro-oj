@@ -237,6 +237,7 @@ interface StreamingResponseOptions {
   providerSlot: ProviderSlot;
   ttlSeconds: number;
   byok: boolean;
+  reservedAt: number;
   requestSignal: AbortSignal;
   deps: LlmDeps;
 }
@@ -265,6 +266,7 @@ async function createStreamingResponse(
     providerSlot,
     ttlSeconds,
     byok,
+    reservedAt,
     requestSignal,
     deps,
   } = options;
@@ -367,6 +369,7 @@ async function createStreamingResponse(
           ip: "unknown",
           ttlSeconds,
           sharedQuotas: !byok,
+          reservedAt,
         });
       } catch (error) {
         const msg = error instanceof Error ? error.message : "limit_exceeded";
@@ -724,8 +727,9 @@ export function createLlmRouter(deps: LlmDeps): Hono {
       );
     }
 
+    let reservedAt = startedAt;
     try {
-      await enforceAndCount(deps.db, deps.redis, payload, {
+      ({ reservedAt } = await enforceAndCount(deps.db, deps.redis, payload, {
         callId,
         model,
         promptTokens,
@@ -737,7 +741,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         ipRateLimitPerMinute: deps.config.ipRateLimitPerMinute,
         // BYOK：只受单次评测预算与分钟限流约束，不占用域/用户/题目共享额度
         sharedQuotas: !byok,
-      });
+      }));
     } catch (err) {
       const message = err instanceof Error ? err.message : "limit_exceeded";
       // 请求未发往上游：包括配额服务失败也归还 Provider 窗口额度。
@@ -871,6 +875,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         providerSlot,
         ttlSeconds,
         byok,
+        reservedAt,
         requestSignal: c.req.raw.signal,
         deps,
       });
@@ -975,6 +980,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         ip: c.req.header("x-forwarded-for") ?? "unknown",
         ttlSeconds,
         sharedQuotas: !byok,
+        reservedAt,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "limit_exceeded";

@@ -56,10 +56,12 @@ export function normalizePoolTask(
       return null;
     }
     if (isOiRuntimeConfig(value.runtime_config)) {
-      value.runtime_config = normalizeOiRuntimeConfig(value.runtime_config);
+      const wasLegacyWasm =
+        (value.runtime_config as { backend?: unknown }).backend === "wasm";
       validateOiRuntimeConfig(
-        value.runtime_config,
+        normalizeOiRuntimeConfig(value.runtime_config),
         value.task_kind === "self_test",
+        { allowLegacyWasmBudget: wasLegacyWasm },
       );
     } else {
       validateRuntimeConfig(
@@ -93,6 +95,8 @@ export async function migratePoolJudgeQueues(
   if (JUDGE_QUEUE_LAYOUT === "legacy") return;
   const redis = getRedis();
   const legacyQueues = buildJudgeQueues(prefix);
+  // 兼容从旧版本升级时仍残留在 Redis 中的 oi-wasm 队列，统一搬运到 oi-native。
+  const legacyWasmQueues = buildJudgeQueues(`${prefix}:oi-wasm`);
   const poolQueues = Object.fromEntries(
     JUDGE_RESOURCE_POOLS.map(
       (pool) => [pool, buildJudgeQueues(`${prefix}:${pool}`)],
@@ -113,6 +117,9 @@ export async function migratePoolJudgeQueues(
     const sources = [
       [prefix, "medium"],
       ...Object.entries(legacyQueues).map((
+        [priority, queue],
+      ) => [queue, priority]),
+      ...Object.entries(legacyWasmQueues).map((
         [priority, queue],
       ) => [queue, priority]),
     ] as [string, JudgeTaskPriority][];

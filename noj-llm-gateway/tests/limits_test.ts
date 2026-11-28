@@ -1,7 +1,12 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@^1";
 import type { Db } from "../src/db.ts";
 import type { EvalTokenPayload } from "../src/crypto.ts";
-import { enforceAndCount, ipRatePrefix, settleUsage } from "../src/limits.ts";
+import {
+  enforceAndCount,
+  ipRatePrefix,
+  prepareSettlementCounters,
+  settleUsage,
+} from "../src/limits.ts";
 import type { RedisClient } from "../src/redis.ts";
 import { incrByWithTtl, incrWithTtl } from "../src/redis.ts";
 
@@ -397,6 +402,35 @@ Deno.test("limits: 仅 8 个 GLOBAL/USER CALLS/TOKENS 环境变量生效，已�
       else Deno.env.set(k, originals[k]!);
     }
   }
+});
+
+Deno.test("limits: 跨 UTC 零点/跨月结算必须落回原始预占窗口", async () => {
+  const redis = new FakeRedis();
+  const reservedBeforeMidnight = Date.UTC(2026, 10, 30, 23, 59, 59);
+  const { reservedAt } = await enforceAndCount(emptyDb, redis, payload, {
+    ...reserveOptions,
+    now: reservedBeforeMidnight,
+  });
+  assertEquals(reservedAt, reservedBeforeMidnight);
+  const counters = await prepareSettlementCounters(emptyDb, payload, {
+    promptTokens: 500,
+    completionTokens: 500,
+    estimatedCost: 0.1,
+    actualBilledTotalTokens: 100,
+    actualCost: 0.01,
+    ttlSeconds: 300,
+    sharedQuotas: true,
+    reservedAt,
+  });
+  const dayTokenCounter = counters.find((c) =>
+    c.key.includes(":user:user-1:day:") && c.key.endsWith(":tokens")
+  );
+  const monthTokenCounter = counters.find((c) =>
+    c.key.includes(":user:user-1:month:") && c.key.endsWith(":tokens")
+  );
+  assertEquals(dayTokenCounter?.key.includes(":2026-11-30:"), true);
+  assertEquals(monthTokenCounter?.key.includes(":2026-11:"), true);
+  assertEquals(dayTokenCounter?.inc, -900);
 });
 
 Deno.test("limits: 配额 max_calls=0 禁止调用、-1 不设限（产品决策 2026-09-29）", async () => {

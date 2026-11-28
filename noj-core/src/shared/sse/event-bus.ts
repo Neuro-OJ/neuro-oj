@@ -50,6 +50,8 @@ export const Channels = {
    * 其余副本永不感知"。发布/订阅本频道后，各副本收到即清本地缓存。
    */
   settings: `${EVENT_CHANNEL_PREFIX}settings`,
+  /** 鉴权与封禁快照跨副本缓存失效：noj:events:auth-cache */
+  authCache: `${EVENT_CHANNEL_PREFIX}auth-cache`,
 } as const;
 
 /**

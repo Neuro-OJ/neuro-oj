@@ -12,6 +12,12 @@
  */
 
 import { invalidateBanCache } from "./banCache.ts";
+import {
+  Channels,
+  onEvent,
+  publishEvent,
+} from "../../../../../shared/sse/event-bus.ts";
+import type { ManagedTask } from "../../../../../shared/runtime/managed-task.ts";
 
 export interface AuthUserSnapshot {
   sessionVersion: number;
@@ -158,15 +164,63 @@ export function getCachedAuthUser(
   return authUserCache.getOrLoad(userId, loader);
 }
 
-/**
- * 主动失效指定用户的鉴权与封禁缓存。
- *
- * 在改密、改角色、注销、撤销会话、邮箱验证、封禁/解封后调用，
- * 使当前实例在 TTL 窗口内也立即感知状态变更。
- */
-export function invalidateAuthUserCache(userId: string): void {
+let _authCacheInvalidationTask: ManagedTask | null = null;
+
+/** 仅清理当前进程的用户鉴权与封禁缓存（供跨副本失效监听与本地失效共用）。 */
+export function evictLocalAuthUserCache(userId: string): void {
   authUserCache.invalidate(userId);
   invalidateBanCache({ userId });
+}
+
+/**
+ * 主动失效指定用户的鉴权与封禁缓存，并通过 Redis Pub/Sub 广播到其它 Core 副本。
+ *
+ * 在改密、改角色、注销、撤销会话、邮箱验证、封禁/解封后调用，
+ * 使所有副本在 TTL 窗口内也立即感知状态变更。
+ */
+export function invalidateAuthUserCache(userId: string): void {
+  evictLocalAuthUserCache(userId);
+  publishEvent(Channels.authCache, JSON.stringify({ userId }));
+}
+
+/**
+ * 注册鉴权缓存跨副本失效监听（幂等），由 create-system 登记到后台任务组。
+ */
+export function registerAuthCacheInvalidationListener(): ManagedTask {
+  if (_authCacheInvalidationTask) return _authCacheInvalidationTask;
+  let stopped = false;
+  let resolveDone: () => void = () => {};
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+  const unsubscribe = onEvent(Channels.authCache, (_channel, message) => {
+    if (stopped) return;
+    try {
+      const parsed = JSON.parse(message) as { userId?: unknown };
+      if (typeof parsed?.userId === "string" && parsed.userId) {
+        evictLocalAuthUserCache(parsed.userId);
+      } else {
+        authUserCache.clear();
+      }
+    } catch {
+      authUserCache.clear();
+    }
+  });
+  const task: ManagedTask = {
+    name: "auth-cache-invalidation",
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      unsubscribe();
+      resolveDone();
+    },
+    done,
+  };
+  _authCacheInvalidationTask = task;
+  void done.then(() => {
+    if (_authCacheInvalidationTask === task) _authCacheInvalidationTask = null;
+  }).catch(() => {});
+  return task;
 }
 
 /** 测试辅助：清空全部用户鉴权缓存。 */

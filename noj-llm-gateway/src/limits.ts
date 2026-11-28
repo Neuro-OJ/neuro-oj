@@ -509,9 +509,11 @@ export async function enforceAndCount(
      * 用户自带模型（BYOK）为 false：只保留单次评测预算与分钟限流。
      */
     sharedQuotas?: boolean;
+    /** 预占时间戳（ms，缺省为当前时间；供跨日/跨月边界单测注入）。 */
+    now?: number;
   },
-): Promise<void> {
-  const now = Date.now();
+): Promise<{ reservedAt: number }> {
+  const now = opts.now ?? Date.now();
   const sharedQuotas = opts.sharedQuotas ?? true;
   const tokens = opts.promptTokens + opts.completionTokens;
   const cost = opts.estimatedCost;
@@ -745,6 +747,7 @@ export async function enforceAndCount(
     opts.callId ? payload : undefined,
   );
   checkLimitResult(result, reservedCounters);
+  return { reservedAt: now };
 }
 
 /**
@@ -766,6 +769,8 @@ export async function settleUsage(
     ip: string;
     ttlSeconds: number;
     sharedQuotas?: boolean;
+    /** 原始预占时间戳（ms），跨 UTC 零点/跨月时确保结算落回原始窗口。 */
+    reservedAt?: number;
   },
 ): Promise<void> {
   const counters = await prepareSettlementCounters(db, payload, opts);
@@ -785,9 +790,10 @@ export async function prepareSettlementCounters(
     actualCost: number;
     ttlSeconds: number;
     sharedQuotas?: boolean;
+    reservedAt?: number;
   },
 ): Promise<CounterSpec[]> {
-  const now = Date.now();
+  const now = opts.reservedAt ?? Date.now();
   const sharedQuotas = opts.sharedQuotas ?? true;
   const deltaTokens = opts.actualBilledTotalTokens -
     (opts.promptTokens + opts.completionTokens);

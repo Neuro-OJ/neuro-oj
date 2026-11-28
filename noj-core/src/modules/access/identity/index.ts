@@ -138,7 +138,9 @@ export {
 } from "./services/security/banCache.ts";
 export {
   _resetAuthUserCacheForTest,
+  evictLocalAuthUserCache,
   invalidateAuthUserCache,
+  registerAuthCacheInvalidationListener,
 } from "./services/security/auth-cache.ts";
 export {
   adminMiddleware,
