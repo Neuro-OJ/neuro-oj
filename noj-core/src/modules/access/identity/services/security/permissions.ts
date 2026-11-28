@@ -23,6 +23,7 @@ import {
   type PlatformRole,
   platformRoleCapabilities,
 } from "../../../../../shared/access/roles.ts";
+import { getCachedAuthUser } from "./auth-cache.ts";
 
 type Executor = DbRoot | DbTx;
 
@@ -44,8 +45,21 @@ export async function findPlatformRole(
   userId: string,
   executor?: Executor,
 ): Promise<PlatformRole | null> {
-  const db = executor ?? getDb();
-  const [row] = await db.select({ role: users.role }).from(users).where(
+  if (!executor) {
+    const snapshot = await getCachedAuthUser(userId, async () => {
+      const [row] = await getDb().select({
+        sessionVersion: users.session_version,
+        role: users.role,
+        deletedAt: users.deleted_at,
+        emailVerified: users.email_verified,
+        mustChangePassword: users.must_change_password,
+      }).from(users).where(eq(users.id, userId)).limit(1);
+      return row ?? null;
+    });
+    if (!snapshot || snapshot.deletedAt !== null) return null;
+    return isPlatformRole(snapshot.role) ? snapshot.role : null;
+  }
+  const [row] = await executor.select({ role: users.role }).from(users).where(
     and(eq(users.id, userId), isNull(users.deleted_at)),
   ).limit(1);
   if (!row) return null;

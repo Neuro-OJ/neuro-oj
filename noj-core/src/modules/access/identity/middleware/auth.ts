@@ -9,6 +9,10 @@ import { isJtiRevoked } from "../services/security/revokedTokens.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
 import { userBans, users } from "../../../../shared/db/schema.ts";
 import { getCached } from "../services/security/banCache.ts";
+import {
+  type AuthUserSnapshot,
+  getCachedAuthUser,
+} from "../services/security/auth-cache.ts";
 import { getClientIp } from "../../../platform/contracts/cross-module/system_services_rate-limit-env.ts";
 import { runWithContext } from "../../../platform/contracts/cross-module/system_services_request-context.ts";
 import {
@@ -51,14 +55,28 @@ export const BAN_WHITELIST: readonly string[] = [
   "/api/v1/auth/logout",
 ] as const;
 
-async function getActiveAccount(userId: string) {
+async function loadAuthUserSnapshot(
+  userId: string,
+): Promise<AuthUserSnapshot | null> {
   const [account] = await getDb().select({
-    emailVerified: users.email_verified,
     sessionVersion: users.session_version,
     role: users.role,
-  }).from(users).where(and(eq(users.id, userId), isNull(users.deleted_at)))
-    .limit(1);
-  return account;
+    deletedAt: users.deleted_at,
+    emailVerified: users.email_verified,
+    mustChangePassword: users.must_change_password,
+  }).from(users).where(eq(users.id, userId)).limit(1);
+  return account ?? null;
+}
+
+async function getActiveAccount(
+  userId: string,
+): Promise<AuthUserSnapshot | undefined> {
+  const snapshot = await getCachedAuthUser(
+    userId,
+    () => loadAuthUserSnapshot(userId),
+  );
+  if (!snapshot || snapshot.deletedAt !== null) return undefined;
+  return snapshot;
 }
 
 /**

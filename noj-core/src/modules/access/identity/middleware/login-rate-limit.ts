@@ -65,7 +65,7 @@ export function loginIpRateLimit(namespace: string = "login") {
     const ip = getClientIp(c);
     const result = await checkRateLimit(
       `${namespace}:ip:${ip}`,
-      LOGIN_LIMITS.ip,
+      { ...LOGIN_LIMITS.ip, onRedisError: "fail-closed" },
     );
     if (!result.allowed) {
       throw new RateLimitedError(
@@ -96,7 +96,10 @@ export async function checkLoginAccountRateLimit(
     return { allowed: true, remaining: 0, resetAt: 0, retryAfter: 0 };
   }
   const key = accountKey ?? await resolveLoginAccountKey(login);
-  return checkRateLimit(`${namespace}:acc:${key}`, LOGIN_LIMITS.acc);
+  return checkRateLimit(`${namespace}:acc:${key}`, {
+    ...LOGIN_LIMITS.acc,
+    onRedisError: "fail-closed",
+  });
 }
 
 /**

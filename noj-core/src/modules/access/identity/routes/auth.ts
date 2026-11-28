@@ -56,6 +56,7 @@ import {
   revocationTtl,
   revokeJti,
 } from "../services/security/revokedTokens.ts";
+import { invalidateAuthUserCache } from "../services/security/auth-cache.ts";
 import { getEmailConfigStatus } from "../../../platform/contracts/cross-module/system_services_email-status.ts";
 import { getSetting } from "../../../platform/contracts/cross-module/services_system-settings.ts";
 import { getClientIp } from "../../../platform/contracts/cross-module/system_services_rate-limit-env.ts";
@@ -766,6 +767,7 @@ auth.post(
  * 设计权衡：BAN_WHITELIST 中保留 /logout，使被封禁用户也能主动结束会话。
  */
 auth.post("/logout", authMiddleware, async (c) => {
+  const userId = c.get("userId");
   const jti = c.get("jti");
   if (jti) {
     // TTL 取 token 剩余有效期（「记住我」token 可能长达 30d）
@@ -773,6 +775,9 @@ auth.post("/logout", authMiddleware, async (c) => {
       jti,
       revocationTtl(c.get("tokenExp") as number | undefined),
     );
+  }
+  if (userId) {
+    invalidateAuthUserCache(userId);
   }
   return c.json({ data: { ok: true } }, 200);
 });

@@ -19,6 +19,7 @@ import {
 import { ROOT_USER_ID } from "../../shared/base/constants.ts";
 import { runBestEffort } from "../../shared/base/best-effort.ts";
 import { comparePassword } from "./identity/services/security/password.ts";
+import { invalidateAuthUserCache } from "./identity/services/security/auth-cache.ts";
 import {
   assertActiveAdminActorTx,
   assertAvailableAdminRemainsTx,
@@ -212,6 +213,7 @@ export async function deleteOwnAccount(
   const result = await db.transaction((tx) =>
     deleteOwnAccountTx(tx, user, passwordHash, options)
   );
+  invalidateAuthUserCache(user.userId);
   // 账户事实已提交：头像清理/搜索索引等副作用失败只能记日志，
   // 否则客户端收到 500 后重试，会撞上"用户不存在"，与真实状态矛盾。
   await runBestEffort(
@@ -242,6 +244,7 @@ export async function adminDeleteAccount(
   const result = await db.transaction((tx) =>
     adminDeleteAccountTx(tx, operationActor, targetUserId, options)
   );
+  invalidateAuthUserCache(targetUserId);
   await runBestEffort(
     "account.deleted.after_commit",
     () =>

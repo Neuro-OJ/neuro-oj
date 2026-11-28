@@ -31,7 +31,9 @@ export type SearchRateLimitDimension = "anon" | "authed" | "auto";
 
 export function searchRateLimit(
   dimension: SearchRateLimitDimension,
+  deps: { check?: typeof checkRateLimit } = {},
 ): MiddlewareHandler {
+  const check = deps.check ?? checkRateLimit;
   return async (c: Context, next) => {
     if (!settingBool("rate_limit_search_enabled")) {
       return next();
@@ -64,8 +66,12 @@ export function searchRateLimit(
     const ipKey = `search:ip:${getClientIp(c)}`;
 
     if (effective === "authed" && maxIpTotal > 0) {
-      const ipCfg = { windowSec, max: maxIpTotal };
-      const ipResult = await checkRateLimit(ipKey, ipCfg);
+      const ipCfg = {
+        windowSec,
+        max: maxIpTotal,
+        onRedisError: "fallback" as const,
+      };
+      const ipResult = await check(ipKey, ipCfg);
       if (!ipResult.allowed) {
         throw new RateLimitedError(
           "搜索请求过于频繁，请稍后再试（IP 维度兜底）",
@@ -76,8 +82,8 @@ export function searchRateLimit(
 
     const key = effective === "authed" ? `search:user:${userId}` : ipKey;
 
-    const cfg = { windowSec, max };
-    const result = await checkRateLimit(key, cfg);
+    const cfg = { windowSec, max, onRedisError: "fallback" as const };
+    const result = await check(key, cfg);
     if (!result.allowed) {
       throw new RateLimitedError(
         `搜索请求过于频繁，请稍后再试（${

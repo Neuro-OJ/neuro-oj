@@ -15,6 +15,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../../../../shared/db/connection.ts";
 import { userBans, users } from "../../../../../shared/db/schema.ts";
 import { invalidateBanCache } from "../security/banCache.ts";
+import { invalidateAuthUserCache } from "../security/auth-cache.ts";
 import { logAudit } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
 import type { UserResponse } from "../../types/auth.ts";
 import { ROOT_USER_ID } from "../../../../../shared/base/constants.ts";
@@ -169,6 +170,7 @@ export async function banUser(
   });
 
   invalidateBanCache({ userId: targetUserId });
+  invalidateAuthUserCache(targetUserId);
 
   // 通知被封禁用户：封禁范围/理由/时间（撤销举报不删此通知，保留记录）。
   // 封禁事实已在事务内提交，通知失败不能让接口返回 500：否则管理员重试时
@@ -245,6 +247,7 @@ export async function unbanUser(
   });
 
   invalidateBanCache({ userId: targetUserId });
+  invalidateAuthUserCache(targetUserId);
   return toUserResponse(existing, null, now);
 }
 

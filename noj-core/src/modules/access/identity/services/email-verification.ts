@@ -9,6 +9,7 @@ import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["noj", "identity"]);
 import { generateResetToken, hashResetToken } from "./security/resetToken.ts";
+import { invalidateAuthUserCache } from "./security/auth-cache.ts";
 import { isEmailSuppressed } from "../../../platform/contracts/cross-module/system_services_email-delivery_service.ts";
 import { logAuthEvent } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
 import { sendEmailVerificationEmail } from "../../../platform/contracts/cross-module/system_services_email.ts";
@@ -129,6 +130,7 @@ export async function verifyEmailToken(
   if (!updated) {
     throw new BadRequestError("验证链接无效或已过期", "EMAIL_VERIFY_INVALID");
   }
+  invalidateAuthUserCache(updated.id);
   await logAuthEvent(updated.id, clientIp ?? "unknown", "auth.email_verified", {
     user_id: updated.id,
   });

@@ -3,10 +3,7 @@ import {
   createUserToken,
   initRedisForTest,
 } from "../../../../../../tests/helper.ts";
-import {
-  _resetRateLimitForTest,
-  rateLimit,
-} from "../../middleware/rate-limit.ts";
+import { _resetRateLimitForTest, rateLimit } from "../../index.ts";
 import { optionalAuthMiddleware } from "../../../../access/identity/index.ts";
 import { Hono } from "hono";
 import { AppError } from "../../../../../shared/base/errors.ts";

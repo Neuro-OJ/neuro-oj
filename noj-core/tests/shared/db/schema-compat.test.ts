@@ -64,9 +64,11 @@ async function makeMigrationAssets(): Promise<{
   };
 }
 
-Deno.test("schema compat: ledger 完全匹配时通过且只执行注入的查询", async () => {
+Deno.test("schema compat: 启动快速校验只读 journal 与最新 SQL 且只查一次 ledger", async () => {
   const assets = await makeMigrationAssets();
   let queryCount = 0;
+  let listFilesCount = 0;
+  const readPaths: string[] = [];
   try {
     const actual: ActualMigration[] = assets.entries.map((entry, index) => ({
       id: String(index + 1),
@@ -80,21 +82,44 @@ Deno.test("schema compat: ledger 完全匹配时通过且只执行注入的查�
           queryCount++;
           return Promise.resolve(actual);
         },
+        readText: (path) => {
+          readPaths.push(path);
+          return Deno.readTextFile(path);
+        },
+        listFiles: () => {
+          listFilesCount++;
+          return Promise.resolve([]);
+        },
       },
     });
-    assertEquals(result.expected, assets.entries);
+    assertEquals(result.expectedCount, assets.entries.length);
+    assertEquals(result.latestExpected, assets.entries.at(-1));
     assertEquals(result.actual, actual);
     assertEquals(queryCount, 1);
+    assertEquals(listFilesCount, 0);
+    assertEquals(readPaths, [
+      `${assets.dir}/meta/_journal.json`,
+      `${assets.dir}/0002_second.sql`,
+    ]);
   } finally {
     await assets.cleanup();
   }
 });
 
-Deno.test("schema compat: ledger 缺失、多出、hash 或 timestamp 漂移均拒绝", async () => {
+Deno.test("schema compat: 未应用迁移（pending）、多出、最新 hash 或任一 timestamp 漂移均拒绝", async () => {
   const assets = await makeMigrationAssets();
   try {
     const cases: ActualMigration[][] = [
+      // pending > 0：空 ledger 或缺少最新迁移
       [],
+      [
+        {
+          id: "1",
+          hash: assets.entries[0]!.hash,
+          createdAt: assets.entries[0]!.createdAt,
+        },
+      ],
+      // ledger 多出未知迁移
       [
         ...assets.entries.map((entry, index) => ({
           id: String(index + 1),
@@ -103,10 +128,17 @@ Deno.test("schema compat: ledger 缺失、多出、hash 或 timestamp 漂移均�
         })),
         { id: "3", hash: "extra", createdAt: "300" },
       ],
+      // 最新迁移 hash 漂移
       assets.entries.map((entry, index) => ({
         id: String(index + 1),
-        hash: index === 0 ? "drifted" : entry.hash,
+        hash: index === assets.entries.length - 1 ? "drifted" : entry.hash,
         createdAt: entry.createdAt,
+      })),
+      // 历史或最新 timestamp 漂移
+      assets.entries.map((entry, index) => ({
+        id: String(index + 1),
+        hash: entry.hash,
+        createdAt: index === 0 ? "101" : entry.createdAt,
       })),
       assets.entries.map((entry, index) => ({
         id: String(index + 1),
@@ -187,7 +219,7 @@ Deno.test("schema compat: journal 与 SQL 差集及 idx 顺序均拒绝", async 
   }
 });
 
-Deno.test("schema compat: SQL 缺失时拒绝读取发布集", async () => {
+Deno.test("schema compat: SQL 缺失时拒绝读取发布集与启动检查", async () => {
   const assets = await makeMigrationAssets();
   try {
     await Deno.remove(`${assets.dir}/0002_second.sql`);
@@ -195,6 +227,15 @@ Deno.test("schema compat: SQL 缺失时拒绝读取发布集", async () => {
       () => readExpectedMigrations(assets.dir),
       SchemaCompatibilityError,
       "缺少 SQL 文件",
+    );
+    await assertRejects(
+      () =>
+        assertSchemaCompatible({
+          migrationsDir: assets.dir,
+          deps: { queryLedger: () => Promise.resolve([]) },
+        }),
+      SchemaCompatibilityError,
+      "缺少最新 SQL 文件",
     );
   } finally {
     await assets.cleanup();

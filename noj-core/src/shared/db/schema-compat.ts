@@ -1,9 +1,12 @@
 /**
  * 生产 HTTP 启动期的只读 schema 兼容检查。
  *
- * 迁移由 `noj db migrate` / 安装升级流程显式执行。HTTP 进程只读取打包的
- * journal + SQL 与数据库 ledger，发现缺失、多出、漂移或查询失败时拒绝启动，
- * 并要求运维先执行显式迁移。
+ * 迁移由 `noj db migrate` / 安装升级流程显式执行。
+ * - HTTP 启动检查（`assertSchemaCompatible`）：只读取一次 `meta/_journal.json`
+ *   和最新一条迁移 SQL 文件（1 次 SHA-256），核对 ledger 总数、全部时间戳以及
+ *   最新迁移 hash，避免每次启动遍历并对全部上百个 SQL 文件做磁盘 I/O 与哈希。
+ * - 迁移前门禁（`readExpectedMigrations` + `validateMigrationLedger`）：保留全量
+ *   SQL 校验供 `db migrate` / `upgrade-v010` 使用。
  */
 import { sql } from "drizzle-orm";
 import { getDb } from "./connection.ts";
@@ -22,6 +25,12 @@ export interface ActualMigration {
   id: string;
   hash: string;
   createdAt: string;
+}
+
+export interface StartupSchemaCheckResult {
+  expectedCount: number;
+  latestExpected: ExpectedMigration;
+  actual: ActualMigration[];
 }
 
 export interface SchemaCompatibilityDeps {
@@ -97,15 +106,15 @@ function defaultDeps(): SchemaCompatibilityDeps {
   };
 }
 
-/** 从打包的 journal + SQL 读取期望 ledger，严格拒绝文件差集。 */
-export async function readExpectedMigrations(
-  migrationsDir = migrationDirFromModule(),
-  deps: Pick<SchemaCompatibilityDeps, "readText" | "listFiles"> = defaultDeps(),
-): Promise<ExpectedMigration[]> {
+/** 读取并校验 `_journal.json` 结构、idx 递增性与 tag 合法性。 */
+async function readJournalEntries(
+  migrationsDir: string,
+  readText: (path: string) => Promise<string>,
+): Promise<JournalEntry[]> {
   const journalPath = resolve(migrationsDir, "meta", "_journal.json");
   let journal: JournalDocument;
   try {
-    journal = JSON.parse(await deps.readText(journalPath)) as JournalDocument;
+    journal = JSON.parse(await readText(journalPath)) as JournalDocument;
   } catch (error) {
     throw new SchemaCompatibilityError(
       `读取打包迁移 journal 失败（${journalPath}）：${
@@ -125,8 +134,6 @@ export async function readExpectedMigrations(
   }
 
   const seenTags = new Set<string>();
-  const expectedFiles = new Set<string>();
-  const expected: ExpectedMigration[] = [];
   const seenIndexes = new Set<number>();
   let previousIndex = -1;
   for (const entry of entries) {
@@ -169,6 +176,20 @@ export async function readExpectedMigrations(
       );
     }
     seenTags.add(entry.tag);
+  }
+
+  return entries;
+}
+
+/** 从打包的 journal + SQL 读取期望 ledger，严格拒绝文件差集。 */
+export async function readExpectedMigrations(
+  migrationsDir = migrationDirFromModule(),
+  deps: Pick<SchemaCompatibilityDeps, "readText" | "listFiles"> = defaultDeps(),
+): Promise<ExpectedMigration[]> {
+  const entries = await readJournalEntries(migrationsDir, deps.readText);
+  const expectedFiles = new Set<string>();
+  const expected: ExpectedMigration[] = [];
+  for (const entry of entries) {
     const fileName = `${entry.tag}.sql`;
     expectedFiles.add(fileName);
     let content: string;
@@ -219,8 +240,7 @@ export type MigrationValidationMode = "startup" | "pre-migration";
  * 唯一的 ledger 比较实现：逐条比较 hash 与 created_at，因此“条数相同但历史
  * 漂移”也会被拒绝；未知记录、缺中间记录同样拒绝。
  *
- * HTTP 启动（`assertSchemaCompatible`）与迁移前门禁
- * （`assertDatabaseSupportsAuthorizationSwitch`）共用本函数，避免两套口径分叉。
+ * 迁移前门禁（`assertDatabaseSupportsAuthorizationSwitch`）与测试共用本函数。
  */
 export function validateMigrationLedger(
   expected: ExpectedMigration[],
@@ -248,23 +268,74 @@ export function validateMigrationLedger(
   return null;
 }
 
-function compareMigrationLedgers(
-  expected: ExpectedMigration[],
+/**
+ * 启动期快速比对：
+ * - 校验 ledger 数量与 journal entries 数量完全一致（存在未应用迁移立即失败）；
+ * - 逐条核对 journal `when` 与 DB `created_at`（纯内存 O(N) 比对，零额外文件读取）；
+ * - 仅对最新一条迁移 SQL 核对 SHA-256 hash。
+ */
+function compareFastStartupLedger(
+  entries: JournalEntry[],
+  latestExpected: ExpectedMigration,
   actual: ActualMigration[],
 ): string | null {
-  return validateMigrationLedger(expected, actual, "startup");
+  if (actual.length > entries.length) {
+    return `数据库迁移 ledger 存在发布集之外的记录（期望最多 ${entries.length} 条，实际 ${actual.length} 条）`;
+  }
+  if (actual.length < entries.length) {
+    const pending = entries.length - actual.length;
+    return `数据库迁移 ledger 缺少记录（期望 ${entries.length} 条，实际 ${actual.length} 条，尚有 ${pending} 条未应用迁移）`;
+  }
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index]!;
+    const found = actual[index]!;
+    const expectedCreatedAt = String(entry.when);
+    if (expectedCreatedAt !== found.createdAt) {
+      return `数据库迁移 ledger 第 ${index + 1} 条不匹配（${entry.tag}）：` +
+        `期望 created_at=${expectedCreatedAt}；实际 created_at=${found.createdAt}`;
+    }
+  }
+  const lastActual = actual[entries.length - 1]!;
+  if (latestExpected.hash !== lastActual.hash) {
+    return `数据库迁移 ledger 最新条目不匹配（${latestExpected.tag}）：` +
+      `期望 hash=${latestExpected.hash}；实际 hash=${lastActual.hash}`;
+  }
+  return null;
 }
 
-/** 执行只读 schema 检查；成功返回期望/实际 ledger，失败抛显式迁移错误。 */
+/**
+ * 执行只读启动期快速 schema 检查：只读取 `_journal.json` 与最新一条迁移 SQL 文件，
+ * 避免每次 HTTP 启动读取并哈希全量历史 SQL 文件。
+ */
 export async function assertSchemaCompatible(
   options: {
     migrationsDir?: string;
     deps?: Partial<SchemaCompatibilityDeps>;
   } = {},
-): Promise<{ expected: ExpectedMigration[]; actual: ActualMigration[] }> {
+): Promise<StartupSchemaCheckResult> {
   const defaults = defaultDeps();
   const deps: SchemaCompatibilityDeps = { ...defaults, ...options.deps };
-  const expected = await readExpectedMigrations(options.migrationsDir, deps);
+  const migrationsDir = options.migrationsDir ?? migrationDirFromModule();
+  const entries = await readJournalEntries(migrationsDir, deps.readText);
+  const latestEntry = entries[entries.length - 1]!;
+  const latestFileName = `${latestEntry.tag}.sql`;
+
+  let latestSql: string;
+  try {
+    latestSql = await deps.readText(resolve(migrationsDir, latestFileName));
+  } catch (error) {
+    throw new SchemaCompatibilityError(
+      `打包迁移缺少最新 SQL 文件：${latestFileName}。` +
+        "HTTP 启动拒绝继续；请先执行显式迁移或修复发布集。",
+      { cause: error },
+    );
+  }
+  const latestExpected: ExpectedMigration = {
+    tag: latestEntry.tag,
+    hash: await sha256Hex(latestSql),
+    createdAt: String(latestEntry.when),
+  };
+
   let actual: ActualMigration[];
   try {
     actual = await deps.queryLedger();
@@ -277,13 +348,13 @@ export async function assertSchemaCompatible(
       { cause: error },
     );
   }
-  const mismatch = compareMigrationLedgers(expected, actual);
+  const mismatch = compareFastStartupLedger(entries, latestExpected, actual);
   if (mismatch) {
     throw new SchemaCompatibilityError(
       `${mismatch}。HTTP 启动拒绝继续，未执行任何 DDL 或初始化；请先运行 noj db migrate。`,
     );
   }
-  return { expected, actual };
+  return { expectedCount: entries.length, latestExpected, actual };
 }
 
 /** 仅用于测试的纯 ledger 比较入口。 */
@@ -291,5 +362,5 @@ export function compareSchemaLedgers(
   expected: ExpectedMigration[],
   actual: ActualMigration[],
 ): string | null {
-  return compareMigrationLedgers(expected, actual);
+  return validateMigrationLedger(expected, actual, "startup");
 }

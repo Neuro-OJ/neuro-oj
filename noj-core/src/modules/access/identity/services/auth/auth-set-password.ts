@@ -4,6 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../../../../shared/db/connection.ts";
 import { users } from "../../../../../shared/db/schema.ts";
 import { hashPassword } from "../security/password.ts";
+import { invalidateAuthUserCache } from "../security/auth-cache.ts";
 import { logAuthEvent } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
 import {
   BadRequestError,
@@ -55,6 +56,8 @@ export async function setPassword(
   if (changed.length === 0) {
     throw new UnauthorizedError("密码已变更，请重新登录");
   }
+
+  invalidateAuthUserCache(userId);
 
   await logAuthEvent(userId, clientIp ?? "unknown", "auth.change_password", {
     user_id: userId,

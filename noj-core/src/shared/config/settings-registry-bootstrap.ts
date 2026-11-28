@@ -491,4 +491,15 @@ export const BOOTSTRAP_CONFIG_DEFINITIONS: readonly SettingDefinition[] = [
     category: "other",
     visible: false,
   },
+  {
+    key: "NOJ_AUTH_CACHE_TTL_MS",
+    type: "integer",
+    description:
+      "鉴权用户信息进程内短缓存 TTL（毫秒；0=关闭，测试环境未设置时默认旁路，生产/开发默认 10000）",
+    is_secret: false,
+    scope: "bootstrap",
+    envKey: "NOJ_AUTH_CACHE_TTL_MS",
+    category: "auth",
+    visible: false,
+  },
 ] as const;

@@ -2,6 +2,7 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { getDb } from "../../../../shared/db/connection.ts";
 import { passwordResetTokens, users } from "../../../../shared/db/schema.ts";
 import { hashPassword, passwordUpdate } from "./security/password.ts";
+import { invalidateAuthUserCache } from "./security/auth-cache.ts";
 import { isInvalidEmailAddress } from "../../../../shared/security/email-address.ts";
 import { generateResetToken, hashResetToken } from "./security/resetToken.ts";
 import { isEmailSuppressed } from "../../../platform/contracts/cross-module/system_services_email-delivery_service.ts";
@@ -207,6 +208,8 @@ export async function resetPassword(
       .set(passwordUpdate(newHash, false))
       .where(eq(users.id, user.id));
   });
+
+  invalidateAuthUserCache(user.id);
 
   // 审计：密码重置成功（事务提交后异步写；写失败不影响主业务）
   await logAuthEvent(

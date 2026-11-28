@@ -9,6 +9,7 @@ import type { DbRoot } from "../../shared/db/executor.ts";
 import { runBestEffort } from "../../shared/base/best-effort.ts";
 import { getDb } from "../../shared/db/connection.ts";
 import type { UserActor } from "../access/contracts/actor.ts";
+import { invalidateAuthUserCache } from "../access/identity/services/security/auth-cache.ts";
 import {
   type AccountLifecycleBoundary,
   adminDeleteAccountTx,
@@ -55,6 +56,7 @@ export async function deleteOwnAccountCommand(
   const result = await db.transaction((tx) =>
     deleteOwnAccountTx(tx, user, passwordHash, options)
   );
+  invalidateAuthUserCache(user.userId);
   await runBestEffort(
     "account.deleted.after_commit",
     () =>
@@ -76,6 +78,7 @@ export async function adminDeleteAccountCommand(
   const result = await db.transaction((tx) =>
     adminDeleteAccountTx(tx, actor, targetUserId, options)
   );
+  invalidateAuthUserCache(targetUserId);
   await runBestEffort(
     "account.deleted.after_commit",
     () =>
