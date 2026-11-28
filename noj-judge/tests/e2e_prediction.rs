@@ -124,7 +124,7 @@ async fn list_ids_by_label(docker: &Docker, label: &str) -> Option<Vec<String>> 
 fn prediction_runtime_config() -> RuntimeConfig {
     RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: "python3 /workspace/evaluate.py".to_string(),
             time_limit_ms: 20_000,
             memory_limit_mb: 256,

@@ -9,7 +9,7 @@ use noj_judge::types::{EvaluatorRuntime, RuntimeConfig, SolutionRuntime};
 fn sdk_runtime(evaluator_cmd: &str, time_limit_ms: u64) -> RuntimeConfig {
     RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: evaluator_cmd.to_string(),
             time_limit_ms,
             memory_limit_mb: 256,
@@ -17,7 +17,7 @@ fn sdk_runtime(evaluator_cmd: &str, time_limit_ms: u64) -> RuntimeConfig {
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-e2e-sdk-solution:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 5000,
             memory_limit_mb: 128,
         }),

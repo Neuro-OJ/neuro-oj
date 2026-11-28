@@ -15,8 +15,8 @@
 //! - dual_solution_module_shadowing: PYTHONPATH shadowing 不影响 Evaluator
 //! - dual_solution_read_evaluator_env: 隔离环境变量
 //!
-//! 注：本测试使用 `noj-e2e-sdk-evaluator` / `noj-e2e-sdk-solution` 镜像
-//! （common::ensure_sdk_images 按需构建，内含 SDK 源码）。
+//! 注：本测试使用官方标准 `noj-evaluator-python` / `noj-solution-python` 镜像
+//! （common::ensure_sdk_images 按需从仓库 Dockerfile 构建，内含 SDK 源码）。
 
 mod common;
 
@@ -56,7 +56,7 @@ fn dual_task() -> JudgeTask {
         artifact_download_url: None,
         runtime_config: RuntimeConfig {
             evaluator: EvaluatorRuntime {
-                image: "noj-judge-test-runner:latest".to_string(),
+                image: "noj-evaluator-python".to_string(),
                 command: "python3 -c \"print(1)\"".to_string(),
                 time_limit_ms: 10_000,
                 memory_limit_mb: 256,
@@ -64,7 +64,7 @@ fn dual_task() -> JudgeTask {
                 workspace_size_mb: None,
             },
             solution: Some(SolutionRuntime {
-                image: "noj-judge-test-runner:latest".to_string(),
+                image: "noj-solution-python".to_string(),
                 call_timeout_ms: 1_000,
                 memory_limit_mb: 256,
             }),
@@ -646,12 +646,12 @@ async fn evaluate_dual_end_to_end() {
         return;
     }
     let docker = get_docker().expect("docker");
-    common::ensure_test_image(&docker).await.unwrap();
+    common::ensure_sdk_images(&docker).await.unwrap();
 
     let submission_id = format!("e2e-dual-{}", uuid::Uuid::new_v4());
     let runtime_config = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-judge-test-runner:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: r#"python3 -c "import sys,json; sys.stdout.write('---RESULT---\n'); sys.stdout.write(json.dumps({'score':10000,'details':{}})); sys.stdout.flush()""#.to_string(),
             time_limit_ms: 15000,
             memory_limit_mb: 256,
@@ -659,7 +659,7 @@ async fn evaluate_dual_end_to_end() {
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-judge-test-runner:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 5000,
             memory_limit_mb: 128,
         }),
@@ -722,7 +722,7 @@ except Exception as e:
 ""#;
     let runtime_config = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: evaluator_cmd.to_string(),
             time_limit_ms: 15000,
             memory_limit_mb: 256,
@@ -730,7 +730,7 @@ except Exception as e:
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-e2e-sdk-solution:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 100, // 题目级默认：100ms
             memory_limit_mb: 128,
         }),
@@ -808,7 +808,7 @@ result.accept(score=10, details={'cases': out})
 ""#;
     let runtime_config = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: evaluator_cmd.to_string(),
             time_limit_ms: 15000,
             memory_limit_mb: 256,
@@ -816,7 +816,7 @@ result.accept(score=10, details={'cases': out})
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-e2e-sdk-solution:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 5000, // 题目级默认宽松；验证调用级 50ms 覆盖
             memory_limit_mb: 128,
         }),
@@ -891,7 +891,7 @@ except Exception as e:
 ""#;
     let runtime_config = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: evaluator_cmd.to_string(),
             time_limit_ms: 15000,
             memory_limit_mb: 256,
@@ -899,7 +899,7 @@ except Exception as e:
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-e2e-sdk-solution:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 5000, // 题目级默认宽松；验证 cap_reg 上报的 100ms 生效
             memory_limit_mb: 128,
         }),
@@ -969,7 +969,7 @@ while True:
 "#;
     let runtime_config = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: evaluator_cmd.to_string(),
             time_limit_ms: 2000, // 2s 总超时
             memory_limit_mb: 256,
@@ -977,7 +977,7 @@ while True:
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-e2e-sdk-solution:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 5000,
             memory_limit_mb: 128,
         }),
@@ -1034,7 +1034,7 @@ runner.call('sleep_solution')
 "#;
     let runtime_config = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: evaluator_cmd.to_string(),
             time_limit_ms: 15000,
             memory_limit_mb: 256,
@@ -1042,7 +1042,7 @@ runner.call('sleep_solution')
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-e2e-sdk-solution:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 100, // 100ms 调用超时
             memory_limit_mb: 128,
         }),
@@ -1109,7 +1109,7 @@ except SolutionTimeoutError:
 "#;
     let runtime_config = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: evaluator_cmd.to_string(),
             time_limit_ms: 15000,
             memory_limit_mb: 256,
@@ -1117,7 +1117,7 @@ except SolutionTimeoutError:
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-e2e-sdk-solution:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 100,
             memory_limit_mb: 128,
         }),
@@ -1189,7 +1189,7 @@ except Exception as e:
 ""#;
     let runtime_config = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: evaluator_cmd.to_string(),
             time_limit_ms: 15000,
             memory_limit_mb: 256,
@@ -1197,7 +1197,7 @@ except Exception as e:
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-e2e-sdk-solution:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 5000,
             memory_limit_mb: 128,
         }),
