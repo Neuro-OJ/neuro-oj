@@ -61,8 +61,9 @@ server {
 ```bash
 # 方式一：官方一键自举安装（推荐）
 curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh | bash
-# 指定版本与目录：
+# 指定版本、目录、自定义仓库或仅安装 CLI（适合独立 Judge 节点）：
 # curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh | bash -s -- --version <tag> --dir /opt/neuro-oj
+# curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh | bash -s -- --cli-only --dir /srv/noj-judge
 
 # 方式二：手动下载 noj-cli-linux-amd64 与 .sha256 并校验后安装
 ./noj-cli-linux-amd64 install --dir /opt/neuro-oj --ref <与二进制相同的 Release 标签>

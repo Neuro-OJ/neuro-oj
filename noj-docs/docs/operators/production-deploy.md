@@ -52,19 +52,27 @@ API，也不会修改已有站点、证书 或其他容器。部署完成后，�
 curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh | bash
 ```
 
-脚本（源码见仓库 `deploy/install.sh`）依次：检查 Linux amd64 / glibc / Docker /
-Compose v2 → 解析最新正式 Release（或 `--version` 指定的标签）→ 下载
-`noj-cli-linux-amd64` 并校验 SHA-256 → 以同一标签执行
-`noj-cli install --dir /opt/neuro-oj --ref <标签>`。用 `--dir` 改安装目录，
-`--` 之后的参数原样透传给 `noj-cli install`：
+脚本（源码见仓库 `deploy/install.sh`）依次：校验目录与仓库地址 → 检查 Linux
+amd64 / glibc / Docker 服务与权限 / Compose v2 → 解析最新正式 Release（或
+`--version` / `--ref` 指定的标签）→ 下载 `noj-cli-linux-amd64` 并校验
+SHA-256 → 以同一标签执行 `noj-cli install --dir /opt/neuro-oj --ref <标签>`。用
+`--dir` 改安装目录、`--repo` 指定自定义 HTTPS 仓库/镜像源（同步透传给 `noj-cli
+install`）、`--cli-only` 仅安装 `<dir>/bin/noj-cli` 而不执行
+`install`（适用于独立 Judge 节点或预检），`--` 之后的参数原样透传给 `noj-cli
+install`：
 
 ```bash
 curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh \
   | bash -s -- --version v0.12.0 --dir /srv/noj
+
+# 仅下载校验并安装 noj-cli（如独立 Judge Worker 节点）
+curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh \
+  | bash -s -- --cli-only --dir /srv/noj-judge
 ```
 
-`curl | bash` 时脚本会把终端接回 stdin，配置向导照常交互。介意直接执行远程脚本时，
-可先下载 `install.sh` 与 `install.sh.sha256` 核对并阅读后再运行。
+`curl | bash` 时脚本会在未传入 `--non-interactive` 的情况下把终端接回
+stdin，配置向导照常交互。介意直接执行远程脚本时，可先下载 `install.sh` 与
+`install.sh.sha256` 核对并阅读后再运行。
 
 ### 手动安装
 

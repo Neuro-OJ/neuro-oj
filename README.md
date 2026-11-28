@@ -49,9 +49,18 @@ AI 工程能力。
 
 ## 快速开始
 
-生产环境使用单机 Docker Compose 部署。从 Release 下载 `noj-cli`
-二进制并校验，再由它完成安装。建议用 `--ref` 指定与二进制一致的版本（0.10.4
-及更早的二进制必须显式指定）：
+生产环境使用单机 Docker Compose 部署（需要 Linux amd64 / glibc、Docker 与 Compose v2）。推荐使用一键部署脚本，它会自动解析最新正式版本、下载并校验 `noj-cli` SHA-256，再交由 `noj-cli install` 完成配置与启动：
+
+```bash
+# 一键部署（默认安装最新正式 Release 到 /opt/neuro-oj）
+curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh | bash
+
+# 指定版本与安装目录（`--` 之后的参数原样透传给 noj-cli install）
+curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh \
+  | bash -s -- --version v0.12.0 --dir /srv/noj
+```
+
+如需先审计脚本或手动下载二进制，可从 Release 获取 `noj-cli-linux-amd64` 与 `.sha256` 校验后安装（建议用 `--ref` 指定与二进制一致的版本，0.10.4 及更早的二进制必须显式指定）：
 
 ```bash
 VERSION=v0.12.0   # 替换为目标 Release 标签（见 Releases 页面）
