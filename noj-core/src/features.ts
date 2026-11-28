@@ -14,6 +14,7 @@ import * as checkin from "./features/checkin/index.ts";
 import * as contestAntiCheat from "./features/contest-anti-cheat/index.ts";
 import * as contestCommunitySilence from "./features/contest-community-silence/index.ts";
 import * as evaluationFeedback from "./features/evaluation-feedback/index.ts";
+import * as judgeNodes from "./features/judge-nodes/index.ts";
 import * as knowledge from "./features/knowledge/index.ts";
 import * as legal from "./features/legal/index.ts";
 import * as practiceRating from "./features/practice-rating/index.ts";
@@ -30,6 +31,7 @@ export const FEATURES: readonly FeatureDefinition[] = [
   practiceRating.feature,
   byok.feature,
   evaluationFeedback.feature,
+  judgeNodes.feature,
   artifactRetention.feature,
   contestAntiCheat.feature,
   contestCommunitySilence.feature,

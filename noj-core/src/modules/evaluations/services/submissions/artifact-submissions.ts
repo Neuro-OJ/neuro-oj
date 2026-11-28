@@ -13,7 +13,7 @@ import { publishQueueChange } from "../queue.ts";
  * - 产物保留到提交删除；上传补偿通过共享引用守卫
  */
 
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getDb } from "../../../../shared/db/connection.ts";
 import { problems, submissions } from "../../../../shared/db/schema.ts";
 import {
@@ -30,9 +30,9 @@ import {
 import { getStorageProvider } from "../../../assets/storage/mod.ts";
 import { generatePublicId } from "../../../../shared/security/public-id.ts";
 import {
-  isRetryableJudgeQueueError,
-  pushJudgeTask,
-} from "../../mq/producer.ts";
+  enqueueJudgeLeaseTx,
+  notifyJudgeTaskAvailable,
+} from "../../../../features/judge-nodes/index.ts";
 import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
 import { assertContestSubmissionLimit } from "../../../contests/contracts/cross-module/services_contests.ts";
 import { verifyContestAccess } from "../../../contests/contracts/cross-module/services_contest-access.ts";
@@ -68,8 +68,11 @@ import { consumeDomainSubmissionQuota } from "../../../access/contracts/cross-mo
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import { isOiRuntimeConfig } from "../../../problems/types/runtime-config.ts";
 import type { SubmissionResponse } from "./submissions-types.ts";
-import { createAttempt } from "../versioning/attempts.ts";
-import { applyAttemptResult } from "../versioning/result-write.ts";
+import {
+  createAttempt,
+  registerAttemptTerminalRevocation,
+  runAttemptTerminalRevocationAfterCommit,
+} from "../versioning/attempts.ts";
 import {
   bumpSubmissionCountRevisions,
   lockProjectionHosts,
@@ -77,6 +80,7 @@ import {
 import {
   executionSnapshot,
   versionSupportPackageDownload,
+  versionSupportPackageUrl,
 } from "../versioning/version-execution.ts";
 import {
   assertVersionAcceptsSubmission,
@@ -486,6 +490,10 @@ export async function createUploadedSubmission(
       llm: llmTask ?? undefined,
     });
 
+    const supportStorageUrl = await versionSupportPackageUrl(
+      versionResolution.version.version_id,
+    );
+    let enqueuedDomainId = domainExecution?.domain.id ?? DEFAULT_DOMAIN_ID;
     try {
       await db.transaction(async (tx) => {
         const workspace = admissionPlan
@@ -505,6 +513,7 @@ export async function createUploadedSubmission(
             tx,
           )
           : await resolveDefaultExecutionContext(input.problem_id, userId, tx);
+        enqueuedDomainId = workspace.domain_id ?? DEFAULT_DOMAIN_ID;
         await lockProjectionHosts(tx, {
           kind: "submission",
           id,
@@ -541,7 +550,7 @@ export async function createUploadedSubmission(
           code: "",
           file_name: input.file_name,
           artifact_storage_url: artifactStorageUrl,
-          status: "pending",
+          status: "judging",
           // 提交时版本不可变：`known` 必须有版本，`legacy_unknown` 必须为空
           submitted_version_id: versionResolution.kind === "known"
             ? versionResolution.version.version_id
@@ -578,8 +587,41 @@ export async function createUploadedSubmission(
           problem_id: input.problem_id,
           contest_id: resolvedContestId,
         });
+        // 方案 Y：评测租约与提交/尝试同事务原子写入
+        await enqueueJudgeLeaseTx(tx, {
+          domainId: enqueuedDomainId,
+          task,
+          supportStorageUrl,
+          artifactStorageUrl,
+        });
+        // createAttempt 会把 submissions.status 置为 pending，租约同事务入队后统一推进至 judging。
+        await tx.update(submissions).set({
+          status: "judging",
+          judge_started_at: now,
+        }).where(eq(submissions.id, id));
       });
     } catch (err) {
+      if (llmTask) {
+        try {
+          await registerAttemptTerminalRevocation(db, {
+            attemptId,
+            submissionId: id,
+            taskSnapshot: executionSnapshot(
+              task,
+              llmConfig,
+              undefined,
+              enqueuedDomainId,
+            ),
+          });
+          await runAttemptTerminalRevocationAfterCommit(attemptId);
+        } catch (revokeErr) {
+          logger.error("产物提交回滚后登记 LLM token 吊销失败", {
+            submission_id: id,
+            attempt_id: attemptId,
+            err: revokeErr,
+          });
+        }
+      }
       if (err instanceof AppError) throw err;
       logger.error("提交与初次评测尝试原子创建失败", {
         submission_id: id,
@@ -592,6 +634,7 @@ export async function createUploadedSubmission(
       );
     }
     submissionCommitted = true;
+    await notifyJudgeTaskAvailable(enqueuedDomainId, task.resource_pool);
   } catch (err) {
     if (!submissionCommitted) {
       await compensateUploadedObject({ storageUrl: artifactStorageUrl })
@@ -606,45 +649,17 @@ export async function createUploadedSubmission(
     throw err;
   }
 
-  try {
-    await pushJudgeTask(task);
-    await db.update(submissions).set({ status: "judging" }).where(
-      and(eq(submissions.id, id), eq(submissions.status, "pending")),
-    );
-    await publishQueueChange(id);
-    if (resolvedContestId) {
-      await publishSseEvent(
-        Channels.contestSubmission(resolvedContestId),
-        {
-          type: "contest:submission:created",
-          contest_id: resolvedContestId,
-          submission_id: id,
-          user_id: userId,
-          problem_id: input.problem_id,
-        },
-      );
-    }
-  } catch (mqErr) {
-    logger.error("上传类提交评测任务推送失败", {
-      mode: spec.mode,
-      submission_id: id,
-      err: mqErr,
-    });
-    // 已落库产物必须保留，瞬时入队失败由 sweeper 复用原尝试恢复。
-    if (!isRetryableJudgeQueueError(mqErr)) {
-      await applyAttemptResult({
-        attemptId,
-        resultKind: "platform_error",
-        resultStatus: "DISPATCH_FAILED",
-        score: null,
-        accepted: false,
-        output: "评测任务无法入队",
-      });
-    }
-    throw new AppError(
-      "提交失败：评测队列暂时不可用，请稍后重试",
-      500,
-      "SUBMISSION_QUEUE_ERROR",
+  await publishQueueChange(id);
+  if (resolvedContestId) {
+    await publishSseEvent(
+      Channels.contestSubmission(resolvedContestId),
+      {
+        type: "contest:submission:created",
+        contest_id: resolvedContestId,
+        submission_id: id,
+        user_id: userId,
+        problem_id: input.problem_id,
+      },
     );
   }
 

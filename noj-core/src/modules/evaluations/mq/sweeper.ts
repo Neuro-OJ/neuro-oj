@@ -21,11 +21,13 @@ import { getSetting } from "../../platform/contracts/cross-module/services_syste
 import { getRedis } from "../../../shared/mq/connection.ts";
 import { listSweepTargets } from "../../../shared/mq/sweep-targets.ts";
 import { observability as metrics } from "../../platform/observability/write.ts";
+import { isRetryableJudgeQueueError } from "./producer.ts";
 import {
-  ALL_JUDGE_QUEUES,
-  isRetryableJudgeQueueError,
-  JUDGE_QUEUE_CAPACITY,
-} from "./producer.ts";
+  enqueueJudgeLease,
+  findActiveLeaseRunIds,
+  readLeasePoolHealth,
+} from "../../../features/judge-nodes/index.ts";
+import { versionSupportPackageUrl } from "../services/versioning/version-execution.ts";
 import { getLogger } from "@logtape/logtape";
 import {
   type ManagedTask,
@@ -33,7 +35,6 @@ import {
 } from "../../../shared/runtime/managed-task.ts";
 
 const logger = getLogger(["noj", "submission"]);
-import type { JudgeTaskPriority } from "../types/index.ts";
 import { AppError } from "../../../shared/base/errors.ts";
 import { rebuildPendingTask } from "./pending-recovery.ts";
 import { applyAttemptResult } from "../services/versioning/result-write.ts";
@@ -44,17 +45,8 @@ import {
 import {
   runPendingTokenRevocations,
 } from "../services/versioning/job-worker.ts";
-import {
-  claimJudgeTaskDispatch,
-  findJudgeTaskMarkers,
-  markInFlightJudgeTasks,
-  releaseJudgeTaskDispatch,
-} from "./task-marker.ts";
-
-const RESULT_QUEUE = "noj:judge:results";
 
 const TASK_PROCESSING_TIMEOUT_MS = 10 * 60_000;
-const RESULT_PROCESSING_TIMEOUT_MS = 2 * 60_000;
 const PENDING_RECOVERY_MS = 2 * 60_000;
 const SWEEP_INTERVAL_MS = 30_000;
 /** 恢复查询单页行数。 */
@@ -295,61 +287,28 @@ async function recoverPendingRows<T extends PendingRecoveryRow>(
     metrics.inc("noj_submission_recovery_total", { type: source, result });
   for (const row of rows) {
     const runId = row.active_attempt_id ?? row.judge_run_id;
-    let claimed = false;
-
-    // 先抢占短期派发标记：正常生产者在原子入队脚本中写 queued，恢复器写
-    // dispatching。这样可以覆盖“任务已入队、进程死在状态更新前”的窗口，
-    // 也能避免多副本 sweeper 同时重建同一条任务。
     if (runId) {
-      try {
-        const claim = await claimJudgeTaskDispatch(runId);
-        if (claim.status === "already") {
-          if (claim.marker === "queued") {
-            try {
-              await actions.onAlreadyEnqueued?.(row);
-              count("already_dispatched");
-            } catch (err) {
-              // 标记仍在 Redis 中，下一轮可以继续补齐 DB 状态；不能让一条坏行
-              // 中断本轮其余提交的恢复。
-              count("deferred");
-              logger.error("已派发评测任务的状态补偿失败，等待下轮", {
-                label: actions.label,
-                [actions.idKey]: row.id,
-                err,
-              });
-            }
-          } else {
-            count("dispatch_in_progress");
-          }
-          logger.info("恢复跳过已派发的 {label}", {
+      const active = await findActiveLeaseRunIds([runId]);
+      if (active.has(runId)) {
+        try {
+          await actions.onAlreadyEnqueued?.(row);
+          count("already_dispatched");
+        } catch (err) {
+          count("deferred");
+          logger.error("已派发评测任务的状态补偿失败，等待下轮", {
             label: actions.label,
             [actions.idKey]: row.id,
-            marker: claim.marker,
+            err,
           });
-          continue;
         }
-        claimed = true;
-      } catch (err) {
-        count("deferred");
-        logger.error("恢复无法确认评测任务派发标记，等待下轮", {
-          label: actions.label,
-          [actions.idKey]: row.id,
-          err,
-        });
         continue;
       }
     }
-    const release = async () => {
-      if (claimed && runId) {
-        await releaseJudgeTaskDispatch(runId).catch(() => {});
-      }
-    };
 
     let task;
     try {
       task = await rebuildPendingTask(row, source);
     } catch (err) {
-      await release();
       // 缺失不可变版本/交付物或退役 Provider 是永久失败；基础设施暂时不可达继续等待。
       if (err instanceof AppError && err.statusCode < 500) {
         await actions.onPermanentError(row, err);
@@ -364,9 +323,17 @@ async function recoverPendingRows<T extends PendingRecoveryRow>(
       continue;
     }
 
-    const { pushJudgeTask } = await import("./producer.ts");
     try {
-      await pushJudgeTask(task);
+      const isOiSelfTest = source === "self_test" && task.judge_type === "oi";
+      const supportStorageUrl = !isOiSelfTest && task.problem_version_id
+        ? await versionSupportPackageUrl(task.problem_version_id)
+        : null;
+      await enqueueJudgeLease({
+        domainId: row.domain_id,
+        task,
+        supportStorageUrl,
+        artifactStorageUrl: row.artifact_storage_url ?? null,
+      });
       await actions.onEnqueued(row);
       count("requeued");
       logger.info("已恢复 pending {label}入队", {
@@ -374,8 +341,10 @@ async function recoverPendingRows<T extends PendingRecoveryRow>(
         [actions.idKey]: row.id,
       });
     } catch (err) {
-      await release();
-      if (!isRetryableJudgeQueueError(err)) {
+      if (
+        (err instanceof AppError && err.statusCode < 500) ||
+        !isRetryableJudgeQueueError(err)
+      ) {
         // 永久错误（消息超限等）：标记 error，避免每轮 sweeper 无限重试。
         await actions.onPermanentError(row, err);
         count("permanent_error");
@@ -519,9 +488,8 @@ export async function reconcileStaleJudgingSubmissions(
     NO_OPEN_JOB_ITEM_FOR_ACTIVE_ATTEMPT,
   );
 
-  // 积压时最老的行大多仍有标记；分页扫描并用 MGET 过滤，避免它们占满单页名额
-  // 让较新的真孤儿永远轮不到。
-  const candidates: PendingRecoveryRow[] = [];
+  // 分页扫描并用 judge_task_leases 过滤掉仍处于 queued/leased 的正常任务
+  const orphans: PendingRecoveryRow[] = [];
   for (let offset = 0; offset < RECONCILE_SCAN_MAX_ROWS;) {
     const page = await selectPendingRecoveryRows(
       submissions,
@@ -529,14 +497,14 @@ export async function reconcileStaleJudgingSubmissions(
       where,
       offset,
     );
-    const marked = await findJudgeTaskMarkers(
+    const activeRuns = await findActiveLeaseRunIds(
       page.flatMap((row) =>
         row.active_attempt_id ? [row.active_attempt_id] : []
       ),
     );
-    candidates.push(
+    orphans.push(
       ...page.filter((row) =>
-        row.active_attempt_id && !marked.has(row.active_attempt_id)
+        row.active_attempt_id && !activeRuns.has(row.active_attempt_id)
       ),
     );
     offset += page.length;
@@ -547,21 +515,8 @@ export async function reconcileStaleJudgingSubmissions(
       });
     }
   }
-  if (candidates.length === 0) return;
+  if (orphans.length === 0) return;
 
-  // 无标记不等于孤儿：标记引入前或旧副本入队的任务仍可能在队列/processing/结果
-  // 队列中。复核列表内容并补写标记，只恢复确实不在途的尝试。
-  const inFlight = await markInFlightJudgeTasks(
-    [
-      ...ALL_JUDGE_QUEUES.flatMap((queue) => [queue, `${queue}:processing`]),
-      RESULT_QUEUE,
-      `${RESULT_QUEUE}:processing`,
-    ],
-    new Set(candidates.map((row) => row.active_attempt_id!)),
-  );
-  const orphans = candidates.filter((row) =>
-    !inFlight.has(row.active_attempt_id!)
-  );
   await recoverPendingRows(
     orphans,
     submissionRecoveryActions("judging"),
@@ -671,106 +626,35 @@ export async function recoverPendingSelfTests(now: number): Promise<void> {
  * 队列告警去抖状态：同一异常只在上“升沿”记录一次，恢复后复位。
  */
 const _alertStates = new Map<string, boolean>();
+const LEASE_BACKLOG_ALERT_THRESHOLD = 5_000;
 
-/** 结果队列积压告警阈值：达到最大队列容量的一半时告警。 */
-const RESULT_QUEUE_ALERT_THRESHOLD = 10_000;
-
-/**
- * 检查评测队列是否存在需要运维关注的异常，并在状态变化时输出告警日志。
- *
- * 当前只对“死信队列非空”和“主队列积压过半”告警；processing 由 sweeper
- * 自己重投，不单独告警，避免误报。Redis 不可用/长度为 -1 时跳过。
- */
 async function logQueueAlertsIfNeeded(): Promise<void> {
-  const redis = getRedis();
-  if (redis.status !== "ready") {
-    try {
-      await redis.connect();
-    } catch {
-      return;
-    }
-  }
-
-  const queues = [
-    ...ALL_JUDGE_QUEUES.map((queue) => ({
-      key: `judge:${queue}`,
-      main: queue,
-      capacity:
-        JUDGE_QUEUE_CAPACITY[queue.split(":").at(-1) as JudgeTaskPriority],
-    })),
-    {
-      key: "result",
-      main: RESULT_QUEUE,
-      capacity: RESULT_QUEUE_ALERT_THRESHOLD,
-    },
-  ] as const;
-
-  for (const { key, main, capacity } of queues) {
-    try {
-      const [queueLength, deadLength] = await Promise.all([
-        redis.llen(main),
-        redis.llen(`${main}:dead`),
-      ]);
-
-      const threshold = capacity / 2;
-      const queueAlert = Number(queueLength ?? 0) >= threshold;
-      const deadAlert = Number(deadLength ?? 0) > 0;
-
-      const alertKeyQueue = `${key}:queue`;
-      const alertKeyDead = `${key}:dead`;
-
-      if (queueAlert && !_alertStates.get(alertKeyQueue)) {
-        logger.warn("评测队列积压超过阈值", {
-          queue: main,
-          queue_length: Number(queueLength ?? 0),
-          threshold,
+  try {
+    const health = await readLeasePoolHealth();
+    for (const [pool, stat] of Object.entries(health.pools)) {
+      const queueAlert = stat.queue_length >= LEASE_BACKLOG_ALERT_THRESHOLD;
+      const alertKey = `lease:${pool}:queue`;
+      if (queueAlert && !_alertStates.get(alertKey)) {
+        logger.warn("评测租约队列积压超过阈值", {
+          pool,
+          queue_length: stat.queue_length,
+          threshold: LEASE_BACKLOG_ALERT_THRESHOLD,
         });
-        _alertStates.set(alertKeyQueue, true);
-      } else if (!queueAlert && _alertStates.get(alertKeyQueue)) {
-        _alertStates.set(alertKeyQueue, false);
+        _alertStates.set(alertKey, true);
+      } else if (!queueAlert && _alertStates.get(alertKey)) {
+        _alertStates.set(alertKey, false);
       }
-
-      if (deadAlert && !_alertStates.get(alertKeyDead)) {
-        logger.error("评测队列出现死信消息，请及时处理", {
-          queue: main,
-          dead_length: Number(deadLength ?? 0),
-        });
-        _alertStates.set(alertKeyDead, true);
-      } else if (!deadAlert && _alertStates.get(alertKeyDead)) {
-        _alertStates.set(alertKeyDead, false);
-      }
-    } catch (err) {
-      logger.warn("评测队列告警检查失败", { queue: main, err });
     }
+  } catch (err) {
+    logger.warn("评测租约队列告警检查失败", { err });
   }
 }
 
 export async function runQueueSweeperOnce(): Promise<void> {
   const now = Date.now();
-  const judgeQueues = ALL_JUDGE_QUEUES;
-
-  // 评测三级队列与结果队列由 core/judge 直接约定（judge 侧写入 processing），
-  // 保持硬编码；其余消费者队列从登记表读取（createConsumer 自动登记），
-  // 避免"新增消费者忘记加进 sweeper 队列清单"导致消息永久滞留
-  //（2026-09-12 评审 §2.5：noj:search:index / noj:review:dm 此前就是这种状态）。
-  const coreSwept = new Set<string>([...judgeQueues, RESULT_QUEUE]);
-  const registeredTargets = listSweepTargets().filter(
-    (t) => !coreSwept.has(t.queueName),
-  );
+  const registeredTargets = listSweepTargets();
 
   const results = await Promise.allSettled([
-    ...judgeQueues.map((queue) =>
-      sweepProcessingQueue(
-        `${queue}:processing`,
-        queue,
-        taskProcessingTimeoutMs(),
-      )
-    ),
-    sweepProcessingQueue(
-      `${RESULT_QUEUE}:processing`,
-      RESULT_QUEUE,
-      RESULT_PROCESSING_TIMEOUT_MS,
-    ),
     ...registeredTargets.map((target) =>
       sweepProcessingQueue(
         `${target.queueName}:processing`,
@@ -782,7 +666,6 @@ export async function runQueueSweeperOnce(): Promise<void> {
     reconcileStaleJudgingSubmissions(now),
     recoverPendingSelfTests(now),
     // 终态吊销 outbox 的持久化补偿：Redis 恢复后把 pending 行推进到 done
-    // （复审问题 2：终态已提交但吊销失败时必须最终一致，不依赖进程内重试）。
     runPendingTokenRevocations(),
     logQueueAlertsIfNeeded(),
   ]);

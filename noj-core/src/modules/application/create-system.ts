@@ -1,7 +1,6 @@
 import { createApp } from "../../app.ts";
 import { closeDbForShutdown } from "../../shared/db/connection.ts";
 import { startQueueSweeper } from "../evaluations/mq/sweeper.ts";
-import { startResultConsumerPool } from "../evaluations/mq/consumer.ts";
 import { startSubmissionJobWorker } from "../evaluations/services/versioning/dispatch-job-item.ts";
 import {
   closeRedisForShutdown,
@@ -12,7 +11,6 @@ import {
   performShutdown,
   type ShutdownHttp,
 } from "../../shared/runtime/shutdown.ts";
-import { migratePoolJudgeQueues } from "../evaluations/mq/pool-judge-queue.ts";
 import { initEventSubscriber } from "../../shared/sse/event-bus.ts";
 import { startSseEventRetentionTask } from "../../shared/sse/sse-events.ts";
 import { createSseStreamScope } from "../../shared/sse/sse-stream.ts";
@@ -24,6 +22,7 @@ import {
 import { startTaskWorker } from "../../shared/tasks/worker.ts";
 import { createBackgroundHandlers } from "./background-handlers.ts";
 import { FEATURES } from "../../features.ts";
+import { ensureBuiltinJudgeNode } from "../../features/judge-nodes/index.ts";
 import { startSearchTaskRetentionTask } from "./search-tasks.ts";
 import { getStorageProvider } from "../assets/storage/mod.ts";
 import { startDomainStorageReconciliation } from "../assets/services/domain-reconciliation.ts";
@@ -300,6 +299,13 @@ export async function startCore() {
       assertProductionConfig(buildProductionConfig());
     });
 
+    // 同步内置官方兜底评测机节点（若配置了 NOJ_BUILTIN_JUDGE_TOKEN，幂等写入）
+    try {
+      await ensureBuiltinJudgeNode();
+    } catch (err) {
+      logger.warn("同步内置官方评测机节点失败", { err });
+    }
+
     // 存储 Provider 初始化（非致命，S3 bucket 创建失败仅 warn）
     try {
       const storage = await getStorageProvider();
@@ -315,23 +321,14 @@ export async function startCore() {
     // 评测相关功能将通过健康检查暴露为 degraded。
     try {
       await connectRedis();
-      // 资源池队列升级：把旧单队列与三级队列的残留任务迁入资源池布局，避免升级
-      // 瞬间在途任务永久卡在 pending/judging（幂等）。
-      await migratePoolJudgeQueues();
       await restoreAttemptTokenRevocations();
     } catch (err) {
-      if (err instanceof Error && /迁移|processing/.test(err.message)) {
-        throw err;
-      }
-      logger.error("Redis 连接失败，评测分发功能不可用", { err });
+      logger.error("Redis 连接失败，实时推送与缓存失效通知将降级", { err });
     }
 
     // 后台任务统一登记（P2a）：所有组件都提供 stop()/done，关闭时按逆序停止、
     // 等待在途工作结束，再关闭 Redis 与数据库连接。登记顺序即启动顺序。
-    // 启动评测结果消费者池（后台运行，带自动重连，不阻塞 HTTP）
-    backgroundTasks.add(startResultConsumerPool());
-
-    // 启动 processing 超时重投 + pending 提交恢复 sweeper
+    // 启动非评测消费队列与待恢复任务 sweeper（评测租约回收由 judge-nodes feature 启动）
     backgroundTasks.add(startQueueSweeper());
 
     // 启动批量任务 worker（管理员重测 / 用户升级条目派发；Handbook §5.7）

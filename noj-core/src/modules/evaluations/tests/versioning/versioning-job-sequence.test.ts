@@ -28,11 +28,7 @@ import {
 import { claimJobItems } from "../../services/versioning/job-worker.ts";
 import { dispatchJobItem } from "../../services/versioning/dispatch-job-item.ts";
 import { acceptLegacyRejudgeJobForTest as acceptRejudgeJob } from "../_versioning-fixtures.ts";
-import {
-  getRedis,
-  resetRedisForTest,
-} from "../../../../shared/mq/connection.ts";
-import { startFakeRedis } from "../mq/_setup.ts";
+import { listQueuedJudgeTasksForTest } from "../_lease-helpers.ts";
 
 await resetDbForTest();
 
@@ -163,7 +159,7 @@ async function seedLegacySubmission(
   return id;
 }
 
-/** 在假 Redis 内派发某任务的条目，返回推送出去的评测任务与结论。 */
+/** 在统一租约调度下派发某任务的条目，返回推送出去的评测任务与结论。 */
 async function dispatchClaimed(
   jobId: string,
   owner: string,
@@ -172,36 +168,18 @@ async function dispatchClaimed(
   task: Record<string, unknown>;
   itemId: string;
 }> {
-  const fake = startFakeRedis();
-  const prevUrl = Deno.env.get("REDIS_URL") ?? null;
-  try {
-    resetRedisForTest();
-    Deno.env.set("REDIS_URL", fake.url);
-    await getRedis().connect();
-    const [item] = (await claimJobItems(owner, { limit: 100 })).filter(
-      (row) => row.job_id === jobId,
-    );
-    const outcome = await dispatchJobItem(item, owner, "rejudge");
-    const messages: Record<string, unknown>[] = [];
-    for (
-      const queue of [
-        "noj:judge:queue:ai:low",
-        "noj:judge:queue:ai:medium",
-        "noj:judge:queue:oi-native:medium",
-      ]
-    ) {
-      for (const raw of fake.getMessages(queue)) {
-        messages.push(JSON.parse(raw) as Record<string, unknown>);
-      }
-    }
-    assertEquals(messages.length, 1);
-    return { outcome, task: messages[0], itemId: item.id };
-  } finally {
-    resetRedisForTest();
-    if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-    else Deno.env.delete("REDIS_URL");
-    await fake.stop();
-  }
+  const beforeRunIds = new Set(
+    (await listQueuedJudgeTasksForTest(["queued"])).map((t) => t.run_id),
+  );
+  const [item] = (await claimJobItems(owner, { limit: 100 })).filter(
+    (row) => row.job_id === jobId,
+  );
+  const outcome = await dispatchJobItem(item, owner, "rejudge");
+  const messages = (await listQueuedJudgeTasksForTest(["queued"])).filter(
+    (t) => !beforeRunIds.has(t.run_id),
+  ) as unknown as Record<string, unknown>[];
+  assertEquals(messages.length, 1);
+  return { outcome, task: messages[0], itemId: item.id };
 }
 
 /** 直接派发一个已组装好的条目（用于"重派"场景，绕过领取条件）。 */
@@ -209,33 +187,15 @@ async function dispatchClaimedItem(
   item: Parameters<typeof dispatchJobItem>[0],
   owner: string,
 ): Promise<{ outcome: string; task: Record<string, unknown> }> {
-  const fake = startFakeRedis();
-  const prevUrl = Deno.env.get("REDIS_URL") ?? null;
-  try {
-    resetRedisForTest();
-    Deno.env.set("REDIS_URL", fake.url);
-    await getRedis().connect();
-    const outcome = await dispatchJobItem(item, owner, "rejudge");
-    const messages: Record<string, unknown>[] = [];
-    for (
-      const queue of [
-        "noj:judge:queue:ai:low",
-        "noj:judge:queue:ai:medium",
-        "noj:judge:queue:oi-native:medium",
-      ]
-    ) {
-      for (const raw of fake.getMessages(queue)) {
-        messages.push(JSON.parse(raw) as Record<string, unknown>);
-      }
-    }
-    assertEquals(messages.length, 1);
-    return { outcome, task: messages[0] };
-  } finally {
-    resetRedisForTest();
-    if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-    else Deno.env.delete("REDIS_URL");
-    await fake.stop();
-  }
+  const outcome = await dispatchJobItem(item, owner, "rejudge");
+  const messages = (await listQueuedJudgeTasksForTest(["queued"])).filter(
+    (t) =>
+      item.attempt_id
+        ? t.run_id === item.attempt_id
+        : t.submission_id === item.source_id,
+  ) as unknown as Record<string, unknown>[];
+  assertEquals(messages.length, 1);
+  return { outcome, task: messages[0] };
 }
 
 Deno.test({

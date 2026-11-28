@@ -1,20 +1,17 @@
 /**
- * 评测队列健康服务单元测试。
- *
- * 仅依赖 Redis（不需要 PostgreSQL），验证 getQueueHealth 的返回结构与
- * Redis 不可用时的降级行为。
+ * 评测队列健康服务单元测试（方案 Y：PostgreSQL `judge_task_leases` 队列深度 + Redis 健康探针）。
  */
-
 import { assertEquals, assertExists } from "jsr:@std/assert@^1";
+import { eq } from "drizzle-orm";
 import {
   connectRedis,
-  getRedis,
   resetRedisForTest,
 } from "../../../../shared/mq/connection.ts";
-import { judgeQueueFor } from "../../../../shared/mq/judge-queues.ts";
+import { getDb } from "../../../../shared/db/connection.ts";
+import { judgeTaskLeases } from "../../../../shared/db/schema.ts";
+import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import { getQueueHealth } from "../../index.ts";
 
-// 模块级初始化：连接共享 Redis
 resetRedisForTest();
 await connectRedis();
 
@@ -33,7 +30,6 @@ Deno.test({
       assertEquals(typeof entry.queue_length, "number");
       assertEquals(typeof entry.processing_length, "number");
       assertEquals(typeof entry.dead_length, "number");
-      // Redis 正常时长度不应为 -1
       assertEquals(entry.queue_length >= 0, true);
       assertEquals(entry.processing_length >= 0, true);
       assertEquals(entry.dead_length >= 0, true);
@@ -42,39 +38,38 @@ Deno.test({
 });
 
 Deno.test({
-  name: "queue health: 主队列存在消息时长度 > 0",
+  name: "queue health: 主队列存在待领取租约时长度 > 0",
   sanitizeResources: false,
   sanitizeOps: false,
   fn: async () => {
-    const redis = getRedis();
-    const queue = judgeQueueFor("ai", "medium");
+    const db = getDb();
+    const leaseId = crypto.randomUUID();
     const before = await getQueueHealth();
     const beforeLen = before.judge.queue_length;
 
-    await redis.lpush(
-      queue,
-      JSON.stringify({
-        submission_id: "queue-health-test",
-        problem_id: "problem-health-test",
-        runtime_config: {},
-        language: "python3",
-        code: "print(1)",
-      }),
-    );
+    await db.insert(judgeTaskLeases).values({
+      id: leaseId,
+      domain_id: DEFAULT_DOMAIN_ID,
+      task_kind: "submission",
+      submission_id: "queue-health-test",
+      run_id: leaseId,
+      user_id: "queue-health-user",
+      resource_pool: "ai",
+      required_images: [],
+      requires_llm_network: false,
+      priority_rank: 2,
+      routing_mode: "platform_only",
+      allow_global_external_nodes: false,
+      status: "queued",
+      task_payload: { submission_id: "queue-health-test" },
+      created_at: new Date().toISOString(),
+    });
 
     try {
       const after = await getQueueHealth();
       assertEquals(after.judge.queue_length, beforeLen + 1);
     } finally {
-      // 清理测试消息：按内容精确移除，避免误删真实任务
-      const raw = JSON.stringify({
-        submission_id: "queue-health-test",
-        problem_id: "problem-health-test",
-        runtime_config: {},
-        language: "python3",
-        code: "print(1)",
-      });
-      await redis.lrem(queue, 1, raw);
+      await db.delete(judgeTaskLeases).where(eq(judgeTaskLeases.id, leaseId));
     }
   },
 });

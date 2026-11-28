@@ -31,7 +31,6 @@ check_dockerfiles() {
     noj-llm-gateway/Dockerfile
     noj-judge/docker/evaluator-python/Dockerfile
     noj-judge/docker/solution-python/Dockerfile
-    noj-judge/docker/python/Dockerfile
     noj-judge/docker/solution-ai/Dockerfile
   )
 

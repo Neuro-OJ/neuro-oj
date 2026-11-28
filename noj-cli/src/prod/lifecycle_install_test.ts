@@ -49,7 +49,7 @@ Deno.test("install 空目录：拉取资产 → 校验 → 生成 .env.prod → 
     const records: RunnerCall[] = [];
     const warnings: string[] = [];
     const io = makeIO(
-      ["v0.9.5", "oj.test-oj.cn", "y", "", "y", "", "", "y"],
+      ["v0.9.5", "oj.test-oj.cn", "y", "", "y", "y"],
       events,
     );
 
@@ -105,7 +105,7 @@ Deno.test("install 空目录：拉取资产 → 校验 → 生成 .env.prod → 
     const envText = await Deno.readTextFile(join(dir, ENV_FILE));
     assertStringIncludes(envText, "DOMAIN=oj.test-oj.cn");
     assertStringIncludes(envText, "APP_URL=https://oj.test-oj.cn");
-    assertStringIncludes(envText, "JUDGE_DOCKER_SOCKET_GID=10001");
+    assertStringIncludes(envText, "JUDGE_ENABLED=true");
     assertStringIncludes(envText, "POSTGRES_PASSWORD=");
     assert(
       !envText.includes("change-me-strong-postgres-password"),

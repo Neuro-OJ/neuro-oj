@@ -23,7 +23,6 @@ export {
   isSiteAddress,
 } from "./config/checks.ts";
 export {
-  checkJudgeSocket,
   checkPortValue,
   checkRequiredValues,
   DEFAULT_PANEL_COMMAND,
@@ -41,8 +40,6 @@ export {
 
 export type { EnvValues } from "./config/checks.ts";
 export type {
-  JudgeSocketOptions,
-  JudgeSocketResult,
   PanelMode,
   PanelName,
   PanelPaths,

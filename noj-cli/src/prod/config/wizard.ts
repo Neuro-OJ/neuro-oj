@@ -119,16 +119,6 @@ export function emailProviderPromptLabel(current: string): string {
   }
 }
 
-/** 取 socket 的 gid；不可得时返回 null。 */
-export async function socketGid(path: string): Promise<string | null> {
-  try {
-    const st = await Deno.stat(path);
-    return String(st.gid ?? "");
-  } catch {
-    return null;
-  }
-}
-
 /**
  * 把键值表转成 `writeEnvFileAtomic` 需要的 Map（丢弃 undefined）。
  *
@@ -329,32 +319,12 @@ export async function runConfigWizard(
   const judgeDefault = judgeEnabledFrom({ JUDGE_ENABLED: currentJudge });
   const judgeInstall = await confirm(
     io,
-    "是否安装评测服务 Judge（没有评测 Docker 服务也可以跳过）",
+    "是否安装评测服务 Judge（使用宿主机标准 Docker，无评测需求可跳过）",
     judgeDefault,
   );
   values["JUDGE_ENABLED"] = String(judgeInstall);
 
-  if (judgeInstall) {
-    const socket = await promptText(
-      io,
-      "评测服务连接位置（一般直接回车）",
-      currentConfigValue(values, "JUDGE_DOCKER_SOCKET") ||
-        "/run/noj-judge/docker.sock",
-    );
-    values["JUDGE_DOCKER_SOCKET"] = socket;
-
-    const gidFallback = currentConfigValue(values, "JUDGE_DOCKER_SOCKET_GID") ||
-      (await socketGid(socket)) || "10001";
-    const gid = await promptText(
-      io,
-      "评测服务连接编号（一般直接回车）",
-      gidFallback,
-    );
-    if (!/^[0-9]+$/.test(gid)) {
-      throw new Error("Judge Docker socket GID 必须是数字");
-    }
-    values["JUDGE_DOCKER_SOCKET_GID"] = gid;
-  } else {
+  if (!judgeInstall) {
     io.write("已跳过 Judge 配置\n");
   }
 

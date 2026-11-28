@@ -105,6 +105,24 @@ pub async fn fetch_support_package_to_path(
     download_timeout_secs: u64,
     allow_http_s3: bool,
 ) -> Result<DownloadedPackage> {
+    fetch_support_package_to_path_with_auth(
+        download_url,
+        dest_dir,
+        download_timeout_secs,
+        allow_http_s3,
+        None,
+    )
+    .await
+}
+
+/// 解析 `noj-download://` URL 并流式落盘，支持 `noj-download://agent` 同源鉴权下载。
+pub async fn fetch_support_package_to_path_with_auth(
+    download_url: &str,
+    dest_dir: &Path,
+    download_timeout_secs: u64,
+    allow_http_s3: bool,
+    agent_auth: Option<&crate::agent::AgentDownloadAuth>,
+) -> Result<DownloadedPackage> {
     let ParsedDownloadUrl {
         host,
         query,
@@ -213,6 +231,63 @@ pub async fn fetch_support_package_to_path(
                 cleanup: true,
             })
         }
+        "agent" => {
+            let auth = agent_auth.context("noj-download://agent 缺少节点鉴权上下文")?;
+            let decoded_url = if let Some(raw_path) = parse_query_param(&query, "path") {
+                let decoded_path = percent_decode_str(&raw_path)
+                    .decode_utf8()
+                    .context("agent path percent 解码失败")?;
+                if !decoded_path.starts_with("/api/v1/judge-agent/leases/")
+                    || decoded_path.contains("..")
+                    || decoded_path.contains('\\')
+                    || decoded_path.contains('?')
+                    || decoded_path.contains('#')
+                {
+                    bail!(
+                        "安全拒绝：非法的 agent 资产相对路径: {}",
+                        redact_url(&decoded_path)
+                    );
+                }
+                format!("{}{}", auth.server_url.trim_end_matches('/'), decoded_path)
+            } else {
+                let raw_url = parse_query_param(&query, "url")
+                    .context("noj-download://agent 缺少 path 或 url 参数")?;
+                percent_decode_str(&raw_url)
+                    .decode_utf8()
+                    .context("agent url percent 解码失败")?
+                    .into_owned()
+            };
+            let target = Url::parse(&decoded_url).context("无效的 agent 下载 URL")?;
+            let expected = Url::parse(&auth.server_url).context("无效的 JUDGE_SERVER_URL")?;
+            // 严格同源锁定：绝不向非 JUDGE_SERVER_URL 的第三方地址携带节点令牌与租约令牌！
+            if target.scheme() != expected.scheme()
+                || target.host_str() != expected.host_str()
+                || target.port_or_known_default() != expected.port_or_known_default()
+            {
+                bail!(
+                    "安全拒绝：agent 下载地址与 JUDGE_SERVER_URL 不同源: {}",
+                    redact_url(&decoded_url)
+                );
+            }
+            let path = temp_package_path(dest_dir);
+            if let Err(e) = http_download_to_file_with_headers(
+                &decoded_url,
+                &path,
+                download_timeout_secs,
+                Some((&auth.node_token, &auth.lease_token)),
+            )
+            .await
+            {
+                let _ = tokio::fs::remove_file(&path).await;
+                return Err(e);
+            }
+            set_private_permissions(&path).await;
+            Ok(DownloadedPackage {
+                path,
+                checksum,
+                cleanup: true,
+            })
+        }
         "local" => {
             // SE-01：生产环境严格禁止使用 noj-download://local 协议直接读取本地文件。
             let allow_local = std::env::var("JUDGE_ALLOW_LOCAL_DOWNLOAD")
@@ -288,6 +363,16 @@ fn redact_local_path(path: &str) -> String {
 
 /// HTTPS GET 下载支持包并流式写入目标文件。
 async fn http_download_to_file(url: &str, dest: &Path, timeout_secs: u64) -> Result<()> {
+    http_download_to_file_with_headers(url, dest, timeout_secs, None).await
+}
+
+/// 支持可选 Agent Bearer + Lease Token 头的流式下载。
+async fn http_download_to_file_with_headers(
+    url: &str,
+    dest: &Path,
+    timeout_secs: u64,
+    agent_tokens: Option<(&str, &str)>,
+) -> Result<()> {
     // NOJ-194：禁止跟随重定向（重定向可被用于 HTTP 降级/内网 SSRF）。
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -295,7 +380,13 @@ async fn http_download_to_file(url: &str, dest: &Path, timeout_secs: u64) -> Res
         .build()
         .context("创建 HTTP 客户端失败")?;
 
-    let mut response = client.get(url).send().await.context("HTTP 下载请求失败")?;
+    let mut req = client.get(url);
+    if let Some((node_token, lease_token)) = agent_tokens {
+        req = req
+            .bearer_auth(node_token)
+            .header("X-Lease-Token", lease_token);
+    }
+    let mut response = req.send().await.context("HTTP 下载请求失败")?;
     if response.status().is_redirection() {
         bail!("S3 下载重定向被拒绝: {}", response.status());
     }
@@ -684,5 +775,58 @@ mod tests {
         assert!(validate_s3_host_not_ssrf("s3.amazonaws.com").is_ok());
         assert!(validate_s3_host_not_ssrf("oss-cn-hangzhou.aliyuncs.com").is_ok());
         assert!(validate_s3_host_not_ssrf("minio.internal.lan").is_ok());
+    }
+
+    #[tokio::test]
+    async fn agent_download_rejects_cross_origin_url() {
+        let dest = tempfile::tempdir().unwrap();
+        let auth = crate::agent::AgentDownloadAuth {
+            server_url: "https://oj.example.com".to_string(),
+            node_token: "node-tok".to_string(),
+            lease_token: "lease-tok".to_string(),
+        };
+        let url = "noj-download://agent?url=https%3A%2F%2Fevil.example.net%2Fapi%2Fv1%2Fjudge-agent%2Fleases%2F1%2Fassets%2Fsupport";
+        let err =
+            match fetch_support_package_to_path_with_auth(url, dest.path(), 5, false, Some(&auth))
+                .await
+            {
+                Ok(_) => panic!("应拒绝跨域 agent 下载 URL"),
+                Err(err) => err,
+            };
+        assert!(
+            err.to_string().contains("与 JUDGE_SERVER_URL 不同源"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn agent_download_rejects_path_traversal_and_non_lease_paths() {
+        let dest = tempfile::tempdir().unwrap();
+        let auth = crate::agent::AgentDownloadAuth {
+            server_url: "https://oj.example.com".to_string(),
+            node_token: "node-tok".to_string(),
+            lease_token: "lease-tok".to_string(),
+        };
+        for bad in [
+            "noj-download://agent?path=%2Fapi%2Fv1%2Fadmin%2Fsecret",
+            "noj-download://agent?path=%2Fapi%2Fv1%2Fjudge-agent%2Fleases%2F..%2F..%2Fsecret",
+        ] {
+            let err = match fetch_support_package_to_path_with_auth(
+                bad,
+                dest.path(),
+                5,
+                false,
+                Some(&auth),
+            )
+            .await
+            {
+                Ok(_) => panic!("应拒绝非法相对路径: {bad}"),
+                Err(err) => err,
+            };
+            assert!(
+                err.to_string().contains("非法的 agent 资产相对路径"),
+                "unexpected error for {bad}: {err}"
+            );
+        }
     }
 }

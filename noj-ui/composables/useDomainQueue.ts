@@ -1,5 +1,14 @@
 export type QueueScope = 'domain' | 'instance';
 
+export interface QueueItemJudgeNode {
+  id: string;
+  slug: string;
+  name: string;
+  owner_type: 'platform' | 'domain';
+  owner_domain_slug: string | null;
+  owner_domain_name: string | null;
+}
+
 export interface QueueItem {
   id: string;
   public_id?: string;
@@ -13,6 +22,7 @@ export interface QueueItem {
   kind: 'submission' | 'self_test';
   resource_pool?: 'oi-native' | 'ai';
   waiting_reason?: 'pool_full' | 'user_busy' | 'memory';
+  judge_node?: QueueItemJudgeNode | null;
   judge_started_at?: string | null;
   judge_finished_at?: string | null;
   status?: string;

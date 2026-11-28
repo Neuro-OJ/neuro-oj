@@ -28,6 +28,9 @@ export function workspaceSettingsNavigation(domain: WorkspaceDetail): WorkspaceS
     ...(can('domain:limits')
       ? [{ label: '资源额度', to: base + '/limits', icon: 'i-lucide-gauge', group: '模型与额度' as const }]
       : []),
+    ...(can('domain:judges')
+      ? [{ label: '评测机', to: base + '/judges', icon: 'i-lucide-cpu', group: '模型与额度' as const }]
+      : []),
     ...(can('domain:settings')
       ? [
         { label: '公告管理', to: base + '/announcements', icon: 'i-lucide-megaphone', group: '内容' as const },

@@ -3,7 +3,7 @@
  */
 
 import { publishQueueChange } from "../queue.ts";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { problems, submissions } from "../../../../shared/db/schema.ts";
 import {
   AppError,
@@ -22,12 +22,11 @@ import { evaluateProblemAccess } from "../../../problems/contracts/cross-module/
 import { verifyContestAccess } from "../../../contests/contracts/cross-module/services_contest-access.ts";
 import { generatePublicId } from "../../../../shared/security/public-id.ts";
 import {
-  isRetryableJudgeQueueError,
-  pushJudgeTask,
-} from "../../mq/producer.ts";
+  enqueueJudgeLeaseTx,
+  notifyJudgeTaskAvailable,
+} from "../../../../features/judge-nodes/index.ts";
 import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
 import { assertContestSubmissionLimit } from "../../../contests/contracts/cross-module/services_contests.ts";
-import { enqueueTaskTx } from "../../../../shared/tasks/repository.ts";
 import { resolveJudgeTaskPriority } from "./judge-priority.ts";
 import { buildJudgeTaskLlm } from "../../../platform/contracts/cross-module/gateway_services_llm-token.ts";
 import { isOiRuntimeConfig } from "../../../problems/types/runtime-config.ts";
@@ -52,8 +51,11 @@ import {
   assertVersionAcceptsSubmission,
   resolveSubmissionVersion,
 } from "../versioning/submission-version.ts";
-import { createAttempt } from "../versioning/attempts.ts";
-import { applyAttemptResult } from "../versioning/result-write.ts";
+import {
+  createAttempt,
+  registerAttemptTerminalRevocation,
+  runAttemptTerminalRevocationAfterCommit,
+} from "../versioning/attempts.ts";
 import {
   bumpSubmissionCountRevisions,
   lockProjectionHosts,
@@ -62,6 +64,7 @@ import {
   executionSnapshot,
   scriptTemplateOf,
   versionSupportPackageDownload,
+  versionSupportPackageUrl,
 } from "../versioning/version-execution.ts";
 import { Channels, publishSseEvent } from "../../../../shared/sse/event-bus.ts";
 import { SubmissionInput, SubmissionResponse } from "./submissions-types.ts";
@@ -216,9 +219,10 @@ export async function createSubmission(
   if (!content || content.kind === "objective") {
     throw new BadRequestError("必须选择已发布的编程题版本");
   }
-  const download_url = await versionSupportPackageDownload(
-    versionResolution.version.version_id,
-  );
+  const [download_url, supportStorageUrl] = await Promise.all([
+    versionSupportPackageDownload(versionResolution.version.version_id),
+    versionSupportPackageUrl(versionResolution.version.version_id),
+  ]);
   const runtimeConfig = content.runtime_config;
 
   if (!runtimeConfig) {
@@ -313,6 +317,7 @@ export async function createSubmission(
     llm: llmTask ?? undefined,
   });
 
+  let enqueuedDomainId = domainExecution?.domain.id ?? DEFAULT_DOMAIN_ID;
   try {
     await db.transaction(async (tx) => {
       const workspace = admissionPlan
@@ -332,6 +337,7 @@ export async function createSubmission(
           tx,
         )
         : await resolveDefaultExecutionContext(input.problem_id, userId, tx);
+      enqueuedDomainId = workspace.domain_id ?? DEFAULT_DOMAIN_ID;
       await lockProjectionHosts(tx, {
         kind: "submission",
         id,
@@ -353,7 +359,7 @@ export async function createSubmission(
         language: input.language,
         code: input.code,
         file_name: fileName,
-        status: "pending",
+        status: "judging",
         // 提交时版本不可变：`known` 必须有版本，`legacy_unknown` 必须为空
         submitted_version_id: versionResolution.kind === "known"
           ? versionResolution.version.version_id
@@ -388,17 +394,41 @@ export async function createSubmission(
         problem_id: input.problem_id,
         contest_id: resolvedContestId,
       });
-      // 可恢复派发任务与提交、attempt 同事务提交：Redis 暂时不可用时提交仍是
-      // pending，由任务 worker 按同一 attempt/run identity 重试派发（P4）。
-      await enqueueTaskTx(tx, {
-        taskType: "evaluation.dispatch",
-        targetKind: "submission",
-        targetId: id,
-        dedupeKey: attemptId,
-        payload: { attempt_id: attemptId, submission_id: id },
+      // 方案 Y：评测租约与提交/尝试同事务原子写入，消除 DB 与队列双写窗口。
+      await enqueueJudgeLeaseTx(tx, {
+        domainId: enqueuedDomainId,
+        task,
+        supportStorageUrl,
       });
+      // createAttempt 会把 submissions.status 置为 pending，租约同事务入队后统一推进至 judging。
+      await tx.update(submissions).set({
+        status: "judging",
+        judge_started_at: now,
+      }).where(eq(submissions.id, id));
     });
   } catch (err) {
+    // 事务回滚时若已预先签发 LLM eval_token，必须持久化登记并执行吊销，防止游离 token 泄漏。
+    if (llmTask) {
+      try {
+        await registerAttemptTerminalRevocation(db, {
+          attemptId,
+          submissionId: id,
+          taskSnapshot: executionSnapshot(
+            task,
+            llmConfig,
+            undefined,
+            enqueuedDomainId,
+          ),
+        });
+        await runAttemptTerminalRevocationAfterCommit(attemptId);
+      } catch (revokeErr) {
+        logger.error("提交回滚后登记 LLM token 吊销失败", {
+          submission_id: id,
+          attempt_id: attemptId,
+          err: revokeErr,
+        });
+      }
+    }
     if (err instanceof AppError) throw err;
     logger.error("提交与初次评测尝试原子创建失败", { submission_id: id, err });
     throw new AppError(
@@ -408,47 +438,19 @@ export async function createSubmission(
     );
   }
 
-  try {
-    await pushJudgeTask(task);
-    // 入队成功后立即更新状态为 judging。
-    // 条件更新：极端竞态下结果可能已先落库，不能把 finished 覆盖回 judging。
-    await db.update(submissions).set({ status: "judging" }).where(
-      and(eq(submissions.id, id), eq(submissions.status, "pending")),
-    );
-
-    // 写入 SSE 事件日志并发布队列变更事件
-    await publishQueueChange(id);
-    if (resolvedContestId) {
-      await publishSseEvent(
-        Channels.contestSubmission(resolvedContestId),
-        {
-          type: "contest:submission:created",
-          contest_id: resolvedContestId,
-          submission_id: id,
-          user_id: userId,
-          problem_id: input.problem_id,
-        },
-      );
-    }
-  } catch (mqErr) {
-    logger.error("评测任务推送失败", { submission_id: id, err: mqErr });
-    if (!isRetryableJudgeQueueError(mqErr)) {
-      // 永久错误（如消息超过大小限制）直接置为 error，避免 sweeper 无限重试成永久 pending。
-      await applyAttemptResult({
-        attemptId,
-        resultKind: "platform_error",
-        resultStatus: "DISPATCH_FAILED",
-        score: null,
-        accepted: false,
-        output: "评测任务无法入队",
-      });
-    }
-    // NOJ-067：DB 写入与 LPUSH 无法事务化；瞬时失败保留 pending，
-    // 由 mq/sweeper.ts 按超时恢复，避免永久 Pending 孤儿。
-    throw new AppError(
-      "提交失败：评测队列暂时不可用，请稍后重试",
-      500,
-      "SUBMISSION_QUEUE_ERROR",
+  // 事务提交后尽力唤醒长轮询与 SSE；Redis 暂不可用不影响轮询评测机按租约领单。
+  await notifyJudgeTaskAvailable(enqueuedDomainId, task.resource_pool);
+  await publishQueueChange(id);
+  if (resolvedContestId) {
+    await publishSseEvent(
+      Channels.contestSubmission(resolvedContestId),
+      {
+        type: "contest:submission:created",
+        contest_id: resolvedContestId,
+        submission_id: id,
+        user_id: userId,
+        problem_id: input.problem_id,
+      },
     );
   }
 

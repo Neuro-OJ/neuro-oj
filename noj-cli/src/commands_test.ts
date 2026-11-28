@@ -130,8 +130,6 @@ Deno.test("可达性门禁: prod/ 的每个域模块都有可达的 CLI 入口",
   // 域模块 → 期望可达的顶层命令。**新增域模块时必须在此登记**——
   // 这是本门禁的"人审锚点"：忘记登记会让该模块的实现对用户不可见。
   const DOMAIN_TO_COMMAND: Record<string, string> = {
-    // 独立 Judge：顶层命令 `judge`
-    "judge/actions.ts": "judge",
     // 生命周期：顶层生产命令
     "lifecycle.ts": "install",
   };

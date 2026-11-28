@@ -16,26 +16,22 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../../../../shared/db/connection.ts";
 import {
   evaluationAttempts,
+  judgeTaskLeases,
   problems,
   problemVersions,
   submissions,
   users,
 } from "../../../../shared/db/schema.ts";
+import { listQueuedJudgeTasksForTest } from "../_lease-helpers.ts";
 import {
   reconcileStaleJudgingSubmissions,
   recoverPendingSubmissions,
 } from "../../mq/sweeper.ts";
 import {
-  getRedis,
-  resetRedisForTest,
-} from "../../../../shared/mq/connection.ts";
-import {
   getStorageProvider,
   LocalStorageProvider,
   setStorageProviderForTest,
 } from "../../../assets/storage/mod.ts";
-import { judgeTaskMarkerKey } from "../../mq/task-marker.ts";
-import { startFakeRedis } from "./_setup.ts";
 
 const tempStorageDir = Deno.makeTempDirSync({ prefix: "noj-sweeper-" });
 setStorageProviderForTest(new LocalStorageProvider(tempStorageDir));
@@ -120,39 +116,20 @@ async function seedProblem(
   return { problemId, versionId, userId };
 }
 
-/** 在假 Redis 环境中执行一次恢复，返回主队列消息（JSON）。 */
+/** 在统一租约调度下执行一次恢复，返回本轮新入队的评测任务。 */
 async function recoverAndReadMessages(
   recover: (now: number) => Promise<void> = recoverPendingSubmissions,
 ): Promise<Record<string, unknown>[]> {
-  const fake = startFakeRedis();
-  const prevUrl = Deno.env.get("REDIS_URL") ?? null;
-  try {
-    resetRedisForTest();
-    Deno.env.set("REDIS_URL", fake.url);
-    const redis = getRedis();
-    await redis.connect();
-    await recover(Date.now());
-    const messages: Record<string, unknown>[] = [];
-    for (
-      const queue of [
-        "noj:judge:queue:ai:high",
-        "noj:judge:queue:ai:medium",
-        "noj:judge:queue:ai:low",
-        "noj:judge:queue:oi-native:medium",
-      ]
-    ) {
-      for (const raw of fake.getMessages(queue)) {
-        messages.push(JSON.parse(raw));
-      }
-    }
-    return messages;
-  } finally {
-    /* 先恢复 env/单例，再停止 fake：避免并行测试文件读到已停止的服务器（额度调用会 fail-closed） */
-    resetRedisForTest();
-    await fake.stop();
-    if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-    else Deno.env.delete("REDIS_URL");
-  }
+  const beforeIds = new Set(
+    (await listQueuedJudgeTasksForTest(["queued"])).map((t) => t.run_id),
+  );
+  await recover(Date.now());
+  const after = await listQueuedJudgeTasksForTest(["queued"]);
+  return after
+    .filter((t) => !beforeIds.has(t.run_id)) as unknown as Record<
+      string,
+      unknown
+    >[];
 }
 
 Deno.test({
@@ -619,8 +596,7 @@ Deno.test({
 });
 
 Deno.test({
-  name:
-    "sweeper: 无标记但仍在 processing 中的 judging 任务不重复派发并补写标记",
+  name: "sweeper: 已有 leased 在途租约的 judging 任务不重复派发",
   sanitizeResources: false,
   sanitizeOps: false,
   fn: async () => {
@@ -631,58 +607,35 @@ Deno.test({
       staleJudgingAt(),
     );
 
-    let marker: string | null = null;
     const messages = await recoverAndReadMessages(async (now) => {
-      // 模拟标记引入前入队、judge 仍在处理的任务。
-      const redis = getRedis();
-      await redis.lpush(
-        "noj:judge:queue:ai:medium:processing",
-        JSON.stringify({ submission_id: submissionId, run_id: attemptId }),
-      );
+      await db.insert(judgeTaskLeases).values({
+        id: crypto.randomUUID(),
+        domain_id: DEFAULT_DOMAIN_ID,
+        task_kind: "submission",
+        submission_id: submissionId,
+        run_id: attemptId,
+        user_id: "0",
+        resource_pool: "ai",
+        required_images: [],
+        requires_llm_network: false,
+        priority_rank: 2,
+        routing_mode: "prefer_dedicated",
+        allow_global_external_nodes: true,
+        status: "leased",
+        task_payload: { submission_id: submissionId, run_id: attemptId },
+        created_at: staleJudgingAt(),
+      });
       await reconcileStaleJudgingSubmissions(now);
-      marker = await redis.get(judgeTaskMarkerKey(attemptId));
     });
     assertEquals(
       messages.find((m) => m.submission_id === submissionId),
       undefined,
     );
-    assertEquals(marker, "queued");
   },
 });
 
 Deno.test({
-  name: "sweeper: 另一副本正在派发（dispatching 标记）时本副本不重复恢复",
-  sanitizeResources: false,
-  sanitizeOps: false,
-  fn: async () => {
-    const { submissionId, attemptId } = await seedAttemptSubmission(
-      "claimed-elsewhere",
-      96000 + (ts % 500),
-      "pending",
-      oldNow,
-    );
-    const messages = await recoverAndReadMessages(async (now) => {
-      await getRedis().set(
-        judgeTaskMarkerKey(attemptId),
-        "dispatching",
-        "EX",
-        60,
-      );
-      await recoverPendingSubmissions(now);
-    });
-    assertEquals(
-      messages.find((m) => m.submission_id === submissionId),
-      undefined,
-    );
-    const [row] = await db.select().from(submissions).where(
-      eq(submissions.id, submissionId),
-    );
-    assertEquals(row.status, "pending");
-  },
-});
-
-Deno.test({
-  name: "sweeper: 已入队 marker 只补齐状态，不重复派发任务",
+  name: "sweeper: 已有 queued 租约的 pending 提交只补齐状态，不重复派发任务",
   sanitizeResources: false,
   sanitizeOps: false,
   fn: async () => {
@@ -692,19 +645,32 @@ Deno.test({
       "pending",
       oldNow,
     );
-    const messages = await recoverAndReadMessages(async (now) => {
-      const redis = getRedis();
-      await redis.lpush(
-        "noj:judge:queue:ai:medium",
-        JSON.stringify({ submission_id: submissionId, run_id: attemptId }),
-      );
-      await redis.set(judgeTaskMarkerKey(attemptId), "queued", "EX", 3600);
-      await recoverPendingSubmissions(now);
+    await db.insert(judgeTaskLeases).values({
+      id: crypto.randomUUID(),
+      domain_id: DEFAULT_DOMAIN_ID,
+      task_kind: "submission",
+      submission_id: submissionId,
+      run_id: attemptId,
+      user_id: "0",
+      resource_pool: "ai",
+      required_images: [],
+      requires_llm_network: false,
+      priority_rank: 2,
+      routing_mode: "prefer_dedicated",
+      allow_global_external_nodes: true,
+      status: "queued",
+      task_payload: { submission_id: submissionId, run_id: attemptId },
+      created_at: oldNow,
     });
+    const newMessages = await recoverAndReadMessages(recoverPendingSubmissions);
     assertEquals(
-      messages.filter((m) => m.submission_id === submissionId).length,
-      1,
+      newMessages.filter((m) => m.submission_id === submissionId).length,
+      0,
     );
+    const leases = await db.select({ id: judgeTaskLeases.id }).from(
+      judgeTaskLeases,
+    ).where(eq(judgeTaskLeases.run_id, attemptId));
+    assertEquals(leases.length, 1);
     const [row] = await db.select().from(submissions).where(
       eq(submissions.id, submissionId),
     );

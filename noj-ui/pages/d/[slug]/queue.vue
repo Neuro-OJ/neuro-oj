@@ -204,7 +204,7 @@ useSeoMeta({ title: '评测队列' });
           <div v-if="data.judging.length === 0" class="p-6 text-center text-xs text-text-muted">
             暂无正在评测的任务
           </div>
-          <SubmissionQueueRow v-for="item in data.judging" :key="item.id" :item="item" :now="now" show-elapsed />
+          <SubmissionQueueRow v-for="item in data.judging" :key="item.id" :item="item" :now="now" show-elapsed show-judge-node />
         </section>
 
         <!-- 排队中 -->
@@ -228,7 +228,7 @@ useSeoMeta({ title: '评测队列' });
           <div v-if="data.recently_completed.length === 0" class="p-6 text-center text-xs text-text-muted">
             暂无最近完成的任务
           </div>
-          <SubmissionQueueRow v-for="item in data.recently_completed" :key="item.id" :item="item" :now="now" show-score />
+          <SubmissionQueueRow v-for="item in data.recently_completed" :key="item.id" :item="item" :now="now" show-score show-judge-node />
         </section>
       </div>
     </AsyncContent>

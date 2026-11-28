@@ -34,16 +34,11 @@ import {
 import { createAttempt } from "../../services/versioning/attempts.ts";
 import { acceptRejudgeJob } from "../../services/versioning/rejudge-jobs.ts";
 import { handleResultMessage } from "../../mq/consumer.ts";
-import { ALL_JUDGE_QUEUES } from "../../mq/producer.ts";
-import {
-  getRedis,
-  resetRedisForTest,
-} from "../../../../shared/mq/connection.ts";
 import {
   saveV2ResultForTest,
   v2ResultForTest,
 } from "../_versioning-fixtures.ts";
-import { startFakeRedis } from "../mq/_setup.ts";
+import { listQueuedJudgeTasksForTest } from "../_lease-helpers.ts";
 
 await resetDbForTest();
 
@@ -302,54 +297,39 @@ Deno.test({
       result_kind: "platform_error",
     });
 
-    const fake = startFakeRedis();
-    const prevUrl = Deno.env.get("REDIS_URL") ?? null;
-    const readTasks = () =>
-      ALL_JUDGE_QUEUES.flatMap((queue) => fake.getMessages(queue)).map((raw) =>
-        JSON.parse(raw) as Record<string, unknown>
-      ).filter((task) => task.submission_id === submissionId);
-    try {
-      resetRedisForTest();
-      Deno.env.set("REDIS_URL", fake.url);
-      await getRedis().connect();
-      fake.clear();
-
-      await handleResultMessage({ ...message });
-      const attempts = await loadAttempts(submissionId);
-      assertEquals(attempts.length, 2);
-      assertEquals(readTasks().length, 0);
-      const persisted = await getDb().select().from(backgroundTasks).where(
-        eq(backgroundTasks.dedupe_key, attempts[1].id),
+    const readRetryTasks = async (attemptId: string) =>
+      (await listQueuedJudgeTasksForTest(["queued"])).filter(
+        (task) =>
+          task.submission_id === submissionId && task.run_id === attemptId,
       );
-      assertEquals(persisted.length, 1);
-      // 模拟结果消费者退出后，由新 worker 仅凭 DB 中的任务恢复派发。
-      const claimed = await claimTasks("auto-retry-recovery", 100);
-      const retryTask = claimed.find((task) =>
-        task.dedupeKey === attempts[1].id
-      );
-      if (!retryTask) throw new Error("重试派发任务未持久化");
-      await handleEvaluationDispatchTask(retryTask);
-      const tasks = readTasks();
-      assertEquals(tasks.length, 1);
-      // 协议 v3：新任务绑定新尝试与递增后的 sequence
-      assertEquals(tasks[0].run_id, attempts[1].id);
-      assertEquals(tasks[0].attempt_id, attempts[1].id);
-      assertEquals(tasks[0].rejudge_seq, 1);
-      assertEquals(tasks[0].problem_version_id, "ar-p6-v1");
-      // 初次提交的重试沿用初次优先级（非重测的 low）
-      assertEquals(tasks[0].priority === "low", false);
-      assertEquals((await loadSubmission(submissionId)).status, "judging");
+    await handleResultMessage({ ...message });
+    const attempts = await loadAttempts(submissionId);
+    assertEquals(attempts.length, 2);
+    assertEquals((await readRetryTasks(attempts[1].id)).length, 0);
+    const persisted = await getDb().select().from(backgroundTasks).where(
+      eq(backgroundTasks.dedupe_key, attempts[1].id),
+    );
+    assertEquals(persisted.length, 1);
+    // 模拟结果消费者退出后，由新 worker 仅凭 DB 中的任务恢复派发。
+    const claimed = await claimTasks("auto-retry-recovery", 100);
+    const retryTask = claimed.find((task) => task.dedupeKey === attempts[1].id);
+    if (!retryTask) throw new Error("重试派发任务未持久化");
+    await handleEvaluationDispatchTask(retryTask);
+    const tasks = await readRetryTasks(attempts[1].id);
+    assertEquals(tasks.length, 1);
+    // 协议 v3：新任务绑定新尝试与递增后的 sequence
+    assertEquals(tasks[0].run_id, attempts[1].id);
+    assertEquals(tasks[0].attempt_id, attempts[1].id);
+    assertEquals(tasks[0].rejudge_seq, 1);
+    assertEquals(tasks[0].problem_version_id, "ar-p6-v1");
+    // 初次提交的重试沿用初次优先级（非重测的 low）
+    assertEquals(tasks[0].priority === "low", false);
+    assertEquals((await loadSubmission(submissionId)).status, "judging");
 
-      // 同一条结果重投：幂等忽略，不再派发
-      await handleResultMessage({ ...message });
-      assertEquals(readTasks().length, 1);
-      assertEquals((await loadAttempts(submissionId)).length, 2);
-    } finally {
-      resetRedisForTest();
-      if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-      else Deno.env.delete("REDIS_URL");
-      await fake.stop();
-    }
+    // 同一条结果重投：幂等忽略，不再派发
+    await handleResultMessage({ ...message });
+    assertEquals((await readRetryTasks(attempts[1].id)).length, 1);
+    assertEquals((await loadAttempts(submissionId)).length, 2);
   },
 });
 

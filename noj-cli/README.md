@@ -138,20 +138,12 @@ noj-cli status --dir /opt/neuro-oj
 noj-cli logs core --dir /opt/neuro-oj --follow
 ```
 
-## 独立 Judge Worker
+## 外部自建评测机接入
 
-Judge 需要**只服务于它的 rootless Docker socket**——禁止使用应用宿主机的
-`/var/run/docker.sock` 或
-`/run/docker.sock`（挂载它等于把评测代码提升到能操作宿主
-全部容器）。本工具**不安装、不替换、不配置**宿主 Docker daemon，宝塔类面板只做
-探测与提示。
-
-```bash
-noj-cli judge install-env      # 检查依赖并输出 rootless 准备指引
-noj-cli judge install          # 首次配置并启动独立 Judge
-noj-cli judge check            # 配置 / Redis / 专用 socket / 镜像架构
-noj-cli judge status | logs | stop | start | upgrade
-```
+独立部署评测机不再需要 `noj-cli judge` 子命令或 rootless Docker：在主站「域设置
+→ 评测机」创建节点获取一次性令牌后，使用标准 Docker 或仓库提供的
+`deploy/docker-compose.judge-agent.yml` 通过纯 HTTPS 出站接入主站即可。详见
+`noj-docs/docs/operators/judge-workers.md`。
 
 ## 题目包管理
 
@@ -224,7 +216,6 @@ deno task build:cli       # 交叉编译 Linux amd64 → bin/noj-cli-linux-amd64
   - `compose.ts`：`docker-compose.prod.yml` 调用封装（不引入运行时渲染）
   - `bootstrap.ts` / `release.ts`：Release 资产下载与版本解析
   - `config.ts`：配置校验与交互向导
-  - `judge/`：独立 Judge 部署
   - `maintain.ts`：维护模式/排空的 Tier 3 容器包装（`noj-cli maintain …`）
   - `lifecycle/drain.ts`：`update` 自动排空（enter/wait/exit 的默认实现与解析）
   - `cli.ts`：上述实现到 CLI 的接线层

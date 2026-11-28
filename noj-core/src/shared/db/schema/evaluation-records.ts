@@ -28,6 +28,7 @@ import { users } from "./identity.ts";
 import { problems, problemVersions } from "./catalog.ts";
 import { contests } from "./contest.ts";
 import { domains } from "./workspace.ts";
+import { judgeNodes } from "./judge-nodes.ts";
 import { domainProblemBindings } from "./catalog-workspace.ts";
 import { assignmentItems, assignments } from "./assignment.ts";
 import type {
@@ -98,6 +99,10 @@ export const evaluationAttempts = pgTable(
     memory_kb: integer("memory_kb"),
     /** 实际执行配置快照：语言、版本、平台计时标准、LLM Provider/模型与预算。 */
     task_snapshot: jsonb("task_snapshot"),
+    /** 实际执行本次尝试的评测机节点 ID（可空，用于审计溯源与按节点重测）。 */
+    judge_node_id: text("judge_node_id").references(() => judgeNodes.id, {
+      onDelete: "set null",
+    }),
     created_by: text("created_by").references(() => users.id, {
       onDelete: "set null",
     }),

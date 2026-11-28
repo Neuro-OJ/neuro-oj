@@ -74,7 +74,7 @@ pub async fn evaluate_native(
     trusted_image: &str,
     cpu_limit_millicores: u64,
     instance_id: &str,
-    resource_lease_client: Option<&redis::Client>,
+    progress_sink: Option<&crate::agent::HttpProgressSink>,
 ) -> Result<JudgeResult> {
     let runtime_config = task
         .runtime_config
@@ -106,8 +106,7 @@ pub async fn evaluate_native(
             "提交语言不在题目允许的语言列表中",
         ));
     }
-    let progress =
-        super::progress::ProgressReporter::new(task, resource_lease_client, runtime_config);
+    let progress = super::progress::ProgressReporter::new(task, progress_sink, runtime_config);
     progress.phase("compiling").await;
     let entries = extract_zip_entries_from_file(support_package).context("读取 OI 支持包失败")?;
     let files = index_files(entries)?;

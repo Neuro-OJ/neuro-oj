@@ -1,23 +1,26 @@
-//! Docker daemon 连接与部署边界校验。
+//! Docker daemon 连接与 endpoint 校验。
 
 use anyhow::{bail, Context, Result};
+use bollard::query_parameters::ListImagesOptionsBuilder;
 use bollard::{Docker, API_DEFAULT_VERSION};
+use std::collections::BTreeMap;
 
-/// 本地开发默认使用的 Docker socket。
+use crate::dual::config::OFFICIAL_JUDGE_IMAGE_NAMES;
+
+/// 默认使用的宿主 Docker Unix socket。
 pub const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
 
 /// 校验并连接配置的 Unix Docker endpoint。
 ///
-/// 生产环境应将该 endpoint 指向独立 rootless daemon 或独立 judge 主机的 socket。
 /// 不支持未经认证的 TCP/HTTP Docker API，避免把完整 Docker 控制面暴露到网络。
-pub fn connect(docker_host: &str, require_isolated: bool) -> Result<Docker> {
-    let socket_path = validate_endpoint(docker_host, require_isolated)?;
+pub fn connect(docker_host: &str) -> Result<Docker> {
+    let socket_path = validate_endpoint(docker_host)?;
     Docker::connect_with_unix(socket_path, 120, API_DEFAULT_VERSION)
         .context("连接配置的 Docker Unix socket 失败")
 }
 
 /// 校验 Docker endpoint，返回去掉 `unix://` 前缀的 socket 路径。
-pub fn validate_endpoint(docker_host: &str, require_isolated: bool) -> Result<&str> {
+pub fn validate_endpoint(docker_host: &str) -> Result<&str> {
     let socket_path = docker_host
         .strip_prefix("unix://")
         .ok_or_else(|| anyhow::anyhow!("JUDGE_DOCKER_HOST 仅支持 unix:// endpoint"))?;
@@ -26,17 +29,38 @@ pub fn validate_endpoint(docker_host: &str, require_isolated: bool) -> Result<&s
         bail!("JUDGE_DOCKER_HOST 不得为空");
     }
 
-    if require_isolated && is_default_host_socket(socket_path) {
-        bail!(
-            "已启用 JUDGE_REQUIRE_ISOLATED_DOCKER，但 JUDGE_DOCKER_HOST 仍指向宿主 Docker socket；请配置独立 rootless daemon 或独立 judge 主机的 Unix socket"
-        );
-    }
-
     Ok(socket_path)
 }
 
-fn is_default_host_socket(path: &str) -> bool {
-    matches!(path, "/var/run/docker.sock" | "/run/docker.sock")
+/// 扫描本地 Docker daemon 上已拉取的 NOJ 官方标准评测镜像及其 RepoTags（只读，绝不自动拉取）。
+///
+/// 返回 `逻辑镜像名 -> 已安装标签列表`，随心跳上报给 Core 做版本合规校验。
+pub async fn list_official_images(docker: &Docker) -> BTreeMap<String, Vec<String>> {
+    let mut result: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let options = ListImagesOptionsBuilder::new().all(false).build();
+    let Ok(images) = docker.list_images(Some(options)).await else {
+        return result;
+    };
+    for image in images {
+        for tag in image.repo_tags {
+            if tag == "<none>:<none>" {
+                continue;
+            }
+            let without_digest = tag.split('@').next().unwrap_or(&tag);
+            let basename = without_digest.rsplit('/').next().unwrap_or(without_digest);
+            let name = basename.split(':').next().unwrap_or(basename);
+            if OFFICIAL_JUDGE_IMAGE_NAMES.contains(&name) {
+                let entry = result.entry(name.to_string()).or_default();
+                if !entry.contains(&tag) {
+                    entry.push(tag);
+                }
+            }
+        }
+    }
+    for tags in result.values_mut() {
+        tags.sort();
+    }
+    result
 }
 
 #[cfg(test)]
@@ -44,33 +68,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_endpoint_is_allowed_for_development() {
+    fn default_endpoint_is_allowed() {
         assert_eq!(
-            validate_endpoint(DEFAULT_DOCKER_HOST, false).unwrap(),
+            validate_endpoint(DEFAULT_DOCKER_HOST).unwrap(),
             "/var/run/docker.sock"
         );
     }
 
     #[test]
-    fn isolated_mode_rejects_default_host_sockets() {
-        for host in ["unix:///var/run/docker.sock", "unix:///run/docker.sock"] {
-            let error = validate_endpoint(host, true).unwrap_err().to_string();
-            assert!(error.contains("JUDGE_REQUIRE_ISOLATED_DOCKER"));
-        }
-    }
-
-    #[test]
-    fn isolated_mode_accepts_dedicated_socket_path() {
+    fn custom_unix_socket_path_is_allowed() {
         assert_eq!(
-            validate_endpoint("unix:///run/noj-judge/docker.sock", true).unwrap(),
-            "/run/noj-judge/docker.sock"
+            validate_endpoint("unix:///run/docker.sock").unwrap(),
+            "/run/docker.sock"
         );
     }
 
     #[test]
     fn non_unix_endpoints_are_rejected() {
         for host in ["tcp://docker:2375", "http://docker:2375", ""] {
-            assert!(validate_endpoint(host, false).is_err());
+            assert!(validate_endpoint(host).is_err());
         }
     }
 }

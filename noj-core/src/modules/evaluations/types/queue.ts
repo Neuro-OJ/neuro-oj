@@ -1,5 +1,8 @@
 import type { DomainQueryScope } from "../../read-models/contracts/cross-module/queries_services_domain-query.ts";
 import type { JudgeQueuePool } from "../../../shared/mq/judge-queues.ts";
+import type { QueueItemJudgeNode } from "../../../shared/judge/queue-types.ts";
+
+export type { QueueItemJudgeNode };
 
 /** 实例队列按查看者的实时域权限过滤明细，全局数字另行统计。 */
 export interface QueueQueryScope extends DomainQueryScope {
@@ -22,6 +25,8 @@ export interface QueueItem {
   kind: "submission" | "self_test";
   resource_pool?: JudgeQueuePool;
   waiting_reason?: "pool_full" | "user_busy" | "memory";
+  /** 实际承接评测的评测机及原始归属（仅已领单或已完成项有值）。 */
+  judge_node?: QueueItemJudgeNode | null;
   /** 仅 judging 和 completed 项有值。 */
   judge_started_at?: string | null;
   /** 仅 completed 项有值。 */
@@ -76,11 +81,10 @@ export interface QueueHealthEntry {
 /** 平台队列健康接口响应。 */
 export interface QueueHealthResponse {
   pools?: Record<JudgeQueuePool, QueueHealthEntry>;
-  resource_groups?: Record<string, Record<string, unknown>>;
-  /** 评测任务队列（noj-core → noj-judge）。 */
+  /** 评测任务队列（PostgreSQL judge_task_leases）。 */
   judge: QueueHealthEntry;
-  /** 评测结果队列（noj-judge → noj-core）。 */
+  /** 评测结果队列（方案 Y 直接 HTTP 落库，恒为 0）。 */
   result: QueueHealthEntry;
-  /** Redis 是否可用；不可用时各队列长度降级为 -1。 */
+  /** Redis 是否可用。 */
   redis_ok: boolean;
 }

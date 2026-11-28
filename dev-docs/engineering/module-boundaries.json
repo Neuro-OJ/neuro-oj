@@ -144,6 +144,7 @@
       "email.ts": "platform",
       "evaluation-records.ts": "evaluations",
       "identity.ts": "access",
+      "judge-nodes.ts": "evaluations",
       "knowledge.ts": "platform",
       "legal.ts": "platform",
       "objective.ts": "evaluations",

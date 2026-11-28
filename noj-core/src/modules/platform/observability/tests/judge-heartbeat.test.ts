@@ -2,6 +2,7 @@ import { createObservabilityRegistry } from "../../../../shared/observability/re
 import {
   emptyJudgeSnapshot,
   readJudgeHeartbeats,
+  readJudgeNodeReports,
   registerJudgeHeartbeatProvider,
 } from "../services/judge-heartbeat.ts";
 
@@ -17,21 +18,23 @@ interface FakeRedis {
   get(key: string): Promise<string | null>;
 }
 
-Deno.test("judge-heartbeat: 聚合有效心跳并忽略 malformed", async () => {
+Deno.test("judge-heartbeat: 聚合有效节点心跳并忽略 malformed", async () => {
   const redis: FakeRedis = {
     scan: () =>
-      Promise.resolve(["0", ["noj:observability:judge:worker-1"]] as [
-        string,
-        string[],
-      ]),
+      Promise.resolve(
+        ["0", ["noj:judge_node:hb:node-1", "noj:judge_node:hb:bad"]] as [
+          string,
+          string[],
+        ],
+      ),
     get: (key) => {
-      if (key === "noj:observability:judge:worker-1") {
+      if (key === "noj:judge_node:hb:node-1") {
         return Promise.resolve(JSON.stringify({
+          judge_version: "0.11.0",
           active_tasks: 2,
-          max_concurrent_tasks: 4,
+          max_concurrent: 4,
           completed_tasks_total: 10,
           failed_tasks_total: 1,
-          result_push_failures_total: 0,
           orphan_containers: 0,
           cache_items: 3,
           cache_bytes: 1024,
@@ -39,7 +42,7 @@ Deno.test("judge-heartbeat: 聚合有效心跳并忽略 malformed", async () => 
           updated_at_ms: Date.now(),
         }));
       }
-      return Promise.resolve(null);
+      return Promise.resolve("{not-json");
     },
   };
   const aggregate = await readJudgeHeartbeats(
@@ -47,8 +50,18 @@ Deno.test("judge-heartbeat: 聚合有效心跳并忽略 malformed", async () => 
       typeof import("../../../../shared/mq/connection.ts").getRedis
     >,
   );
-  assert(aggregate.workers === 1, "应聚合 1 个 worker");
+  assert(aggregate.workers === 1, "应聚合 1 个在线节点");
   assert(aggregate.active_tasks === 2, "活跃任务应为 2");
+  assert(aggregate.max_concurrent_tasks === 4, "最大并发应为 4");
+
+  const reports = await readJudgeNodeReports(
+    redis as ReturnType<
+      typeof import("../../../../shared/mq/connection.ts").getRedis
+    >,
+  );
+  assert(reports.length === 1, "应返回 1 条节点报告");
+  assert(reports[0].instance_id === "node-1", "instance_id 应为 node-1");
+  assert(reports[0].max_concurrent_tasks === 4, "单节点并发应为 4");
 });
 
 Deno.test("judge-heartbeat: provider 注册并可返回空快照", async () => {
@@ -66,33 +79,4 @@ Deno.test("judge-heartbeat: emptyJudgeSnapshot 字段完整", () => {
   const snap = emptyJudgeSnapshot();
   assert(snap.workers === 0, "workers 应为 0");
   assert(snap.last_seen_at === null, "last_seen_at 应为 null");
-});
-
-Deno.test("judge-heartbeat: 同资源组容量只算一次，专用池并集和独立组分别计数", async () => {
-  const records = [
-    { resource_group: "one", resource_pools: ["oi-native"], active_tasks: 1 },
-    {
-      resource_group: "one",
-      resource_pools: ["oi-native", "ai"],
-      active_tasks: 2,
-    },
-    { resource_group: "two", resource_pools: ["oi-native"], active_tasks: 3 },
-  ].map((record) => ({
-    ...record,
-    scheduling_version: 1,
-    resources: { capacities: { native_tasks: 4, ai_tasks: 2 } },
-  }));
-  const redis: FakeRedis = {
-    scan: () =>
-      Promise.resolve(["0", records.map((_, index) => String(index))]),
-    get: (key) => Promise.resolve(JSON.stringify(records[Number(key)])),
-  };
-  const snapshot = await readJudgeHeartbeats(
-    redis as ReturnType<
-      typeof import("../../../../shared/mq/connection.ts").getRedis
-    >,
-  );
-  assert(snapshot.workers === 3, "Worker 数仍按实例计数");
-  assert(snapshot.active_tasks === 6, "活跃任务按 Worker 累加");
-  assert(snapshot.max_concurrent_tasks === 10, "同组容量去重并取启用池并集");
 });

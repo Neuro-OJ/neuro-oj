@@ -50,11 +50,8 @@ export const ENV_KEYS: readonly EnvKeySpec[] = [
   { key: "EMAIL_PROVIDER", required: true },
 ];
 
-/** `JUDGE_ENABLED` 为真时额外必需的键。 */
-export const JUDGE_KEYS: readonly string[] = [
-  "JUDGE_DOCKER_SOCKET",
-  "JUDGE_DOCKER_SOCKET_GID",
-];
+/** `JUDGE_ENABLED` 为真时额外必需的键（标准 Docker 挂载 `/var/run/docker.sock`，无需额外配置）。 */
+export const JUDGE_KEYS: readonly string[] = [];
 
 /** `JUDGE_ENABLED` 判定为假的值。 */
 const JUDGE_FALSY: ReadonlySet<string> = new Set([
@@ -101,9 +98,15 @@ export function judgeEnabledError(raw: string | undefined): string | null {
  * 枚举外的非法值须由调用方先用 {@link judgeEnabledError} 拒绝；本函数对非法值
  * 按「启用」兜底（fail-safe），使非法值不会静默跳过 judge 键要求。
  */
-function judgeEnabled(env: Record<string, string>): boolean {
+export function isJudgeEnabled(
+  env: Record<string, string | undefined>,
+): boolean {
   const raw = env["JUDGE_ENABLED"] ?? "";
   return !JUDGE_FALSY.has(raw);
+}
+
+function judgeEnabled(env: Record<string, string>): boolean {
+  return isJudgeEnabled(env);
 }
 
 /**

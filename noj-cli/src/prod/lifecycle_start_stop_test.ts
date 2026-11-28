@@ -541,31 +541,20 @@ Deno.test("前置：缺必需配置 → 报错（复用缺失清单），零 doc
 // prepareAndCheck 对**所有**生命周期命令与 install 跑配置校验六步（env 文件 / 权限 / 必填值 / judge socket / 端口 / compose config）。
 // 以下测试锁定新增的第 4/5/6 步及其零副作用顺序。
 
-Deno.test("前置（步骤 4）：judge 启用 → socket 检查执行（注入探针被调用）", async () => {
-  // completeEnv 默认 JUDGE_ENABLED=false；显式改 true 才会检查 socket。
-  // judge 启用时 validateEnv 也要求 socket 键非占位，故一并给出。
+Deno.test("前置（步骤 4）：judge 启用 → compose 带 --profile judge（无需 rootless socket 探测）", async () => {
   const dir = await makeInstalledDir({
     JUDGE_ENABLED: "true",
-    JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock",
-    JUDGE_DOCKER_SOCKET_GID: "10001",
   });
   try {
-    const probed: string[] = [];
     const records: RunnerCall[] = [];
     const { io } = captureRenderIO();
     const result = await status({
       dir,
       runner: makeRunner(records, configOk(psOverride(PS_RUNNING))),
-      socketExists: (path) => {
-        probed.push(path);
-        return Promise.resolve(true);
-      },
       io,
       color: NO_COLOR,
     });
     assertEquals(result.exitCode, 0);
-    assertEquals(probed.length, 1, "judge 启用时 socket 探针必须被调用一次");
-    // judge=true → compose 调用必须带 --profile judge（socket 检查通过后照常执行）。
     assert(
       records.some((r) => r.args.includes("--profile")),
       "judge 启用时后续 compose 调用必须带 --profile judge",
@@ -575,54 +564,23 @@ Deno.test("前置（步骤 4）：judge 启用 → socket 检查执行（注入�
   }
 });
 
-Deno.test("前置（步骤 4）：judge 关闭 → 跳过 socket 检查", async () => {
+Deno.test("前置（步骤 4）：judge 关闭 → 不带 --profile judge", async () => {
   const dir = await makeInstalledDir({ JUDGE_ENABLED: "false" });
   try {
-    let calls = 0;
     const records: RunnerCall[] = [];
     const { io } = captureRenderIO();
     const result = await status({
       dir,
       runner: makeRunner(records, configOk(psOverride(PS_RUNNING))),
-      socketExists: () => {
-        calls++;
-        return Promise.resolve(true);
-      },
       io,
       color: NO_COLOR,
     });
     assertEquals(result.exitCode, 0);
-    // judge 关闭 → 输出「已跳过」，不探 socket。
-    assertEquals(calls, 0, "judge 关闭时不得探测 socket");
     assertEquals(
       records.some((r) => r.args.includes("--profile")),
       false,
       "judge 关闭时不得带 --profile judge",
     );
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("前置（步骤 4）：judge 启用但 socket 不存在 → 报错且零 docker 调用", async () => {
-  const dir = await makeInstalledDir({
-    JUDGE_ENABLED: "true",
-    JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock",
-    JUDGE_DOCKER_SOCKET_GID: "10001",
-  });
-  try {
-    const records: RunnerCall[] = [];
-    const { io } = captureRenderIO();
-    const result = await status({
-      dir,
-      runner: makeRunner(records, configOk(psOverride(PS_RUNNING))),
-      socketExists: () => Promise.resolve(false),
-      io,
-      color: NO_COLOR,
-    });
-    assertEquals(result.exitCode, 1);
-    assertStringIncludes(result.error ?? "", "Judge 隔离 Docker socket 不存在");
-    assertEquals(records, [], "socket 检查失败必须早于任何 docker 调用");
   } finally {
     await Deno.remove(dir, { recursive: true });
   }

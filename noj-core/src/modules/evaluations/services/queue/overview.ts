@@ -10,14 +10,11 @@ import {
   submissions,
   users,
 } from "../../../../shared/db/schema.ts";
-import { getRedis } from "../../../../shared/mq/connection.ts";
-import {
-  JUDGE_POOL_QUEUES,
-  JUDGE_QUEUE_LAYOUT,
-  JUDGE_QUEUE_PREFIX,
-  JUDGE_RESOURCE_POOLS,
-} from "../../../../shared/mq/judge-queues.ts";
 import { getLogger } from "@logtape/logtape";
+import {
+  findJudgeNodesForSubmissions,
+  readLeasePoolHealth,
+} from "../../../../features/judge-nodes/index.ts";
 import { unwrapRows } from "../../../../shared/base/sql-rows.ts";
 import { SELF_TEST_ID_PREFIX } from "../../types/self-tests.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
@@ -36,11 +33,9 @@ import type {
 } from "../../types/queue.ts";
 import {
   getPendingQueueSnapshot,
-  matchingResourceWaitReason,
   PENDING_LIST_LIMIT,
   type PendingSchedulingTask,
 } from "./pending.ts";
-import { getQueueHealth } from "./health.ts";
 
 const logger = getLogger(["noj", "submission"]);
 
@@ -453,6 +448,20 @@ export async function getQueueOverview(
     (b.judge_finished_at ?? "").localeCompare(a.judge_finished_at ?? "")
   ).slice(0, 10);
 
+  // 为正在评测与最近完成条目补齐实际执行的评测机与原始归属信息
+  const judgeNodeMap = await findJudgeNodesForSubmissions([
+    ...judgingItems.map((i) => i.id),
+    ...completedItems.map((i) => i.id),
+  ]);
+  for (const item of judgingItems) {
+    const node = judgeNodeMap.get(item.id);
+    if (node) item.judge_node = node;
+  }
+  for (const item of completedItems) {
+    const node = judgeNodeMap.get(item.id);
+    if (node) item.judge_node = node;
+  }
+
   // 6. 统计（正式 + 自测）
   const judgingWhereConditions: SQL[] = [eq(submissions.status, "judging")];
   if (pendingFormalIds.length > 0) {
@@ -513,70 +522,24 @@ export async function getQueueOverview(
   ));
   const completedToday = Number(completedTodayRow?.count ?? 0) +
     Number(completedSelfToday?.count ?? 0);
-  const poolStats = Object.fromEntries(
-    await Promise.all(JUDGE_RESOURCE_POOLS.map(async (pool) => {
-      const queues = Object.values(JUDGE_POOL_QUEUES[pool]);
-      const pending = await Promise.all(
-        queues.map((queue) => getRedis().llen(queue)),
-      );
-      const processing = await Promise.all(
-        queues.map((queue) => getRedis().llen(`${queue}:processing`)),
-      );
-      return [pool, {
-        pending: pending.reduce((sum, value) => sum + Number(value), 0),
-        processing: processing.reduce((sum, value) => sum + Number(value), 0),
-      }];
-    })),
-  ) as NonNullable<QueueStats["pools"]>;
-  const resourceMemory = { reserved_mb: 0, budget_mb: 0 };
-  if ((isAdmin || scope.instance) && JUDGE_QUEUE_LAYOUT === "pools") {
-    const health = await getQueueHealth();
-    for (const group of Object.values(health.resource_groups ?? {})) {
-      const capacities = group.capacities as
-        | Record<string, unknown>
-        | undefined;
-      const active = group.active as Record<string, unknown> | undefined;
-      if (!capacities || !active) continue;
-      const safe = (value: unknown) =>
-        typeof value === "number" && Number.isFinite(value) && value >= 0
-          ? value
-          : 0;
-      resourceMemory.reserved_mb += safe(group.reserved_memory_mb);
-      resourceMemory.budget_mb += safe(capacities.memory_mb);
-      for (const pool of JUDGE_RESOURCE_POOLS) {
-        if (
-          Array.isArray(group.resource_pools) &&
-          !group.resource_pools.includes(pool)
-        ) continue;
-        const stat = poolStats[pool];
-        const key = pool === "oi-native" ? "native_tasks" : "ai_tasks";
-        stat.active = (stat.active ?? 0) + safe(active[pool]);
-        stat.task_capacity = (stat.task_capacity ?? 0) + safe(capacities[key]);
-      }
+  const leaseHealth = await readLeasePoolHealth();
+  const poolStats: NonNullable<QueueStats["pools"]> = {
+    "oi-native": {
+      pending: leaseHealth.pools["oi-native"].queue_length,
+      processing: leaseHealth.pools["oi-native"].processing_length,
+    },
+    ai: {
+      pending: leaseHealth.pools.ai.queue_length,
+      processing: leaseHealth.pools.ai.processing_length,
+    },
+  };
+
+  for (const item of pendingItems.slice(0, PENDING_LIST_LIMIT)) {
+    const task = pendingScheduling.get(item.id);
+    if (task?.resource_pool) {
+      item.resource_pool = task.resource_pool;
     }
   }
-
-  // 仅查询已通过提交/比赛权限过滤的条目；等待原因与评测轮次绑定。
-  await Promise.all(
-    pendingItems.slice(0, PENDING_LIST_LIMIT).map(async (item) => {
-      const task = pendingScheduling.get(item.id);
-      if (!task?.resource_pool) return;
-      item.resource_pool = task.resource_pool;
-      const stat = poolStats[task.resource_pool];
-      if (stat.task_capacity && (stat.active ?? 0) >= stat.task_capacity) {
-        item.waiting_reason = "pool_full";
-      }
-      try {
-        const raw = await getRedis().get(
-          `${JUDGE_QUEUE_PREFIX}:waiting:${item.id}`,
-        );
-        if (!raw) return;
-        const waiting = JSON.parse(raw);
-        const reason = matchingResourceWaitReason(task, waiting);
-        if (reason) item.waiting_reason = reason;
-      } catch { /* Redis 异常时仍展示队列快照。 */ }
-    }),
-  );
   let globalCounts: {
     pending: number;
     judging: number;
@@ -612,9 +575,7 @@ export async function getQueueOverview(
       pending_count: globalCounts?.pending ?? pendingCount,
       judging_count: globalCounts?.judging ?? judgingCount,
       completed_today: globalCounts?.completed_today ?? completedToday,
-      ...((isAdmin || scope.instance) && JUDGE_QUEUE_LAYOUT === "pools"
-        ? { pools: poolStats, resource_memory: resourceMemory }
-        : {}),
+      ...((isAdmin || scope.instance) ? { pools: poolStats } : {}),
     },
     scope: scope.instance ? "instance" : "domain",
     visible_counts: {

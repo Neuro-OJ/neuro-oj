@@ -37,9 +37,10 @@ import {
   updateAnnouncement,
   type UpdateAnnouncementInput,
 } from "../../services/announcements.ts";
+import { computeDomainJudgeSystemBanners } from "../../../../features/judge-nodes/index.ts";
 
 type ContentEnv = OptionalAuthEnv & {
-  Variables: { contentScope: ContentScope };
+  Variables: { contentScope: ContentScope; canManageJudges?: boolean };
 };
 const router = new Hono<ContentEnv>();
 const prefix = "/domains/:slug";
@@ -60,6 +61,10 @@ for (const path of readPrefixes) {
       c.var.userId ?? null,
     );
     c.set("contentScope", { domainId: access.domain.id });
+    c.set(
+      "canManageJudges",
+      access.context.domainPermissions.has("domain:judges"),
+    );
     c.header("Cache-Control", "private, no-store");
     await next();
   });
@@ -77,6 +82,10 @@ for (
     });
     assertWorkspacePermission(access.context, "domain:settings");
     c.set("contentScope", { domainId: access.domain.id });
+    c.set(
+      "canManageJudges",
+      access.context.domainPermissions.has("domain:judges"),
+    );
     c.header("Cache-Control", "private, no-store");
     if (write) {
       await enforceRateLimit(
@@ -108,8 +117,18 @@ router.get(`${prefix}/announcements`, async (c) => {
   return c.json({ ...result, data: result.data.map(sourced) });
 });
 router.get(`${prefix}/announcements/banner`, async (c) => {
-  const result = await getLatestBannerAnnouncement(c.var.contentScope);
-  return c.json({ data: result ? sourced(result) : null });
+  const [result, systemBanners] = await Promise.all([
+    getLatestBannerAnnouncement(c.var.contentScope),
+    computeDomainJudgeSystemBanners(
+      c.var.contentScope.domainId,
+      c.req.param("slug")!,
+      Boolean(c.get("canManageJudges")),
+    ),
+  ]);
+  return c.json({
+    data: result ? sourced(result) : null,
+    system_banners: systemBanners,
+  });
 });
 router.get(`${prefix}/announcements/:id`, async (c) => {
   const id = await resolveAnnouncementId(c.req.param("id"));

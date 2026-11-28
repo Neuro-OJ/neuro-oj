@@ -28,11 +28,7 @@ import {
 import { acceptLegacyRejudgeJobForTest as acceptRejudgeJob } from "../_versioning-fixtures.ts";
 import { claimJobItems } from "../../services/versioning/job-worker.ts";
 import { dispatchJobItem } from "../../services/versioning/dispatch-job-item.ts";
-import {
-  getRedis,
-  resetRedisForTest,
-} from "../../../../shared/mq/connection.ts";
-import { startFakeRedis } from "../mq/_setup.ts";
+import { listQueuedJudgeTasksForTest } from "../_lease-helpers.ts";
 
 const now = new Date().toISOString();
 const ts = Date.now();
@@ -191,43 +187,27 @@ async function acceptLatestJob(
   return accepted.job_id;
 }
 
-/** 在假 Redis 环境里领取并派发全部条目。 */
+/** 在统一租约调度下领取并派发全部条目，返回本轮新入队的 JudgeTask。 */
 async function dispatchAll(
   jobId: string,
 ): Promise<{ messages: Record<string, unknown>[]; outcomes: string[] }> {
-  const fake = startFakeRedis();
-  const prevUrl = Deno.env.get("REDIS_URL") ?? null;
-  try {
-    resetRedisForTest();
-    Deno.env.set("REDIS_URL", fake.url);
-    const redis = getRedis();
-    await redis.connect();
-
-    // 只领取本任务条目（同一测试文件内的其他任务条目不受影响）
-    const items = (await claimJobItems("worker-1", { limit: 100 }))
-      .filter((item) => item.job_id === jobId);
-    const outcomes: string[] = [];
-    for (const item of items) {
-      outcomes.push(await dispatchJobItem(item, "worker-1", "rejudge"));
-    }
-    const messages: Record<string, unknown>[] = [];
-    for (
-      const queue of [
-        "noj:judge:queue:ai:high",
-        "noj:judge:queue:ai:medium",
-        "noj:judge:queue:ai:low",
-        "noj:judge:queue:oi-native:medium",
-      ]
-    ) {
-      for (const raw of fake.getMessages(queue)) messages.push(JSON.parse(raw));
-    }
-    return { messages, outcomes };
-  } finally {
-    await fake.stop();
-    resetRedisForTest();
-    if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-    else Deno.env.delete("REDIS_URL");
+  const beforeRunIds = new Set(
+    (await listQueuedJudgeTasksForTest(["queued"])).map((t) => t.run_id),
+  );
+  // 只领取本任务条目（同一测试文件内的其他任务条目不受影响）
+  const items = (await claimJobItems("worker-1", { limit: 100 }))
+    .filter((item) => item.job_id === jobId);
+  const outcomes: string[] = [];
+  for (const item of items) {
+    outcomes.push(await dispatchJobItem(item, "worker-1", "rejudge"));
   }
+  const afterTasks = await listQueuedJudgeTasksForTest(["queued"]);
+  const messages = afterTasks
+    .filter((t) => !beforeRunIds.has(t.run_id)) as unknown as Record<
+      string,
+      unknown
+    >[];
+  return { messages, outcomes };
 }
 
 /** 读取条目终态。 */
@@ -704,40 +684,23 @@ async function acceptUpgrade(
   return accepted.job_id;
 }
 
-/** 在假 Redis 环境里领取并派发某升级任务的条目。 */
+/** 在统一租约调度下领取并派发某升级任务的条目。 */
 async function dispatchUpgradeJob(
   jobId: string,
 ): Promise<{ messages: Record<string, unknown>[]; outcomes: string[] }> {
-  const fake = startFakeRedis();
-  const prevUrl = Deno.env.get("REDIS_URL") ?? null;
-  try {
-    resetRedisForTest();
-    Deno.env.set("REDIS_URL", fake.url);
-    const redis = getRedis();
-    await redis.connect();
-    const items = (await claimJobItems("worker-up", { limit: 100 }))
-      .filter((item) => item.job_id === jobId);
-    const outcomes: string[] = [];
-    for (const item of items) {
-      outcomes.push(await dispatchJobItem(item, "worker-up", "upgrade"));
-    }
-    const messages: Record<string, unknown>[] = [];
-    for (
-      const queue of [
-        "noj:judge:queue:ai:medium",
-        "noj:judge:queue:ai:low",
-        "noj:judge:queue:oi-native:medium",
-      ]
-    ) {
-      for (const raw of fake.getMessages(queue)) messages.push(JSON.parse(raw));
-    }
-    return { messages, outcomes };
-  } finally {
-    await fake.stop();
-    resetRedisForTest();
-    if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-    else Deno.env.delete("REDIS_URL");
+  const beforeRunIds = new Set(
+    (await listQueuedJudgeTasksForTest(["queued"])).map((t) => t.run_id),
+  );
+  const items = (await claimJobItems("worker-up", { limit: 100 }))
+    .filter((item) => item.job_id === jobId);
+  const outcomes: string[] = [];
+  for (const item of items) {
+    outcomes.push(await dispatchJobItem(item, "worker-up", "upgrade"));
   }
+  const messages = (await listQueuedJudgeTasksForTest(["queued"])).filter(
+    (t) => !beforeRunIds.has(t.run_id),
+  ) as unknown as Record<string, unknown>[];
+  return { messages, outcomes };
 }
 
 Deno.test({

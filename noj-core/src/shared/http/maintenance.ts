@@ -16,6 +16,8 @@ import type { Context, Next } from "hono";
 
 /** 内部端点路径前缀：维护模式下放行写请求（端点自身校验服务凭据）。 */
 export const INTERNAL_API_PATH_PREFIX = "/api/v1/internal/";
+/** 评测机 Agent 协议前缀：维护/排空模式下仍需允许在途节点上报心跳、进度与结果。 */
+export const JUDGE_AGENT_API_PATH_PREFIX = "/api/v1/judge-agent/";
 
 /** 维护模式开关读取器（由组合根注入，避免 shared 层依赖业务域）。 */
 export type MaintenanceModeReader = () => boolean;
@@ -42,8 +44,11 @@ export function createMaintenanceMode(
       return next();
     }
 
-    // 内部端点由服务凭据保护，维护模式下仍需可用（进入/查询排空状态）。
-    if (c.req.path.startsWith(INTERNAL_API_PATH_PREFIX)) {
+    // 内部端点与评测机 Agent 端点由独立凭据保护，维护/排空模式下仍需放行。
+    if (
+      c.req.path.startsWith(INTERNAL_API_PATH_PREFIX) ||
+      c.req.path.startsWith(JUDGE_AGENT_API_PATH_PREFIX)
+    ) {
       return next();
     }
 

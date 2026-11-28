@@ -42,7 +42,7 @@ export const RUNTIME_DESCRIPTORS: readonly RuntimeDescriptor[] = [
     name: "noj-judge",
     contractVersion: 1,
     mode: "heartbeat",
-    heartbeatKey: "noj:observability:judge:",
+    heartbeatKey: "noj:judge_node:hb:",
     requiredMetrics: [
       "noj_judge_workers",
       "noj_judge_active_tasks",

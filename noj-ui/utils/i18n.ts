@@ -35,6 +35,7 @@ export const messages: Record<string, string> = {
   'breadcrumb.access': '访问控制',
   'breadcrumb.invitations': '成员邀请',
   'breadcrumb.limits': '空间额度',
+  'breadcrumb.judges': '评测机',
   'breadcrumb.llm': 'LLM 模型',
   'breadcrumb.llmQuotas': 'LLM 额度',
   'breadcrumb.llmUsage': 'LLM 用量',

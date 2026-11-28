@@ -13,7 +13,10 @@
 #   候选版本需显式通过 `noj-cli install --ref <tag>` 安装。
 # `noj-cli` 自动选择逻辑（noj-cli/src/prod/release.ts）只选择非 draft、非
 # prerelease 且包含完整 CLI/部署资产的 Release，双重避免"版本可见但资产未就绪"。
-# 每次 Release 构建并推送 7 个镜像，平台为 linux/amd64（公测阶段只支持 amd64）。
+# 每次 Release 构建并推送 4 个主站服务镜像（noj-server / noj-ui / noj-judge / noj-llm-gateway），
+# 平台为 linux/amd64（公测阶段只支持 amd64）。
+# 4 个评测运行时镜像（noj-oi-cpp / noj-evaluator-python / noj-solution-python / noj-solution-ai）
+# 与主站发版解耦，由独立的 .github/workflows/release-judge-runtime-images.yaml 按人工/Agent 显式签发。
 # =============================================================================
 
 name: Release Images
@@ -67,9 +70,7 @@ jobs:
             echo "::error::版本必须是合法 Release tag：$VERSION"
             exit 1
           }
-          for image in \
-            noj-server noj-ui noj-judge noj-llm-gateway \
-            noj-evaluator-python noj-solution-python noj-solution-ai; do
+          for image in noj-server noj-ui noj-judge noj-llm-gateway; do
             package="/orgs/$OWNER/packages/container/$image/versions"
             ids="$(gh api --paginate "$package" \
               --jq '.[] | select((.metadata.container.tags // []) | index(env.VERSION)) | .id')"
@@ -192,15 +193,6 @@ jobs:
           - name: noj-llm-gateway
             context: noj-llm-gateway
             file: noj-llm-gateway/Dockerfile
-          - name: noj-evaluator-python
-            context: noj-judge
-            file: noj-judge/docker/evaluator-python/Dockerfile
-          - name: noj-solution-python
-            context: noj-judge
-            file: noj-judge/docker/solution-python/Dockerfile
-          - name: noj-solution-ai
-            context: noj-judge
-            file: noj-judge/docker/solution-ai/Dockerfile
 
     steps:
       - name: 检查触发来源必须是预发布
@@ -399,8 +391,8 @@ jobs:
           set -Eeuo pipefail
           shopt -s nullglob
           files=(release-metadata/release-*.txt)
-          [[ "${#files[@]}" -eq 7 ]] || {
-            echo "::error::发布元数据数量错误，期望 7，实际 ${#files[@]}"
+          [[ "${#files[@]}" -eq 4 ]] || {
+            echo "::error::发布元数据数量错误，期望 4，实际 ${#files[@]}"
             exit 1
           }
 

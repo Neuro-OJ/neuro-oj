@@ -1030,6 +1030,20 @@
       "when": 1795826450284,
       "tag": "0147_worried_silver_surfer",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1795876308634,
+      "tag": "0148_demonic_romulus",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1795882109804,
+      "tag": "0149_brave_supreme_intelligence",
+      "breakpoints": true
     }
   ]
 }

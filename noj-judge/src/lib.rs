@@ -2,19 +2,19 @@
 //!
 //! 将仅二进制 crate 中的模块暴露给集成测试。
 
+pub mod agent;
 pub mod config;
 pub mod docker;
+pub mod drain;
 pub mod dual;
 pub mod judge;
 pub mod local;
 pub mod logging;
 pub mod metrics;
-pub mod mq;
 pub mod oi;
 pub mod prediction;
 pub mod sandbox;
 pub mod types;
-pub mod user_claim;
 
 /// stdout/stderr 合并分隔符。
 pub const STDERR_SEPARATOR: &str = "--- STDERR ---";

@@ -36,7 +36,7 @@
 
 ### 提交后长时间 Pending？
 
-确认 noj-judge 已启动、连接的 Redis 与 noj-core 一致。查看队列积压（按三级优先级队列，而非裸前缀 `noj:judge:queue`）：`redis-cli LLEN noj:judge:queue:high`（另见 `:medium` / `:low`）。常见原因与扩容方法见 [Judge Worker 运维](../operators/judge-workers.md#queue-monitoring)。
+确认 `noj-judge` 已启动、心跳在线（可在管理后台「评测机管理」或域设置「评测机」查看在线状态与官方镜像合规状态），且主站能通过 `/api/v1/judge-agent/*` 收到心跳。常见接入与排查方法见 [Judge Worker 运维与外部评测机接入](../operators/judge-workers.md)。
 
 ### 评测镜像不存在？
 

@@ -177,24 +177,25 @@ Deno.test({
         domainId: f.a.id,
         member: true,
       });
-      assertEquals(mine.judging.some((row) => row.id === own.id), true);
+      // 方案 Y：未领取租约处于 pending 队列，领取后才进入 judging
+      assertEquals(mine.pending.some((row) => row.id === own.id), true);
       const outsider = await getQueueOverview(false, f.outsider, {
         domainId: "",
         member: false,
         instance: true,
         viewerId: f.outsider,
       });
-      assertEquals(outsider.stats.judging_count, 2);
-      assertEquals(outsider.judging.length, 0);
+      assertEquals(outsider.stats.pending_count, 2);
+      assertEquals(outsider.pending.length, 0);
       const member = await getQueueOverview(false, f.student, {
         domainId: "",
         member: false,
         instance: true,
         viewerId: f.student,
       });
-      assertEquals(member.judging.length, 2);
+      assertEquals(member.pending.length, 2);
       assertEquals(
-        member.judging.every((row) =>
+        member.pending.every((row) =>
           [f.a.slug, f.b.slug].includes(row.domain_slug!)
         ),
         true,

@@ -56,6 +56,7 @@ interface RouteMetaMap {
 const ROUTE_MAP: Record<string, RouteMetaMap> = {
   '/admin': { group: '概览监控', label: '仪表盘' },
   '/admin/tags': { group: '公共分类', label: '标签管理' },
+  '/admin/judges': { group: '评测与算力', label: '评测机节点' },
   '/admin/judge-images': { group: '评测与算力', label: '评测镜像' },
   '/admin/llm/quotas': { group: '评测与算力', label: 'LLM 配额' },
   '/admin/community': { group: '社区与风控', label: '社区管理' },
