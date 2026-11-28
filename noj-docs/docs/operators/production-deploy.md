@@ -60,7 +60,7 @@ Compose v2 → 解析最新正式 Release（或 `--version` 指定的标签）�
 
 ```bash
 curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh \
-  | bash -s -- --version v0.11.1 --dir /srv/noj
+  | bash -s -- --version v0.12.0 --dir /srv/noj
 ```
 
 `curl | bash` 时脚本会把终端接回 stdin，配置向导照常交互。介意直接执行远程脚本时，
@@ -71,7 +71,7 @@ curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install
 从 Release 手动下载二进制并校验：
 
 ```bash
-VERSION=v0.10.6   # 替换为目标 Release 标签
+VERSION=v0.12.0   # 替换为目标 Release 标签
 curl -fsSLO "https://github.com/Neuro-OJ/neuro-oj/releases/download/$VERSION/noj-cli-linux-amd64"
 curl -fsSLO "https://github.com/Neuro-OJ/neuro-oj/releases/download/$VERSION/noj-cli-linux-amd64.sha256"
 sha256sum -c noj-cli-linux-amd64.sha256
@@ -156,7 +156,7 @@ Release（历史已转正的如 `v0.10.4-rc.1` 保持向后兼容，而自 `v0.1
 
 | 配置项                                 | 说明                                                                                                                          |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `NOJ_VERSION`                          | 要使用的 Release 标签，例如 `v0.10.6`；不要填写 `latest`                                                                      |
+| `NOJ_VERSION`                          | 要使用的 Release 标签，例如 `v0.12.0`；不要填写 `latest`                                                                      |
 | `DOMAIN`                               | 对外域名或服务器 IP，只填主机名，不要写 `http://`/`https://`（`install` 的向导会据此生成 `APP_URL`；不直接注入容器）          |
 | `APP_URL`                              | 网站完整地址，例如 `http://1.2.3.4` 或 `https://oj.example.com`                                                               |
 | `CORS_ALLOWED_ORIGINS`                 | 通常与 `APP_URL` 相同                                                                                                         |
@@ -221,10 +221,18 @@ noj-cli update --latest
 ```
 
 > [!WARNING]
-> **0.10.x 节点不要执行 `update --latest`。** `v0.11.0` 转正后会成为 Latest，
-> 0.10.x 上的旧版 `noj-cli` 会尝试原地迁移并在 `0116` 处中止。0.10.x 升级到 0.11
+> **0.10.x 节点不要执行 `update --latest`。** `v0.11.0` 及后续版本转正后会成为 Latest，
+> 0.10.x 上的旧版 `noj-cli` 会尝试原地迁移并在 `0116` 处中止。0.10.x 升级到 0.11+
 > 必须走[逻辑迁移](./upgrade-v010-to-v011.md)；自行配置了定时执行
 > `update --latest` 的节点请先停用该任务。
+
+> [!IMPORTANT]
+> **从 `v0.11.0` 升级至 `v0.12.0` 前须先手动替换 `noj-cli` 二进制。** `v0.12.0`
+> 移除了 Release 资产中的 `release-set.json` 与 Cosign 强制验签，`v0.11.0`
+> 自带的旧版 `noj-cli update` 会因缺少 `release-set.json` 而跳过新版或校验失败。
+> 请先从 `v0.12.0` Release 下载并校验新版 `noj-cli-linux-amd64` 替换
+> `/opt/neuro-oj/bin/noj-cli`，完成数据库与对象存储备份后，再执行
+> `noj-cli update --ref v0.12.0`。
 
 `update --latest` 与安装器使用同一过滤规则（issue #431）：只选择非 draft、非
 prerelease 且资产中包含 `noj-cli-linux-amd64`、两个部署文件及各自 `.sha256` 的
@@ -294,8 +302,8 @@ deno task preflight -- --json /tmp/noj-preflight.json
    与 Release 同版本），生成 `NOJ_INTERNAL_SERVICE_TOKEN`（见下文
    [新增环境变量](#011-新增环境变量)）；
 2. 从对应 Release 下载 `noj-cli-linux-amd64` 并通过 `--ref` 安装：
-   `noj-cli install --dir <目录> --ref v0.11.0`（候选版保持 `prerelease=true`，
-   须显式 `--ref v0.11.0-rc.N`）， 安装器会下载并校验同名部署文件及其
+   `noj-cli install --dir <目录> --ref v0.12.0`（候选版保持 `prerelease=true`，
+   须显式 `--ref v0.12.0-rc.N`）， 安装器会下载并校验同名部署文件及其
    `.sha256`；
 3. `noj-cli check` → `noj-cli start`，等待健康检查通过；
 4. `noj-cli bootstrap first-admin` 创建首个管理员（仅空站可执行一次）；

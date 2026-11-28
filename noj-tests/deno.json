@@ -1,6 +1,6 @@
 {
   "name": "@noj/tests",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "exports": {},
   "tasks": {
     "test": "deno run -A --env-file=../env.e2e.template scripts/test-runner.ts api",
