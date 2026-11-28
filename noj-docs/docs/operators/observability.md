@@ -157,12 +157,9 @@ trigram 索引。
 
 触发：`NojBackupStale`（>25h）、`NojBackupVeryStale`（>49h）、`NojBackupMetricMissing`。
 
-1. 检查备份 cron 是否运行、`noj-cli backup create` 最近输出与退出码。
-2. 确认 textfile
-   目录（`<备份目录>/metrics/noj_backup.prom`）在最近一次备份后有更新；
-   `NojBackupMetricMissing` 通常说明 node_exporter textfile collector 未配置（见
-   `deploy/monitoring/README.md` 第 4 节「node_exporter 与备份新鲜度指标」）。
-3. 备份长时间未成功期间发生的故障无法回滚，尽快手动执行一次备份并验证。
+1. 检查主机备份 cron / systemd timer（如 `pg_dump -Fc`、`mc mirror` 或 `restic` 脚本）最近输出与退出码，详情见 [生产部署指南 5.1 节](./production-deploy.md#51-数据备份校验与恢复)。
+2. 若配置了 `node_exporter` textfile collector，确认对应 `.prom` 指标文件在最近一次备份后有更新（见 `deploy/monitoring/README.md`）。
+3. 备份长时间未成功期间发生的故障无法可靠回滚，尽快手动执行一次备份并校验。
 
 ::: tip 先把 Prometheus 接上再谈告警 最省事的方式是用 compose 的 `monitoring`
 profile 一键拉起 Prometheus + Alertmanager：

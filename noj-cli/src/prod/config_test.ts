@@ -1,5 +1,5 @@
 /**
- * prod/config 测试：全部注入 IO / runner / isTty，绝不执行 cosign、docker
+ * prod/config 测试：全部注入 IO / runner / isTty，绝不执行 docker
  * 或真实交互，也不写 /etc。
  */
 
@@ -16,28 +16,20 @@ import { readEnvFile } from "../core/env-file.ts";
 import type { CommandRunner, SpawnHandle } from "../runtime/command.ts";
 import type { PromptIO } from "../tui/io.ts";
 import {
-  backupPassphrasePath,
   checkJudgeSocket,
   checkPortValue,
   checkRequiredValues,
-  DEFAULT_BACKUP_PASSPHRASE_FILE,
-  DEFAULT_COSIGN_IDENTITY_REGEX,
   DEFAULT_PANEL_COMMAND,
   DEFAULT_PANEL_ROOT,
   detectPanel,
-  ensureBackupPassphrase,
   type EnvValues,
   generateSecret,
   isIpv4Address,
   isSiteAddress,
   PANEL_GUIDANCE_OK_LINE,
   panelGuidance,
-  passphraseFileMode,
-  recordDeploymentMetadata,
   runConfigWizard,
   showPanelGuidance,
-  validateExistingBackupPassphrase,
-  verifyImageSignatures,
   wizardNeedsInteractiveInput,
 } from "./config.ts";
 
@@ -72,35 +64,13 @@ class FakeIO implements PromptIO {
   }
 }
 
-/** 记录命令调用形状的 fake runner；按 opts 决定 digest 与 cosign 成败。 */
+/** 记录命令调用形状的 fake runner。 */
 function recordingRunner(
   calls: string[][],
-  opts: { digests?: Record<string, string>; failures?: Set<string> } = {},
 ): CommandRunner {
   return {
     run(cmd, args) {
       calls.push([cmd, ...args]);
-      if (cmd === "cosign") {
-        const failed = opts.failures?.has(args[args.length - 1] ?? "");
-        return Promise.resolve({
-          code: failed ? 1 : 0,
-          stdout: "",
-          stderr: failed ? "signature mismatch" : "",
-        });
-      }
-      if (cmd === "docker" && args.includes("imagetools")) {
-        const image = args[args.length - 1] ?? "";
-        const name = image.slice(0, image.lastIndexOf(":"));
-        const digest = opts.digests?.[name];
-        if (digest === undefined) {
-          return Promise.resolve({ code: 1, stdout: "", stderr: "not found" });
-        }
-        return Promise.resolve({
-          code: 0,
-          stdout: `Name: ${image}\nDigest: ${digest}\n`,
-          stderr: "",
-        });
-      }
       return Promise.resolve({ code: 0, stdout: "", stderr: "" });
     },
     spawn(_opts): SpawnHandle {
@@ -131,25 +101,8 @@ function okEnv(overrides: EnvValues = {}): EnvValues {
     NOJ_LLM_SERVICE_TOKEN: "llm-token-0001",
     NOJ_LLM_STORE_KEY: "llm-store-0001",
     EMAIL_PROVIDER: "disabled",
-    NOJ_ENFORCE_IMAGE_SIGNATURES: "false",
     JUDGE_ENABLED: "false",
     ...overrides,
-  };
-}
-
-const DIGEST = (n: number): string =>
-  `sha256:${n.toString(16).padStart(64, "0")}`;
-
-/** 七个生产镜像的 digest 表。 */
-function imageDigests(registry: string): Record<string, string> {
-  return {
-    [`${registry}/noj-server`]: DIGEST(1),
-    [`${registry}/noj-ui`]: DIGEST(2),
-    [`${registry}/noj-llm-gateway`]: DIGEST(3),
-    [`${registry}/noj-judge`]: DIGEST(4),
-    [`${registry}/noj-evaluator-python`]: DIGEST(5),
-    [`${registry}/noj-solution-python`]: DIGEST(6),
-    [`${registry}/noj-solution-ai`]: DIGEST(7),
   };
 }
 
@@ -702,171 +655,6 @@ Deno.test("checkJudgeSocket: GID 非数字时报错", async () => {
   assertEquals(result.error, "JUDGE_DOCKER_SOCKET_GID 必须是数字");
 });
 
-// ---------------- 口令文件 ----------------
-
-Deno.test("passphraseFileMode: 读取权限位（含 400）", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-" });
-  try {
-    const path = join(dir, "passphrase");
-    await Deno.writeTextFile(path, "x");
-    await Deno.chmod(path, 0o640);
-    assertEquals(await passphraseFileMode(path), "640");
-    await Deno.chmod(path, 0o400);
-    assertEquals(await passphraseFileMode(path), "400");
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("ensureBackupPassphrase: 缺失时自动生成 600 口令并回填配置键", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-" });
-  try {
-    const target = join(dir, "noj", "backup-passphrase");
-    const result = await ensureBackupPassphrase({}, { targetFile: target });
-    assertEquals(result.created, true);
-    assertEquals(result.path, target);
-    assertEquals(result.error, null);
-    assertEquals(result.envUpdate, { NOJ_BACKUP_PASSPHRASE_FILE: target });
-    // 口令是 32 字节 hex（64 位小写十六进制），不落空。
-    assertEquals(/^[0-9a-f]{64}$/.test(result.passphrase ?? ""), true);
-    assertEquals(await Deno.readTextFile(target), result.passphrase);
-    assertEquals((await Deno.stat(target)).mode! & 0o777, 0o600);
-    // 父目录 700。
-    assertEquals((await Deno.stat(join(dir, "noj"))).mode! & 0o777, 0o700);
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("ensureBackupPassphrase: 已存在时复用且不改写", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-" });
-  try {
-    const target = join(dir, "passphrase");
-    await Deno.writeTextFile(target, "existing-secret\n");
-    await Deno.chmod(target, 0o600);
-    const result = await ensureBackupPassphrase({}, { targetFile: target });
-    assertEquals(result.created, false);
-    assertEquals(result.passphrase, null);
-    assertEquals(result.envUpdate, null);
-    assertEquals(await Deno.readTextFile(target), "existing-secret\n");
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("ensureBackupPassphrase: 权限非 600/400 时拒绝并给可操作提示", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-" });
-  try {
-    const target = join(dir, "passphrase");
-    await Deno.writeTextFile(target, "x");
-    await Deno.chmod(target, 0o644);
-    const result = await ensureBackupPassphrase({}, { targetFile: target });
-    assertEquals(result.created, false);
-    assertEquals(result.path, target);
-    assertEquals(
-      result.error,
-      `GPG 备份口令文件权限必须为 600 或 400：${target}`,
-    );
-    // 不改权限、不覆盖内容（失败即退出，无副作用）。
-    assertEquals((await Deno.stat(target)).mode! & 0o777, 0o644);
-    assertEquals(await Deno.readTextFile(target), "x");
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("ensureBackupPassphrase: 路径不是普通文件时拒绝", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-" });
-  try {
-    const target = join(dir, "dir-as-passphrase");
-    await Deno.mkdir(target);
-    const result = await ensureBackupPassphrase({}, { targetFile: target });
-    assertEquals(result.error, `GPG 备份口令路径不是普通文件：${target}`);
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("ensureBackupPassphrase: 配置键已有时不回填配置", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-" });
-  try {
-    const target = join(dir, "passphrase");
-    const result = await ensureBackupPassphrase(
-      { NOJ_BACKUP_PASSPHRASE_FILE: target },
-      { targetFile: target },
-    );
-    assertEquals(result.created, true);
-    assertEquals(result.envUpdate, null);
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("backupPassphrasePath: 优先级为旗标 > 显式 > 配置键 > 默认", () => {
-  assertEquals(
-    backupPassphrasePath({ flag: "/tmp/flag", configured: "/tmp/cfg" }),
-    "/tmp/flag",
-  );
-  assertEquals(
-    backupPassphrasePath({ explicit: "/tmp/exp", configured: "/tmp/cfg" }),
-    "/tmp/exp",
-  );
-  assertEquals(backupPassphrasePath({ configured: "/tmp/cfg" }), "/tmp/cfg");
-  assertEquals(backupPassphrasePath({}), DEFAULT_BACKUP_PASSPHRASE_FILE);
-});
-
-Deno.test("validateExistingBackupPassphrase: 只读校验既有口令（缺失时不创建，权限/类型错误时拒绝）", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-ro-" });
-  try {
-    const missing = join(dir, "nested", "missing-passphrase");
-    const missingRes = await validateExistingBackupPassphrase(
-      {},
-      { targetFile: missing },
-    );
-    assertEquals(missingRes.path, missing);
-    assertEquals(
-      missingRes.error?.includes("GPG 备份口令文件不存在"),
-      true,
-    );
-    await assertRejects(
-      () => Deno.stat(join(dir, "nested")),
-      Deno.errors.NotFound,
-    );
-
-    const badMode = join(dir, "bad-mode");
-    await Deno.writeTextFile(badMode, "secret");
-    await Deno.chmod(badMode, 0o644);
-    const badModeRes = await validateExistingBackupPassphrase(
-      {},
-      { targetFile: badMode },
-    );
-    assertEquals(
-      badModeRes.error,
-      `GPG 备份口令文件权限必须为 600 或 400：${badMode}`,
-    );
-
-    const dirTarget = join(dir, "dir-target");
-    await Deno.mkdir(dirTarget);
-    const dirRes = await validateExistingBackupPassphrase(
-      {},
-      { targetFile: dirTarget },
-    );
-    assertEquals(
-      dirRes.error,
-      `GPG 备份口令路径不是普通文件：${dirTarget}`,
-    );
-
-    await Deno.chmod(badMode, 0o400);
-    const okRes = await validateExistingBackupPassphrase(
-      {},
-      { targetFile: badMode },
-    );
-    assertEquals(okRes, { path: badMode, error: null });
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
 // ---------------- 面板检测 ----------------
 
 Deno.test("detectPanel: auto 模式按目录/命令存在性探测", async () => {
@@ -940,204 +728,6 @@ Deno.test("panelGuidance: 非 baota 模式返回 null，baota 经 IO 输出", ()
 Deno.test("面板常数: 默认值", () => {
   assertEquals(DEFAULT_PANEL_ROOT, "/www/server/panel");
   assertEquals(DEFAULT_PANEL_COMMAND, "/usr/bin/bt");
-});
-
-// ---------------- 镜像验签 ----------------
-
-Deno.test("verifyImageSignatures: 关闭时零调用", async () => {
-  const calls: string[][] = [];
-  const result = await verifyImageSignatures(okEnv(), {
-    runner: recordingRunner(calls),
-    cosignAvailable: () => Promise.resolve(true),
-  });
-  assertEquals(result.ok, true);
-  assertEquals(result.skipped, true);
-  assertEquals(result.error, null);
-  assertEquals(calls, []);
-  assertEquals(result.digests, []);
-});
-
-Deno.test("verifyImageSignatures: 校验形状（imagetools + cosign 参数）", async () => {
-  const calls: string[][] = [];
-  const env = okEnv({ NOJ_ENFORCE_IMAGE_SIGNATURES: "true" });
-  const result = await verifyImageSignatures(env, {
-    runner: recordingRunner(calls, {
-      digests: imageDigests("ghcr.io/neuro-oj"),
-    }),
-    cosignAvailable: () => Promise.resolve(true),
-  });
-  assertEquals(result.ok, true);
-  assertEquals(result.skipped, false);
-  assertEquals(result.digests.length, 3);
-  assertEquals(result.digests[0], {
-    image: "ghcr.io/neuro-oj/noj-server:v0.9.5",
-    name: "noj-server",
-    digest: DIGEST(1),
-  });
-
-  assertEquals(calls[0], [
-    "docker",
-    "buildx",
-    "imagetools",
-    "inspect",
-    "ghcr.io/neuro-oj/noj-server:v0.9.5",
-  ]);
-  assertEquals(calls[1], [
-    "cosign",
-    "verify",
-    "--certificate-identity-regexp",
-    DEFAULT_COSIGN_IDENTITY_REGEX,
-    "--certificate-oidc-issuer",
-    "https://token.actions.githubusercontent.com",
-    `ghcr.io/neuro-oj/noj-server:v0.9.5@${DIGEST(1)}`,
-  ]);
-  // judge 关闭时 3 个镜像 → 3 次 inspect + 3 次 verify。
-  assertEquals(calls.length, 6);
-});
-
-Deno.test("verifyImageSignatures: judge 启用时追加四个 judge 镜像", async () => {
-  const calls: string[][] = [];
-  const result = await verifyImageSignatures(
-    okEnv({ NOJ_ENFORCE_IMAGE_SIGNATURES: "true", JUDGE_ENABLED: "true" }),
-    {
-      runner: recordingRunner(calls, {
-        digests: imageDigests("ghcr.io/neuro-oj"),
-      }),
-      cosignAvailable: () => Promise.resolve(true),
-    },
-  );
-  assertEquals(result.digests.length, 7);
-  assertEquals(calls.length, 14);
-  assertEquals(result.digests[6]?.name, "noj-solution-ai");
-});
-
-Deno.test("verifyImageSignatures: cosign 缺失时报错且不执行任何命令", async () => {
-  const calls: string[][] = [];
-  const result = await verifyImageSignatures(
-    okEnv({ NOJ_ENFORCE_IMAGE_SIGNATURES: "true" }),
-    {
-      runner: recordingRunner(calls),
-      cosignAvailable: () => Promise.resolve(false),
-    },
-  );
-  assertEquals(result.ok, false);
-  assertEquals(result.error?.includes("找不到 Cosign"), true);
-  assertEquals(calls, []);
-});
-
-Deno.test("verifyImageSignatures: digest 无法解析时报错", async () => {
-  const calls: string[][] = [];
-  const result = await verifyImageSignatures(
-    okEnv({ NOJ_ENFORCE_IMAGE_SIGNATURES: "true" }),
-    {
-      runner: recordingRunner(calls, { digests: {} }),
-      cosignAvailable: () => Promise.resolve(true),
-    },
-  );
-  assertEquals(result.ok, false);
-  assertEquals(
-    result.error,
-    "无法解析生产镜像 digest：ghcr.io/neuro-oj/noj-server:v0.9.5",
-  );
-  // 解析失败即停：不再调用 cosign。
-  assertEquals(calls.every((c) => c[0] === "docker"), true);
-});
-
-Deno.test("verifyImageSignatures: cosign 退出码非 0 → ok=false 且带镜像引用", async () => {
-  const calls: string[][] = [];
-  const failed = `ghcr.io/neuro-oj/noj-ui:v0.9.5@${DIGEST(2)}`;
-  const result = await verifyImageSignatures(
-    okEnv({ NOJ_ENFORCE_IMAGE_SIGNATURES: "true" }),
-    {
-      runner: recordingRunner(calls, {
-        digests: imageDigests("ghcr.io/neuro-oj"),
-        failures: new Set([failed]),
-      }),
-      cosignAvailable: () => Promise.resolve(true),
-    },
-  );
-  assertEquals(result.ok, false);
-  assertEquals(result.error, `生产镜像 Cosign 签名校验失败：${failed}`);
-  // noj-server 已通过，noj-ui 失败，后续 noj-llm-gateway 不再校验。
-  assertEquals(result.digests.length, 1);
-  assertEquals(calls.filter((c) => c[0] === "cosign").length, 2);
-});
-
-Deno.test("verifyImageSignatures: 自定义 registry 与 identity 生效", async () => {
-  const calls: string[][] = [];
-  const registry = "registry.example.test/noj";
-  await verifyImageSignatures(
-    okEnv({
-      NOJ_ENFORCE_IMAGE_SIGNATURES: "true",
-      NOJ_IMAGE_REGISTRY: registry,
-      NOJ_COSIGN_CERT_IDENTITY_REGEX: "^https://ci.test/.*$",
-    }),
-    {
-      runner: recordingRunner(calls, {
-        digests: imageDigests(registry),
-      }),
-      cosignAvailable: () => Promise.resolve(true),
-    },
-  );
-  assertEquals(calls[0]?.[4], `${registry}/noj-server:v0.9.5`);
-  assertEquals(calls[1]?.[3], "^https://ci.test/.*$");
-});
-
-// ---------------- 部署元数据 ----------------
-
-Deno.test("recordDeploymentMetadata: 写出 manifest 权限 600 且格式固定", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-meta-" });
-  try {
-    const result = await recordDeploymentMetadata({
-      version: "v0.9.5",
-      at: new Date("2026-09-19T00:00:00Z"),
-      verified: [
-        {
-          image: "ghcr.io/neuro-oj/noj-ui:x",
-          name: "noj-ui",
-          digest: DIGEST(2),
-        },
-        {
-          image: "ghcr.io/neuro-oj/noj-server:x",
-          name: "noj-server",
-          digest: DIGEST(1),
-        },
-      ],
-      backupDir: dir,
-    });
-    assertEquals(result.written, true);
-    const path = join(dir, "current-deployment.txt");
-    assertEquals(result.path, path);
-    assertEquals((await Deno.stat(path)).mode! & 0o777, 0o600);
-    const text = await Deno.readTextFile(path);
-    assertEquals(text.includes("version=v0.9.5\n"), true);
-    assertEquals(text.includes("recorded_at=2026-09-19T00:00:00Z\n"), true);
-    // digest 行按字典序排序。
-    const lines = text.trim().split("\n");
-    assertEquals(lines.slice(2), [
-      `noj-server ${DIGEST(1)}`,
-      `noj-ui ${DIGEST(2)}`,
-    ]);
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("recordDeploymentMetadata: 无验签结果时零副作用", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-meta-" });
-  try {
-    const result = await recordDeploymentMetadata({
-      version: "v0.9.5",
-      at: new Date(),
-      verified: [],
-      backupDir: dir,
-    });
-    assertEquals(result.written, false);
-    assertEquals(result.path, null);
-    assertEquals(await Array.fromAsync(Deno.readDir(dir)), []);
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
 });
 
 // ---------------- 向导路径判定 ----------------
@@ -1414,58 +1004,4 @@ Deno.test("generateSecret: 64 位小写 hex，永不重复", () => {
   assertEquals(/^[0-9a-f]{64}$/.test(a), true);
   assertEquals(/^[0-9a-f]{64}$/.test(b), true);
   assertEquals(a === b, false);
-});
-
-// ---------------- 口令回填（ensure_backup_passphrase :948） ----------------
-
-Deno.test("ensureBackupPassphrase: 进程环境给出该变量时不回填配置", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-" });
-  try {
-    const target = join(dir, "passphrase");
-    // 模拟 `NOJ_BACKUP_PASSPHRASE_FILE=/tmp/x noj-cli ...`：进程环境已给出路径，
-    // 进程环境已设置 → 不回填。
-    const result = await ensureBackupPassphrase({}, {
-      targetFile: target,
-      configuredFromEnv: true,
-    });
-    assertEquals(result.created, true);
-    assertEquals(result.error, null);
-    assertEquals(result.envUpdate, null);
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("ensureBackupPassphrase: 仅旗标给出路径时仍回填配置（对照 :948）", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-" });
-  try {
-    const target = join(dir, "from-flag-passphrase");
-    // `--passphrase-file /x` 只影响目标路径，不进入 :948 的回填门；
-    // 进程环境为空且 .env.prod 无该键 → 仍会回填。
-    const result = await ensureBackupPassphrase({}, {
-      targetFile: target,
-      configuredFromEnv: false,
-    });
-    assertEquals(result.created, true);
-    assertEquals(result.error, null);
-    assertEquals(result.envUpdate, {
-      NOJ_BACKUP_PASSPHRASE_FILE: target,
-    });
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("ensureBackupPassphrase: 无进程环境且配置键缺失时回填配置", async () => {
-  const dir = await Deno.makeTempDir({ prefix: "noj-pass-" });
-  try {
-    const target = join(dir, "passphrase");
-    const result = await ensureBackupPassphrase({}, { targetFile: target });
-    assertEquals(result.created, true);
-    assertEquals(result.envUpdate, {
-      NOJ_BACKUP_PASSPHRASE_FILE: target,
-    });
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
 });

@@ -1,10 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import {
-  COMMANDS,
-  type CommandSpec,
-  findCommand,
-  renderCommandList,
-} from "./commands.ts";
+import { COMMANDS, type CommandSpec, renderCommandList } from "./commands.ts";
 import { run } from "./cli.ts";
 import { EXIT_OK } from "./cli-commands/exit-codes.ts";
 
@@ -89,18 +84,6 @@ Deno.test("可达性门禁: 每个顶层命令（含别名）都能被分发，-
   }
 });
 
-Deno.test("漂移回归: backup 声明包含 list 与 prune，且可从顶层 help 发现", () => {
-  const backup = findCommand("backup");
-  assert(backup !== undefined, "必须声明 backup");
-  const subs = new Set((backup.subcommands ?? []).map((s) => s.name));
-  for (const sub of ["create", "verify", "restore", "list", "prune"]) {
-    assert(subs.has(sub), `backup 子命令声明缺少 ${sub}`);
-  }
-  const text = renderCommandList();
-  assert(text.includes("backup list"), "顶层 help 应可发现 backup list");
-  assert(text.includes("backup prune"), "顶层 help 应可发现 backup prune");
-});
-
 Deno.test("P1d: maintain 作为 Tier 3 命令声明完整且可从 help 发现", () => {
   const maintain = COMMANDS.find((c) => c.name === "maintain");
   assert(maintain !== undefined, "必须声明 maintain");
@@ -149,8 +132,6 @@ Deno.test("可达性门禁: prod/ 的每个域模块都有可达的 CLI 入口",
   const DOMAIN_TO_COMMAND: Record<string, string> = {
     // 独立 Judge：顶层命令 `judge`
     "judge/actions.ts": "judge",
-    // 备份容器与命令面：经由 `backup`
-    "backup/commands.ts": "backup",
     // 生命周期：顶层生产命令
     "lifecycle.ts": "install",
   };

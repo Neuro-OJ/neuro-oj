@@ -54,7 +54,6 @@ export async function runProdInstall(
     fetcher: deps.fetcher,
     isTty: d.isTty(),
     nonInteractive: hasFlag(args, "--non-interactive"),
-    passphraseFile: flagValue(args, "--passphrase-file"),
     processEnv: d.processEnv,
     now: deps.now?.(),
   });

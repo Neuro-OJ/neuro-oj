@@ -134,17 +134,18 @@ Release 自带的迁移和初始化工具；不要手工修改迁移日志、直
 
 ## 备份、校验和恢复验收
 
-迁移前保存完整快照，同时保存加密密钥和配置。备份文件与解密口令应异地
-分别保存。以下命令在安装目录执行，完整参数见[CLI 手册](./cli.md)：
+迁移前请保存 PostgreSQL 逻辑备份、MinIO 对象存储副本及 `.env.prod`（含加密密钥），并将备份文件异地分别保存：
 
 ```bash
-noj-cli backup create
-noj-cli backup verify backups/snapshot-YYYYMMDD-HHMMSS.nojbackup --deep
+# 1. PostgreSQL 全库导出（custom format）
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T postgres \
+  pg_dump -U "${POSTGRES_USER:-postgres}" -Fc "${POSTGRES_DB:-noj}" > "pg-$(date +%F-%H%M).dump"
+
+# 2. 校验导出可读；对象存储可用 mc mirror / restic 同步至异地
+pg_restore --list "pg-$(date +%F-%H%M).dump" > /dev/null
 ```
 
-创建快照、文件校验与业务恢复是三项不同证据。`verify` 只校验文件；业务恢复需在
-独立主机上安装同版本后执行 `noj-cli backup restore <快照> --confirm`，再人工核对
-数据量与关键业务路径，不把一次构建或备份文件存在当作恢复成功。
+创建备份、文件可读校验与业务恢复是三项不同证据。`pg_restore --list` 只校验 dump 归档结构；业务恢复需在独立主机上 `install` 同版本并导入备份后再人工核对数据量与关键业务路径，不把一次构建或备份文件存在当作恢复成功。
 
 升级后的实际检查包括：公共域普通做题、学校邀请与班级作业、两个私有域的
 隔离、公共题引用与撤销、同域 LLM 调用归属，以及历史提交和反馈读取。保留

@@ -16,7 +16,6 @@ import {
   completeEnv,
   COMPOSE,
   COMPOSE_BODY,
-  configOk,
   ENV_EXAMPLE,
   ENV_FILE,
   EXAMPLE_BODY,
@@ -28,8 +27,6 @@ import {
   REF,
   REPO,
   RunnerCall,
-  throwingRunner,
-  writePassphraseFile,
 } from "./lifecycle_fixtures.ts";
 
 Deno.test("install：调用顺序 judgeEnabledError → validateEnv（枚举非法优先报错）", async () => {
@@ -37,8 +34,6 @@ Deno.test("install：调用顺序 judgeEnabledError → validateEnv（枚举非�
   // 而不是被 validateEnv 静默当成"启用"后报一堆缺失键。
   const dir = await makeInstalledDir({ JUDGE_ENABLED: "maybe" });
   try {
-    const passphrase = join(dir, "backup-passphrase");
-    await writePassphraseFile(passphrase);
     const records: RunnerCall[] = [];
     await assertRejects(
       () =>
@@ -50,7 +45,6 @@ Deno.test("install：调用顺序 judgeEnabledError → validateEnv（枚举非�
           runner: makeRunner(records),
           fetcher: makeFetcher([], []),
           nonInteractive: true,
-          passphraseFile: passphrase,
           processEnv: {},
           warn: () => {},
         }),
@@ -78,8 +72,6 @@ Deno.test("install：judge 未设置 = 启用（要求 socket 且带 --profile j
     await Deno.writeTextFile(join(dir, ENV_FILE), lines.join("\n"));
     await Deno.chmod(join(dir, ENV_FILE), 0o600);
     await Deno.writeTextFile(join(dir, COMPOSE), COMPOSE_BODY);
-    const passphrase = join(dir, "backup-passphrase");
-    await writePassphraseFile(passphrase);
     const records: RunnerCall[] = [];
     const result = await install({
       dir,
@@ -89,7 +81,6 @@ Deno.test("install：judge 未设置 = 启用（要求 socket 且带 --profile j
       runner: makeRunner(records),
       fetcher: makeFetcher([], []),
       nonInteractive: true,
-      passphraseFile: passphrase,
       processEnv: {},
       warn: () => {},
       // 未设置 judge → 要求 socket 存在；给出注入点即视为存在。
@@ -103,146 +94,6 @@ Deno.test("install：judge 未设置 = 启用（要求 socket 且带 --profile j
       true,
       "judge 未设置 = 启用 → 所有 compose 调用必须带 --profile judge",
     );
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("install：--passphrase-file 不抑制回填，仅进程环境抑制", async () => {
-  // 场景 A：仅有 --passphrase-file（进程环境无该变量）→ 必须回填进 .env.prod。
-  const a = await makeInstalledDir();
-  const rootA = await Deno.makeTempDir();
-  try {
-    const passphrase = join(rootA, "pp");
-    await install({
-      dir: a,
-      repository: REPO,
-      ref: REF,
-      io: makeIO([], []),
-      runner: makeRunner([]),
-      fetcher: makeFetcher([], []),
-      nonInteractive: true,
-      passphraseFile: passphrase,
-      processEnv: {},
-      warn: () => {},
-    });
-    assertStringIncludes(
-      await Deno.readTextFile(join(a, ENV_FILE)),
-      "NOJ_BACKUP_PASSPHRASE_FILE=" + passphrase,
-      "旗标路径必须回填（只有进程环境抑制回填）",
-    );
-  } finally {
-    await Deno.remove(a, { recursive: true });
-    await Deno.remove(rootA, { recursive: true });
-  }
-
-  // 场景 B：进程环境给出 NOJ_BACKUP_PASSPHRASE_FILE → 抑制回填。
-  const b = await makeInstalledDir();
-  const rootB = await Deno.makeTempDir();
-  try {
-    const flagPath = join(rootB, "flag-pp");
-    const envPath = join(rootB, "env-pp");
-    await writePassphraseFile(envPath);
-    await install({
-      dir: b,
-      repository: REPO,
-      ref: REF,
-      io: makeIO([], []),
-      runner: makeRunner([]),
-      fetcher: makeFetcher([], []),
-      nonInteractive: true,
-      passphraseFile: flagPath,
-      processEnv: { NOJ_BACKUP_PASSPHRASE_FILE: envPath },
-      warn: () => {},
-    });
-    const text = await Deno.readTextFile(join(b, ENV_FILE));
-    assertEquals(
-      text.includes("NOJ_BACKUP_PASSPHRASE_FILE="),
-      false,
-      "进程环境已给出该变量 → 不得回填",
-    );
-  } finally {
-    await Deno.remove(b, { recursive: true });
-    await Deno.remove(rootB, { recursive: true });
-  }
-});
-
-Deno.test("install：cosignAvailable 缺省注入真实探测（runner 执行 cosign version）", async () => {
-  const dir = await makeInstalledDir({ NOJ_ENFORCE_IMAGE_SIGNATURES: "true" });
-  try {
-    const passphrase = join(dir, "backup-passphrase");
-    await writePassphraseFile(passphrase);
-    const records: RunnerCall[] = [];
-    const warnings: string[] = [];
-    // 不传 cosignAvailable → 走 probeCosign；runner 让 `cosign version` 失败，
-    // 于是必须报错并告警（绝不因配置侧缺省 true 而静默"验签成功"）。
-    await assertRejects(
-      () =>
-        install({
-          dir,
-          repository: REPO,
-          ref: REF,
-          io: makeIO([], []),
-          runner: makeRunner(
-            records,
-            configOk((cmd) =>
-              cmd === "cosign"
-                ? { code: 127, stdout: "", stderr: "not found" }
-                : undefined
-            ),
-          ),
-          fetcher: makeFetcher([], []),
-          nonInteractive: true,
-          passphraseFile: passphrase,
-          processEnv: {},
-          warn: (m) => warnings.push(m),
-        }),
-      Error,
-      "找不到 Cosign",
-    );
-    assertEquals(
-      records.some((r) => r.cmd === "cosign" && r.args[0] === "version"),
-      true,
-      "缺省必须经 runner 真实探测 cosign（不得硬编码 true）",
-    );
-    assert(warnings.some((w) => w.includes("找不到 Cosign")));
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-});
-
-Deno.test("install：cosign 探测**抛 NotFound** → 仍按「找不到 Cosign」拒绝并告警", async () => {
-  const dir = await makeInstalledDir({ NOJ_ENFORCE_IMAGE_SIGNATURES: "true" });
-  try {
-    const passphrase = join(dir, "backup-passphrase");
-    await writePassphraseFile(passphrase);
-    const records: RunnerCall[] = [];
-    const warnings: string[] = [];
-    // 真实 runner 在 cosign 不在 PATH 时抛 Deno.errors.NotFound（Deno.Command 语义），
-    // 它必须与"未命中"落到同一个 false，否则 skip-with-warning 契约被裸异常顶替。
-    await assertRejects(
-      () =>
-        install({
-          dir,
-          repository: REPO,
-          ref: REF,
-          io: makeIO([], []),
-          runner: throwingRunner(records, (cmd) => cmd === "cosign"),
-          fetcher: makeFetcher([], []),
-          nonInteractive: true,
-          passphraseFile: passphrase,
-          processEnv: {},
-          warn: (m) => warnings.push(m),
-        }),
-      Error,
-      "找不到 Cosign",
-    );
-    assertEquals(
-      records.some((r) => r.cmd === "cosign" && r.args[0] === "version"),
-      true,
-      "缺省必须经 runner 真实探测 cosign（抛错也必须被探测到）",
-    );
-    assert(warnings.some((w) => w.includes("找不到 Cosign")));
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
@@ -315,8 +166,6 @@ Deno.test("registerCommand：源码运行模式（无 bin/noj-cli）→ 告警�
   const root = await Deno.makeTempDir();
   const dir = await makeInstalledDir();
   try {
-    const passphrase = join(root, "pp");
-    await writePassphraseFile(passphrase);
     const result = await install({
       dir,
       repository: REPO,
@@ -325,7 +174,6 @@ Deno.test("registerCommand：源码运行模式（无 bin/noj-cli）→ 告警�
       runner: makeRunner([]),
       fetcher: makeFetcher([], []),
       nonInteractive: true,
-      passphraseFile: passphrase,
       processEnv: {},
       binDir: join(root, "bin"),
       userHome: join(root, "home"),
@@ -353,8 +201,6 @@ Deno.test("install 的保留判定只看 .env.prod 自身（两件套规则已�
     await Deno.chmod(join(dir, ENV_FILE), 0o600);
     const calls: string[] = [];
     const records: RunnerCall[] = [];
-    const passphrase = join(root, "pp");
-    await writePassphraseFile(passphrase);
     const result = await install({
       dir,
       repository: REPO,
@@ -363,9 +209,7 @@ Deno.test("install 的保留判定只看 .env.prod 自身（两件套规则已�
       runner: makeRunner(records),
       fetcher: makeFetcher(calls, []),
       nonInteractive: true,
-      passphraseFile: passphrase,
-      processEnv: { NOJ_BACKUP_PASSPHRASE_FILE: passphrase },
-      cosignAvailable: () => Promise.resolve(true),
+      processEnv: {},
       warn: () => {},
     });
     assertEquals(result.created, false, "有 .env.prod 即非首装");
@@ -405,8 +249,6 @@ Deno.test("install 仅有 .env.prod（无 compose）：逐字节保留用户配�
     const calls: string[] = [];
     const records: RunnerCall[] = [];
     const events: string[] = [];
-    const passphrase = join(root, "pp");
-    await writePassphraseFile(passphrase);
 
     const result = await install({
       dir,
@@ -416,9 +258,7 @@ Deno.test("install 仅有 .env.prod（无 compose）：逐字节保留用户配�
       runner: makeRunner(records),
       fetcher: makeFetcher(calls, events),
       nonInteractive: true,
-      passphraseFile: passphrase,
-      processEnv: { NOJ_BACKUP_PASSPHRASE_FILE: passphrase },
-      cosignAvailable: () => Promise.resolve(true),
+      processEnv: {},
       socketExists: () => Promise.resolve(true),
       binDir: join(root, "bin"),
       userHome: join(root, "home"),
@@ -472,8 +312,6 @@ Deno.test("install 仅有 .env.prod（无 compose）：已验证配置时 compos
     await Deno.chmod(join(dir, ENV_FILE), 0o600);
     const calls: string[] = [];
     const records: RunnerCall[] = [];
-    const passphrase = join(root, "pp");
-    await writePassphraseFile(passphrase);
 
     const result = await install({
       dir,
@@ -483,9 +321,7 @@ Deno.test("install 仅有 .env.prod（无 compose）：已验证配置时 compos
       runner: makeRunner(records),
       fetcher: makeFetcher(calls, []),
       nonInteractive: true,
-      passphraseFile: passphrase,
-      processEnv: { NOJ_BACKUP_PASSPHRASE_FILE: passphrase },
-      cosignAvailable: () => Promise.resolve(true),
+      processEnv: {},
       warn: () => {},
     });
 
@@ -548,7 +384,6 @@ Deno.test("install 空目录：仍由模板 seed .env.prod（正常路径回归�
   try {
     const calls: string[] = [];
     const records: RunnerCall[] = [];
-    const passphrase = join(root, "pp");
     const result = await install({
       dir,
       repository: REPO,
@@ -557,9 +392,7 @@ Deno.test("install 空目录：仍由模板 seed .env.prod（正常路径回归�
       runner: makeRunner(records),
       fetcher: makeFetcher(calls, []),
       isTty: true,
-      passphraseFile: passphrase,
       processEnv: {},
-      cosignAvailable: () => Promise.resolve(true),
       socketExists: () => Promise.resolve(true),
       binDir: join(root, "bin"),
       userHome: join(root, "home"),
@@ -601,10 +434,7 @@ Deno.test("install 非交互首装报错清单按 judge 状态条件化（Minor 
 
 Deno.test("install 升级路径：既有配置完整时不再进入向导（Minor 3 的步骤诚实性）", async () => {
   const dir = await makeInstalledDir();
-  const root = await Deno.makeTempDir();
   try {
-    const passphrase = join(root, "pp");
-    await writePassphraseFile(passphrase);
     const events: string[] = [];
     const result = await install({
       dir,
@@ -615,9 +445,7 @@ Deno.test("install 升级路径：既有配置完整时不再进入向导（Mino
       fetcher: makeFetcher([], events),
       // TTY 但不非交互：配置已完整 → 向导不应被触发。
       isTty: true,
-      passphraseFile: passphrase,
-      processEnv: { NOJ_BACKUP_PASSPHRASE_FILE: passphrase },
-      cosignAvailable: () => Promise.resolve(true),
+      processEnv: {},
       warn: () => {},
     });
     assertEquals(
@@ -632,7 +460,6 @@ Deno.test("install 升级路径：既有配置完整时不再进入向导（Mino
     );
   } finally {
     await Deno.remove(dir, { recursive: true });
-    await Deno.remove(root, { recursive: true });
   }
 });
 
@@ -646,7 +473,6 @@ Deno.test("install 半成品目录（仅有 compose、缺 .env.prod）：允许�
     await makeCliBinary(dir);
     const calls: string[] = [];
     const records: RunnerCall[] = [];
-    const passphrase = join(root, "pp");
     const result = await install({
       dir,
       repository: REPO,
@@ -655,9 +481,7 @@ Deno.test("install 半成品目录（仅有 compose、缺 .env.prod）：允许�
       runner: makeRunner(records),
       fetcher: makeFetcher(calls, []),
       isTty: true,
-      passphraseFile: passphrase,
       processEnv: {},
-      cosignAvailable: () => Promise.resolve(true),
       socketExists: () => Promise.resolve(true),
       binDir: join(root, "bin"),
       userHome: join(root, "home"),

@@ -124,30 +124,7 @@ export const COMMANDS: readonly TopCommandSpec[] = [
     name: "update",
     tier: "prod",
     aliases: ["upgrade"],
-    summary: "同步部署文件、备份并升级生产服务（中断后用 --recover）",
-  },
-  {
-    name: "rollback",
-    tier: "prod",
-    summary: "生产一键回滚到上一版本或指定版本（支持 --dry-run）",
-  },
-  {
-    name: "backup",
-    tier: "prod",
-    summary: "生产备份；子命令如下（list/prune 支持 --json）",
-    subcommands: [
-      { name: "create", summary: "创建完整生产备份快照" },
-      { name: "verify", summary: "校验快照完整性（<snapshot>）" },
-      {
-        name: "restore",
-        summary: "恢复到已停止的 Compose 环境（需 --confirm）",
-      },
-      { name: "list", summary: "列出备份（支持 --json）" },
-      {
-        name: "prune",
-        summary: "清理过期备份（默认 dry-run，--confirm 才真正删除）",
-      },
-    ],
+    summary: "同步部署文件并升级生产服务（中断后用 --recover）",
   },
   {
     // 独立 Judge Worker 部署入口。
@@ -179,14 +156,9 @@ export const COMMANDS: readonly TopCommandSpec[] = [
     ],
   },
   {
-    name: "verify",
-    tier: "prod",
-    summary: "生产配置与镜像签名校验（比 config 多验签名）",
-  },
-  {
     name: "config",
     tier: "prod",
-    summary: "生产配置校验（原 config check；不验镜像签名）",
+    summary: "生产配置校验（原 config check）",
   },
   {
     name: "uninstall",
@@ -405,7 +377,7 @@ function flatten(cmd: CommandSpec, prefix = ""): RenderRow[] {
  * 渲染完整的顶层帮助文本。
  *
  * 输出按 {@link Tier} 分区；每个分区内，顶层命令与其子命令逐行展开，
- * 使 `backup list` 这类真实能力可直接从顶层 help 发现（本任务修复的漂移）。
+ * 使子命令能力可直接从顶层 help 发现。
  *
  * ## 窄终端
  *

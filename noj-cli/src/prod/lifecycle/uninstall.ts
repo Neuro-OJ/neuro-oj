@@ -77,7 +77,7 @@ export const UNINSTALL_ALL_PROMPT =
 export const UNINSTALL_ALL_WARNING = [
   "警告：即将完全删除 NOJ：",
   "  - 删除当前 Compose 栈的容器、网络、本地镜像和全部数据卷",
-  "  - 删除当前安装目录中的配置、备份和部署文件",
+  "  - 删除当前安装目录中的配置和部署文件",
   "  - 删除指向当前安装目录的 PATH 命令软链接",
   "  - 不修改宿主机 Nginx/Caddy/宝塔站点、证书或其他容器",
   "此操作不可恢复，请先确认备份已经下载到其他位置。",
@@ -88,7 +88,7 @@ export const UNINSTALL_WARNING = [
   "即将卸载 NOJ 生产服务：",
   "  - 删除当前 Compose 栈的容器、网络和本地镜像",
   "  - 保留 PostgreSQL、Redis、MinIO、题目包和 Judge 缓存数据卷",
-  "  - 保留 .env.prod、备份和部署目录",
+  "  - 保留 .env.prod 和部署目录",
   "  - 不修改宿主机 Nginx/Caddy/宝塔站点、证书或其他容器",
 ].join("\n");
 
@@ -287,7 +287,7 @@ export async function uninstall(
     log("success", "生产容器、网络、本地镜像和数据卷已清理");
   } else {
     log("success", "生产容器、网络和 Compose 管理的本地镜像已清理");
-    log("success", "数据卷、生产配置、备份和部署目录已保留");
+    log("success", "数据卷、生产配置和部署目录已保留");
   }
 
   return finish(

@@ -22,22 +22,18 @@ import type { ComposeResult } from "../compose.ts";
 import { PROD_COMPOSE_FILE, PROD_ENV_FILE } from "../compose.ts";
 import {
   generateSecret,
-  recordDeploymentMetadata,
   runConfigWizard,
-  verifyImageSignatures,
   wizardNeedsInteractiveInput,
 } from "../config.ts";
-import type { EnvValues, VerifiedDigest } from "../config.ts";
+import type { EnvValues } from "../config.ts";
 import {
   assertConfiguration,
   composeOutputText,
-  ensureCommandPassphrase,
   prepareAndCheck,
   runComposeSub,
   statMode,
   waitForStack,
 } from "./steps.ts";
-import { probeCommandCode } from "./uninstall-guards.ts";
 import { installCliBinary, registerCommand } from "./path.ts";
 import type { PathRegistration } from "./path.ts";
 import { resolveTargetConfig } from "./target.ts";
@@ -49,12 +45,9 @@ export type InstallStepName =
   | "bootstrap"
   | "seed-env"
   | "configure"
-  | "passphrase"
   | "validate"
-  | "verify-images"
   | "compose-pull"
   | "compose-up"
-  | "record-metadata"
   // 把运行中的二进制安装到 `<dir>/bin/noj-cli`。
   // 位于 register 之前——register 以该文件存在为前提。
   | "install-cli"
@@ -79,8 +72,6 @@ export interface InstallResult {
   steps: InstallStep[];
   envFile: string;
   composeFile: string;
-  /** 通过 cosign 验签的镜像 digest（关闭验签时为空）。 */
-  verified: VerifiedDigest[];
   /**
    * `waitForStack` 首段 `up` 的 compose 退出码（成功恒为真 0）。
    *
@@ -102,7 +93,7 @@ export interface InstallOptions {
   ref: string;
   /** 交互通道（向导与进度输出）。 */
   io: PromptIO;
-  /** 外部命令注入点（docker / cosign / lsof）。 */
+  /** 外部命令注入点（docker / lsof）。 */
   runner: CommandRunner;
   /** 资产下载器；缺省为全局 fetch（测试必须注入）。 */
   fetcher?: Fetcher;
@@ -110,23 +101,12 @@ export interface InstallOptions {
   isTty?: boolean;
   /** `--non-interactive`：绝不进入向导，缺配置直接报错且零写入。 */
   nonInteractive?: boolean;
-  /** `--passphrase-file` 指定的口令文件路径（经 `targetFile` 注入）。 */
-  passphraseFile?: string;
   /** 进程环境变量快照；缺省 `Deno.env.toObject()`。 */
   processEnv?: Record<string, string>;
-  /**
-   * cosign 可用性探测（`command -v cosign` 的等价注入）。
-   *
-   * 缺省实现用注入的 runner 执行 `cosign version` 并以退出码判定——**不猜**
-   * true/false，也不 spawn shell。配置侧缺省 true；生产接线由本模块补齐真实探测。
-   */
-  cosignAvailable?: () => Promise<boolean>;
   /** judge socket 存在性探测（`checkJudgeSocket` 的注入点）。 */
   socketExists?: (path: string) => Promise<boolean>;
   /** docker 可执行名（`NOJ_DEPLOY_DOCKER_BIN` 的等价）。 */
   dockerBin?: string;
-  /** cosign 可执行名。 */
-  cosignBin?: string;
   /** 全局命令目录；缺省取 `NOJ_BIN_DIR` 或 `/usr/local/bin`。 */
   binDir?: string;
   /** 用户 home；缺省取进程环境 `HOME`。 */
@@ -281,21 +261,6 @@ async function seedEnvFile(
 
 // ---------------- install ----------------
 
-/**
- * 真实 cosign 探测：经注入 runner 执行 `cosign version`（无 shell）。
- *
- * 经 {@link probeCommandCode} 归一：cosign **不在 PATH** 时真实 runner 抛
- * `Deno.errors.NotFound`（`Deno.Command` 语义）。它必须与退出码非 0 落到同一个 `false`，否则
- * skip-with-warning 契约会被一个裸异常顶替。
- */
-export function probeCosign(
-  runner: CommandRunner,
-  cosignBin: string,
-): () => Promise<boolean> {
-  return async () =>
-    (await probeCommandCode(runner, cosignBin, ["version"])) === 0;
-}
-
 /** 把 compose 输出原样转给调用方（runner 不打印）。 */
 function emitComposeOutput(io: PromptIO, result: ComposeResult): void {
   const text = composeOutputText(result);
@@ -390,22 +355,9 @@ export async function install(opts: InstallOptions): Promise<InstallResult> {
       steps.push({ name: "configure", paths: [envFile] });
     }
   }
+  void env;
 
-  // ---- 4. passphrase：旗标经 targetFile 注入；仅进程环境抑制回填 ----
-  // `ensureCommandPassphrase`（steps.ts）使 install 与 update
-  // 走**同一份**装配（路径优先级 / 回填门 / 告警 / 重新读取），不再各写一遍。
-  const ensured = await ensureCommandPassphrase({
-    envFile,
-    env,
-    processEnv,
-    passphraseFile: opts.passphraseFile,
-    warn,
-  });
-  if (ensured.error !== null) throw new Error(ensured.error);
-  env = ensured.env;
-  steps.push({ name: "passphrase", paths: [ensured.path] });
-
-  // ---- 5. validate：与四个生命周期命令共用 prepareAndCheck----
+  // ---- 4. validate：与四个生命周期命令共用 prepareAndCheck----
   // 配置六步**与 start/stop/status/restart 同源**：
   // 1 env 文件 → 2 权限 → 3 必填项 → 4 judge socket → 5 端口 → 6 compose config。
   // 不得在本文件另写一份，否则会与生命周期命令分叉。
@@ -416,29 +368,13 @@ export async function install(opts: InstallOptions): Promise<InstallResult> {
     socketExists: opts.socketExists,
   });
   if (!prepared.ok) throw new Error(prepared.error);
-  // P1a：与 upgrade 共用同一个「已解析目标发布配置」（验签与 pull/up 同源）。
+  // P1a：与 upgrade 共用同一个「已解析目标发布配置」（pull/up 同源）。
   const plan = await resolveTargetConfig(prepared);
   if (!plan.ok) throw new Error(plan.error);
   const target = plan.target;
   steps.push({ name: "validate", paths: [envFile, composeFile] });
 
-  // ---- 6. verify-images：cosign 缺失/失败必须可见 ----
-  const verify = await verifyImageSignatures(target.env, {
-    runner,
-    cosignAvailable: opts.cosignAvailable ??
-      probeCosign(runner, opts.cosignBin ?? "cosign"),
-    dockerBin: opts.dockerBin,
-    cosignBin: opts.cosignBin,
-    warn,
-  });
-  if (!verify.ok) {
-    const message = verify.error ?? "生产镜像签名校验失败";
-    warn(message);
-    throw new Error(message);
-  }
-  steps.push({ name: "verify-images" });
-
-  // ---- 7. compose pull + up----
+  // ---- 5. compose pull + up----
   const pulled = await runComposeSub(runner, target.composeOptions, ["pull"]);
   emitComposeOutput(io, pulled);
   if (!Array.isArray(pulled) && pulled.code !== 0) {
@@ -459,22 +395,7 @@ export async function install(opts: InstallOptions): Promise<InstallResult> {
   const composeUpCode = wait.code;
   steps.push({ name: "compose-up", paths: [composeFile] });
 
-  // ---- 8. record-metadata：无验签结果时零副作用 ----
-  // `install` **有意不查** `compose ps`：状态机由 `status`/`start`/`stop`
-  // 消费。安装用 `waitForStack` 的退出码表达
-  // "是否真的起来"，不额外查询；下一次 `status` 即可从 `compose ps` 读出真实态。
-  const metadata = await recordDeploymentMetadata({
-    version: target.version,
-    at: opts.now ?? new Date(),
-    verified: verify.digests,
-    backupDir: join(dir, "backups"),
-  });
-  steps.push({
-    name: "record-metadata",
-    paths: metadata.path === null ? [] : [metadata.path],
-  });
-
-  // ---- 8.5 安装二进制 ----
+  // ---- 6. 安装二进制 ----
   // 必须在 register 之前：`registerCommand` 见目标不存在就按"源码运行模式"
   // 跳过注册，于是"安装成功"却没有任何可执行入口。
   // 用 try/catch 而非静默：写不进 `<dir>/bin` 属真实失败，但**不**应让整个
@@ -513,7 +434,6 @@ export async function install(opts: InstallOptions): Promise<InstallResult> {
     steps,
     envFile,
     composeFile,
-    verified: verify.digests,
     composeUpCode,
     registration,
   };

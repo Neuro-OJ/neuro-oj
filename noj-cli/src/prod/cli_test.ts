@@ -212,22 +212,20 @@ Deno.test("接线: uninstall 在非 TTY 下明确报错且零副作用", async (
   }
 });
 
-Deno.test("接线: update 未接线备份时明确失败", async () => {
+Deno.test("接线: update pull 失败时明确失败且不启动服务", async () => {
   const dir = await makeInstallDir();
   try {
     const { runProdUpdate } = await import("./commands/update.ts");
-    // 备份 inject 已由接线层提供；这里让 docker 调用失败以验证"备份失败 → 中止升级"
     const calls: string[] = [];
     const result = await runProdUpdate(dir, [], {
       runner: {
         run(cmd: string, args: string[]) {
           calls.push([cmd, ...args].join(" "));
-          // `pg_dump` 失败 → 备份失败 → 升级必须中止
-          if (args.join(" ").includes("pg_dump")) {
+          if (args.includes("pull")) {
             return Promise.resolve({
               code: 1,
               stdout: "",
-              stderr: "pg_dump failed",
+              stderr: "pull failed",
             });
           }
           return Promise.resolve({ code: 0, stdout: "", stderr: "" });
@@ -236,22 +234,17 @@ Deno.test("接线: update 未接线备份时明确失败", async () => {
           throw new Error("不应 spawn");
         },
       },
+      fetcher: () => Promise.resolve(new Response("unused", { status: 404 })),
       io: { stdout: () => {}, stderr: () => {}, jsonMode: false },
       isTty: () => false,
       processEnv: {},
       processState: undefined,
     } as never);
-    // 升级失败（备份没过）→ 退出码 1；且**不得**执行 pull/up
     assertEquals(result.exitCode, 1, result.error ?? "");
-    assertEquals(
-      calls.some((c) => c.includes(" pull")),
-      false,
-      "备份失败后不得拉取镜像",
-    );
     assertEquals(
       calls.some((c) => c.includes("up -d")),
       false,
-      "备份失败后不得启动服务",
+      "拉取失败后不得启动服务",
     );
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -551,129 +544,20 @@ Deno.test("未实现的 --panel 同样被拒绝（不静默吞掉）", async () 
   rejectUnimplementedProdFlags(["--dir", "/x", "--all", "--yes", "--json"]);
 });
 
-// ── 回归：verify 与 check 完全相同，安全控制没运行 ──
-//
-// `case "verify"` 此前直接调 `runProdCheck`，与 `check`/`config` **完全相同**，
-// 而注释与 help 都写着"比 check 多验签名"。即**一个安全控制报成功却从未运行**，
-// 而运维者会把它当作部署前的保证闸门——比"没有该命令"更糟。
-//
-// `verifyImageSignatures` 早已实现（install/update 都在用），只是 `verify`
-// 命令的接线漏了。
-
-// 覆盖范围说明（诚实标注）：本用例直接调 `runProdVerify`，因此验的是
-// **验签逻辑本身**；把 `dispatchProduction` 的 `case "verify"` 退回
-// `runProdCheck` **不会**让它转红。接线那一层由下面的"verify 与 check 行为可区分"
-// 用例覆盖（它比较两个函数的返回，同样是直接调用，但至少钉住两者不等价）。
-Deno.test("verify 必须真的验签（ENFORCE=true 且无 cosign → 失败）", async () => {
-  const dir = await Deno.makeTempDir();
-  try {
-    const HEX = "a".repeat(64);
-    await Deno.writeTextFile(
-      join(dir, "docker-compose.prod.yml"),
-      "services: {}\n",
-    );
-    await Deno.writeTextFile(
-      join(dir, ".env.prod"),
-      [
-        "NOJ_VERSION=v0.9.5",
-        "DOMAIN=oj.testoj.cn",
-        "APP_URL=https://oj.testoj.cn",
-        "CORS_ALLOWED_ORIGINS=https://oj.testoj.cn",
-        "TRUSTED_PROXIES=172.28.0.0/16",
-        `POSTGRES_PASSWORD=${HEX}`,
-        `REDIS_PASSWORD=${HEX}`,
-        "MINIO_ROOT_USER=nojminio123456",
-        `MINIO_ROOT_PASSWORD=${HEX}`,
-        "S3_ACCESS_KEY=nojs3123456",
-        `S3_SECRET_KEY=${HEX}`,
-        "S3_BUCKET=noj-support-packages",
-        "S3_ENDPOINT=http://minio:9000",
-        "STORAGE_PROVIDER=s3",
-        `JWT_SECRET=${HEX}`,
-        `TFA_ENCRYPTION_KEY=${HEX}`,
-        `NOJ_LLM_SERVICE_TOKEN=${HEX}`,
-        `NOJ_LLM_STORE_KEY=${HEX}`,
-        "EMAIL_PROVIDER=disabled",
-        "JUDGE_ENABLED=false",
-        // 开启强制验签：verify 必须因此失败（找不到 cosign）
-        "NOJ_ENFORCE_IMAGE_SIGNATURES=true",
-        "",
-      ].join("\n"),
-    );
-    await Deno.chmod(join(dir, ".env.prod"), 0o600);
-
-    const { runProdVerify, runProdCheck } = await import("./commands/check.ts");
-    const warn: string[] = [];
-    const deps = {
-      runner: {
-        // **只让 cosign 失败**：`check` 会先跑 compose config；若连它也失败，
-        // 本用例就无法区分"verify 因验签失败"与"两者都因 compose 失败"
-        // （第一版正是如此——断言 check 通过时转红暴露了它）。
-        run: (cmd: string) =>
-          Promise.resolve(
-            cmd.includes("cosign")
-              ? { code: 127, stdout: "", stderr: "not found" }
-              : { code: 0, stdout: "", stderr: "" },
-          ),
-      },
-      io: {
-        write: () => {},
-        readLine: () => Promise.resolve(""),
-        readSecret: () => Promise.resolve(""),
-      },
-      isTty: () => false,
-      processEnv: { NOJ_ENFORCE_IMAGE_SIGNATURES: "true" },
-      err: (t: string) => warn.push(t),
-    };
-    const verified = await runProdVerify(dir, [], deps as never);
-    const checked = await runProdCheck(dir, [], {
-      ...deps,
-      err: undefined,
-    } as never);
-
-    // verify 必须失败（cosign 缺失）
-    assertEquals(
-      verified.exitCode,
-      1,
-      `verify 在 ENFORCE=true 且无 cosign 时必须失败，实得：${verified.message}`,
-    );
-    // check 不验签，故仍通过——这正是两者应有的差异
-    assertEquals(
-      checked.exitCode,
-      0,
-      `check 不验签，应通过，实得：${checked.message}`,
-    );
-  } finally {
-    await Deno.remove(dir, { recursive: true }).catch(() => {});
-  }
-});
-
 // ── 回归：带值旗标未登记 → 旗标的值被当成位置参数 ────────────────
-//
-// `positionals()` 靠一份 `valueTaking` 清单决定"是否跳过下一个 token"。
-// 漏登记会让**旗标的值**被当成位置参数。实测：
-//
-//   backup restore --restore-env /tmp/custom.env snap.nojbackup
-//   → "只支持 .nojbackup 单文件快照：/tmp/custom.env"
-//
-// 即把 `--restore-env` 的**值**当成了快照路径，真正的快照被忽略。
 
 Deno.test("带值旗标的值不得被当成位置参数", async () => {
   const { positionals } = await import("./commands/args.ts");
   // 每种旗标：其值必须被跳过，只留下真正的位置参数
   const cases: [string[], string[]][] = [
-    [["--restore-env", "/tmp/custom.env", "snap.nojbackup"], [
-      "snap.nojbackup",
-    ]],
-    [["--repo", "https://github.com/a/b", "snap.nojbackup"], [
-      "snap.nojbackup",
-    ]],
-    [["--version", "v1.2.3", "snap.nojbackup"], ["snap.nojbackup"]],
+    [["--env-file", "/tmp/custom.env", "core"], ["core"]],
+    [["--repo", "https://github.com/a/b", "core"], ["core"]],
+    [["--version", "v1.2.3", "core"], ["core"]],
     [["--redis-url", "redis://x:6379", "core"], ["core"]],
     [["--socket-path", "/run/s.sock", "core"], ["core"]],
-    [["--older-than", "30", "snap.nojbackup"], ["snap.nojbackup"]],
+    [["--drain-timeout", "30", "core"], ["core"]],
     // `--flag=value` 自带值，不消费下一个 token
-    [["--restore-env=/tmp/x.env", "snap.nojbackup"], ["snap.nojbackup"]],
+    [["--env-file=/tmp/x.env", "core"], ["core"]],
   ];
   for (const [args, expected] of cases) {
     assertEquals(
@@ -682,16 +566,4 @@ Deno.test("带值旗标的值不得被当成位置参数", async () => {
       `positionals(${JSON.stringify(args)}) 应为 ${JSON.stringify(expected)}`,
     );
   }
-});
-
-Deno.test("复审: positionals 不得把 --min-free-mb 的值当位置参数", async () => {
-  const { positionals } = await import("./commands/args.ts");
-  assertEquals(
-    positionals(["--min-free-mb", "999", "snap.nojbackup"]),
-    ["snap.nojbackup"],
-  );
-  assertEquals(
-    positionals(["--retention-days", "7", "--min-free-mb", "1024", "snap"]),
-    ["snap"],
-  );
 });

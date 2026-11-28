@@ -130,10 +130,6 @@ check_release_workflow() {
   grep -q 'needs: verify-release' "$file" || fail "CLI 发布必须等待生产镜像验证"
   grep -q 'deno task test:production' "$file" || fail "CLI 发布缺少生产安装测试"
   grep -q 'sha256sum noj-cli-linux-amd64' "$file" || fail "CLI 发布缺少 SHA-256 校验文件"
-  grep -q 'generate-release-set.ts' "$file" || fail "Release workflow 未从已验证 digest 生成发布集"
-  grep -Eq 'deno run -A --config deno\.json \.\./scripts/release/generate-release-set\.ts' "$file" \
-    || fail "生成发布集必须显式 --config deno.json（Deno 按脚本位置找配置，否则无法解析 @std/path）"
-  grep -q 'release-set.json' "$file" || fail "Release workflow 未上传发布集及校验文件"
   grep -q 'provenance: mode=max' "$file" || fail "Release workflow 未启用 provenance"
   grep -q 'sbom: true' "$file" || fail "Release workflow 未启用 BuildKit SBOM"
   grep -q 'trivy' "$file" || fail "Release workflow 未配置漏洞扫描"
@@ -146,7 +142,6 @@ check_release_workflow() {
     [[ "$line" == *'aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25'* ]] \
       || fail "Release workflow 使用了未经验证的 Trivy Action 版本：$line"
   done <<< "$trivy_refs"
-  grep -q 'cosign' "$file" || fail "Release workflow 未配置镜像签名"
   grep -q 'GH_TOKEN: \${{ github.token }}' "$file" \
     || fail "Release workflow 未向来源证明验证配置 GH_TOKEN"
   if grep -Eq ':[[:space:]]*(latest|beta)(["'"'"'[:space:]]|$)' "$file"; then

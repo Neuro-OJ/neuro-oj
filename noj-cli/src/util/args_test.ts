@@ -28,7 +28,7 @@ Deno.test("levenshtein: 已知距离", () => {
 });
 
 Deno.test("suggestCommand: 近似输入给出建议，过远不给", () => {
-  const known = ["install", "status", "logs", "backup", "verify"];
+  const known = ["install", "status", "logs", "update", "uninstall"];
   assertEquals(suggestCommand("instal", known), "install");
   assertEquals(suggestCommand("statu", known), "status");
   // 距离过远：不应胡乱建议

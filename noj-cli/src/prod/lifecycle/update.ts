@@ -2,14 +2,11 @@
 //
 // `update` 是生产升级的唯一入口，`upgrade` 是别名。固定版本模式取自 `.env.prod`
 // 的 `NOJ_VERSION`（先同步部署文件再升级）；`--latest` 查询资产就绪的稳定
-// Release，归一化比较相等即 no-op（零 compose/备份/写配置），否则先写暂存配置、
+// Release，归一化比较相等即 no-op（零 compose/写配置），否则先写暂存配置、
 // 升级成功后才原子提交。
 //
-// 升级序列：前置校验 → 解析目标配置 → 备份口令 → **备份** → `compose pull` →
-// **验签** → **排空** → 健康等待 → 退出维护 → 记录部署元数据。
-//
-// 备份不可省：`update` 经注入点 {@link UpdateOptions.backup} 调用，未注入即
-// **明确的运行失败**（退出码 1，且尚未 pull/up），绝不静默跳过。
+// 升级序列：前置校验 → 解析目标配置 → `compose pull` →
+// 升级预检 → **排空** → 迁移 → 健康等待 → 退出维护。
 
 import { join } from "@std/path";
 import { emitHuman, emitJson } from "../../output/render.ts";
@@ -25,7 +22,6 @@ import { failed, lifecycleContext } from "./context.ts";
 import { reusableCandidateDir } from "./update-recover.ts";
 import type { ResolvedTargetConfig } from "./target.ts";
 import type { DrainOptions } from "./drain.ts";
-import type { ReleaseSet } from "../release-set.ts";
 import {
   advanceUpgradeState,
   readUpgradeState,
@@ -46,28 +42,14 @@ export interface UpdateOptions extends LifecycleOptions, DrainOptions {
   apiUrl?: string;
   /** Release 元数据下载器；缺省全局 fetch（测试必须注入）。 */
   fetcher?: Fetcher;
-  /** `--passphrase-file`（升级前的备份口令）。 */
-  passphraseFile?: string;
   /** 进程环境快照；缺省 `Deno.env.toObject()`。 */
   processEnv?: Record<string, string>;
-  /** 备份口令新生成时的告警汇聚点。 */
-  warn?: (message: string) => void;
   /** docker 可执行名（`NOJ_DEPLOY_DOCKER_BIN` 的等价）。 */
   dockerBin?: string;
-  /** cosign 可执行名。 */
-  cosignBin?: string;
-  /** cosign 可用性探测（与 install 同语义：缺省经 runner 真实探测）。 */
-  cosignAvailable?: () => Promise<boolean>;
   /** judge socket 存在性探测（`prepareAndCheck` 的注入点）。 */
   socketExists?: (path: string) => Promise<boolean>;
   /** 元数据时间戳（测试注入固定值）。 */
   now?: Date;
-  /**
-   * 升级前备份。
-   *
-   * 必须由调用方注入；缺省返回失败文案。
-   */
-  backup?: (context: UpdateBackupContext) => Promise<UpdateBackupResult>;
   /**
    * `--files-only` 语义的部署文件同步。
    *
@@ -75,35 +57,12 @@ export interface UpdateOptions extends LifecycleOptions, DrainOptions {
    * 重新拉取 compose / example 并 SHA-256 校验，**不动 `.env.prod`**。
    */
   syncFiles?: (context: UpdateSyncContext) => Promise<void>;
-  /** 直接注入已校验的发布集（仅测试/离线调用；生产由 Release 资产下载）。 */
-  releaseSet?: ReleaseSet;
   /** 允许从上一次未完成/失败 checkpoint 重新进入固定升级序列。 */
   recover?: boolean;
   /** checkpoint 路径覆盖点；生产默认为 `<dir>/backups/upgrade-state.json`。 */
   upgradeStatePath?: string;
   /** 显式迁移覆盖点；生产缺省按 migrate → gateway-migrate 顺序执行。 */
   migrate?: (context: UpdateMigrationContext) => Promise<void>;
-}
-
-/** 升级前备份的上下文。 */
-export interface UpdateBackupContext {
-  /** 归一化安装目录。 */
-  dir: string;
-  /** 目标版本（即将升级到的版本）。 */
-  version: string;
-  /** `.env.prod` 路径。 */
-  envFile: string;
-  /** 口令文件路径（可能为空串：尚未解析出）。 */
-  passphraseFile: string;
-}
-
-/** 升级前备份的结果。 */
-export interface UpdateBackupResult {
-  ok: boolean;
-  /** 备份产物路径；未产出时为 null。 */
-  path: string | null;
-  /** 失败文案；成功为 null。 */
-  error: string | null;
 }
 
 /** 部署文件同步的上下文。 */
@@ -126,14 +85,12 @@ export interface UpdateResult extends LifecycleBaseResult {
   from: string;
   /** 目标版本；no-op 时等于 `from`。 */
   to: string;
-  /** 是否 no-op（`--latest` 且已是最新，未重启、未备份、未写配置）。 */
+  /** 是否 no-op（`--latest` 且已是最新，未重启、未写配置）。 */
   noOp: boolean;
   /** 是否走 `--latest` 模式。 */
   latest: boolean;
   /** 是否已同步部署文件。 */
   filesSynced: boolean;
-  /** 备份产物路径；未备份（no-op / 失败前）时为 null。 */
-  backupPath: string | null;
 }
 
 /** `--latest` 且已是最新时的文案。 */
@@ -144,18 +101,14 @@ export function updateSuccessHint(version: string): string {
   return `已升级到最新稳定 Release：${version}`;
 }
 
-/** 未注入升级前备份时的失败文案。 */
-export const UPDATE_BACKUP_UNAVAILABLE_HINT =
-  "升级前备份不可用；为安全起见已中止升级";
-
 /**
  * `update`：两种模式共用同一套升级序列。
  *
  * 编排（**顺序即断言**）：前置校验（零变更）→ `--latest` 解析并比较版本（相等即
- * no-op，零 compose/备份/写配置；否则先写暂存配置）→ 同步部署文件（`.env.prod`
+ * no-op，零 compose/写配置；否则先写暂存配置）→ 同步部署文件（`.env.prod`
  * 不受影响）→ 升级序列 → **仅升级成功后**才提交暂存配置。
  *
- * 退出码：0 成功（含 no-op）；1 运行失败（前置/版本/同步/备份/compose/健康检查/
+ * 退出码：0 成功（含 no-op）；1 运行失败（前置/版本/同步/compose/健康检查/
  * 配置提交/drain 失败）；用法错误 2 由 CLI 层产出。`--json` 时 stdout 只含一个
  * JSON 文档（人类文字全部改道 stderr）。
  * drain exit 失败属**半完成**：提交暂存配置后返回 1 并提示人工 `noj-cli maintain exit`。
@@ -178,7 +131,6 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
       noOp: false,
       latest,
       filesSynced: false,
-      backupPath: null,
     });
   };
 
@@ -242,7 +194,6 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
         to: from,
         latest,
         filesSynced: false,
-        backupPath: null,
       });
     }
   } else {
@@ -253,7 +204,7 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
   // ---- 3. 前置校验与目标配置解析都在升级序列内；暂存配置只在 --latest 有新版时创建 ----
   let staged: string | null = null;
   // --latest 有新版，或 --recover 沿用了 checkpoint 里更高的目标版本时，都要先
-  // 暂存目标版本配置；否则恢复会拿旧 .env.prod 去匹配新发布集。
+  // 暂存目标版本配置；否则恢复会拿旧 .env.prod 去匹配新目标版本。
   if (latest || (recovering && to !== from)) {
     try {
       staged = await stageConfigVersion(envFile, to);
@@ -313,7 +264,7 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
     }
   };
 
-  // ---- 5. 升级序列：解析目标配置 → 备份 → pull → 验签 → 预检 → wait ----
+  // ---- 5. 升级序列：解析目标配置 → pull → 预检 → 排空 → 迁移 → wait ----
   const upgraded = await upgradeWith(
     opts,
     ctx,
@@ -327,7 +278,6 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
     await discardStaged();
     const result = fail(from, to, upgraded.error);
     result.filesSynced = upgraded.filesCommitted === true;
-    result.backupPath = upgraded.backupPath;
     return result;
   }
   const updateCheckpoint = async (
@@ -355,7 +305,6 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
   if (upgraded.drainExitError != null) {
     const result = fail(from, to, upgraded.drainExitError);
     result.filesSynced = upgraded.filesCommitted === true;
-    result.backupPath = upgraded.backupPath;
     await updateCheckpoint("failed", upgraded.drainExitError);
     return result;
   }
@@ -376,7 +325,6 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
     to,
     latest,
     filesSynced: true,
-    backupPath: upgraded.backupPath,
   });
 }
 
@@ -401,7 +349,6 @@ function updatePayload(result: UpdateResult): Record<string, unknown> {
     noOp: result.noOp,
     latest: result.latest,
     filesSynced: result.filesSynced,
-    backupPath: result.backupPath,
     error: result.error,
   };
 }

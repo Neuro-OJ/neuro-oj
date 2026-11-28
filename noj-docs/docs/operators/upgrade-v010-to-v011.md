@@ -12,7 +12,7 @@
 ## 1. 架构背景：为何禁止原地 DDL 升级
 
 1. **迁移 `0116` 与 `0132` 守卫**：`0116_peaceful_gorilla_man.sql` 拒绝存量旧 `U` 型题与旧竞赛数据；`0132_eager_gamma_corps.sql` 要求在空库环境下完成 RBAC 到固定角色的模型切换。
-2. **SHA-256 迁移账本严格比对**：`noj-core` 与 `noj-llm-gateway` 启动时会逐条比对 `drizzle.__drizzle_migrations` 与发布集哈希，任何手工篡改迁移文件、跳过脚本或修改 `_journal.json` 的操作都会阻断服务启动。
+2. **SHA-256 迁移账本严格比对**：`noj-core` 与 `noj-llm-gateway` 启动时会逐条比对 `drizzle.__drizzle_migrations` 与镜像内迁移脚本的 SHA-256 哈希，任何手工篡改迁移文件、跳过脚本或修改 `_journal.json` 的操作都会阻断服务启动。
 3. **只读源库、原子提交、可快速回切**：逻辑迁移器对 `v0.10.6` 源库仅开启 `SET TRANSACTION READ ONLY` 只读事务，绝不改动源库；目标库写入包裹在单个原子事务中，任何外键/约束校验或行数核对失败都会完整回滚，旧库可直接作为回滚兜底。
 
 ---
@@ -55,7 +55,7 @@ DATABASE_URL="$V010_SOURCE_DATABASE_URL" \
 
 ### 步骤 4：初始化全新空 v0.11 目标库（只建 schema）
 
-新建独立的空 PostgreSQL 数据库（**禁止复用源库自身**），只用 `v0.11` 发布集执行 schema 迁移。目标库除迁移自带的 `'global'` 投影哨兵行外必须为空，因此：
+新建独立的空 PostgreSQL 数据库（**禁止复用源库自身**），只用 `v0.11` 镜像执行 schema 迁移。目标库除迁移自带的 `'global'` 投影哨兵行外必须为空，因此：
 
 - Core **只执行 `noj db migrate`**，不要执行 `noj init system`、`dev-setup` 或管理员引导（Root 用户、评测镜像、系统设置都由迁移器从源库带入）；
 - Gateway **必须带 `--schema-only`**：不带该参数的 `db:migrate` 会写入默认配额（`llm_quotas`），迁移器随后会以 `TARGET_NOT_EMPTY` 拒绝。若已误写，可在目标库执行 `DELETE FROM llm_quotas;` 后重试。

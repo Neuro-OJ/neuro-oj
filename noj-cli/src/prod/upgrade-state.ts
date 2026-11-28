@@ -14,9 +14,7 @@ export const UPGRADE_STATE_FILE = "upgrade-state.json";
 
 export const UPGRADE_PHASES = [
   "resolved",
-  "backed_up",
   "pulled",
-  "verified",
   "draining",
   "committing",
   "migrating",
@@ -39,8 +37,6 @@ export interface UpgradeState {
   from: string;
   to: string;
   phase: UpgradePhase;
-  backup_path: string | null;
-  release_set_release: string | null;
   error: string | null;
   updated_at: string;
   /** 本次候选发布文件（安装目录内文件名 + SHA-256）；旧 checkpoint 缺省为空。 */
@@ -64,7 +60,6 @@ export function createUpgradeState(input: {
   from: string;
   to: string;
   now?: Date;
-  releaseSetRelease?: string | null;
 }): UpgradeState {
   validateReleaseTag(input.to);
   if (input.from !== "") validateReleaseTag(input.from);
@@ -75,8 +70,6 @@ export function createUpgradeState(input: {
     from: input.from,
     to: input.to,
     phase: "resolved",
-    backup_path: null,
-    release_set_release: input.releaseSetRelease ?? null,
     error: null,
     updated_at: (input.now ?? new Date()).toISOString(),
     files: [],
@@ -92,8 +85,6 @@ export function advanceUpgradeState(
   patch: Partial<
     Pick<
       UpgradeState,
-      | "backup_path"
-      | "release_set_release"
       | "error"
       | "files"
       | "files_staged_dir"
@@ -123,12 +114,6 @@ export function advanceUpgradeState(
   return {
     ...state,
     phase,
-    backup_path: patch.backup_path === undefined
-      ? state.backup_path
-      : patch.backup_path,
-    release_set_release: patch.release_set_release === undefined
-      ? state.release_set_release
-      : patch.release_set_release,
     error: patch.error === undefined
       ? (phase === "failed" ? state.error : null)
       : patch.error,
@@ -172,15 +157,6 @@ export function validateUpgradeState(value: unknown): UpgradeState {
   if (runId.trim() === "") throw new Error("升级 checkpoint run_id 不能为空");
   if (from !== "") validateReleaseTag(from);
   validateReleaseTag(to);
-  const backupPath = root.backup_path;
-  if (backupPath !== null && typeof backupPath !== "string") {
-    throw new Error("升级 checkpoint backup_path 非法");
-  }
-  const releaseSetRelease = root.release_set_release;
-  if (releaseSetRelease !== null && typeof releaseSetRelease !== "string") {
-    throw new Error("升级 checkpoint release_set_release 非法");
-  }
-  if (releaseSetRelease !== null) validateReleaseTag(releaseSetRelease);
   const error = root.error;
   if (error !== null && typeof error !== "string") {
     throw new Error("升级 checkpoint error 非法");
@@ -233,8 +209,6 @@ export function validateUpgradeState(value: unknown): UpgradeState {
     from,
     to,
     phase,
-    backup_path: backupPath as string | null,
-    release_set_release: releaseSetRelease as string | null,
     error: error as string | null,
     updated_at: updatedAt,
     files,

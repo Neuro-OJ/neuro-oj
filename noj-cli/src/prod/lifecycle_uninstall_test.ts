@@ -155,7 +155,7 @@ Deno.test("uninstall 默认 --yes：down --rmi local、覆盖全 profile、保�
     assert(await pathExists(join(dir, COMPOSE)), "compose 文件必须保留");
     assertStringIncludes(
       stdout.join(""),
-      "数据卷、生产配置、备份和部署目录已保留",
+      "数据卷、生产配置和部署目录已保留",
     );
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -810,7 +810,7 @@ Deno.test("uninstall --json：stdout 只有 JSON 文档，人类文字改道 std
     );
     assertStringIncludes(
       stderr.join(""),
-      "数据卷、生产配置、备份和部署目录已保留",
+      "数据卷、生产配置和部署目录已保留",
     );
     assertEquals(stdout.join("").includes("\x1b["), false);
   } finally {
