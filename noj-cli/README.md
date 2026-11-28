@@ -15,15 +15,18 @@ amd64）。
 
 ## 首次安装
 
-**一键部署**（推荐）：脚本只负责解析版本、下载并校验 `noj-cli` 二进制，然后转交
-`noj-cli install`，安装逻辑全部在 CLI 内。需要 Linux amd64（glibc）、Docker 与
-Compose v2。
+**一键部署**（推荐）：脚本只负责环境检查、解析版本、下载并校验 `noj-cli`
+二进制，然后转交 `noj-cli install`，安装逻辑全部在 CLI 内。需要 Linux amd64
+（glibc）、Docker（服务运行且当前用户可访问）与 Compose v2。
 
 ```bash
 curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh | bash
-# 指定版本与目录，`--` 之后的参数透传给 noj-cli install
+# 指定版本与目录（--ref 与 --version 等价；--repo 可切到镜像/Fork；`--` 之后透传给 noj-cli install）
 curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh \
   | bash -s -- --version v0.11.1 --dir /srv/noj
+# 仅下载校验并安装 <dir>/bin/noj-cli（不执行 install，适合独立 Judge 节点）
+curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh \
+  | bash -s -- --cli-only --dir /srv/noj-judge
 ```
 
 脚本源码见仓库 `deploy/install.sh`；在意供应链时可先下载、核对同目录的

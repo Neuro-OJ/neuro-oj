@@ -16,9 +16,14 @@ Evaluator + Solution 双容器（用后即毁），并把结果写回 Redis。
 ## 独立节点部署
 
 如果评测节点不运行 noj-core、noj-ui 或完整源码仓库，可用 `noj-cli` 的 `judge`
-子命令在独立目录初始化 Worker（**不再需要下载任何安装脚本**）：
+子命令在独立目录初始化 Worker（若宿主机尚未安装 `noj-cli`，可先通过一键脚本的
+`--cli-only` 模式下载并校验到目标目录）：
 
 ```bash
+# 可选：在新评测节点一键下载并校验 noj-cli 到 /srv/noj-judge/bin/noj-cli
+curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh \
+  | bash -s -- --cli-only --dir /srv/noj-judge
+
 # 首次：先准备专用 rootless Docker socket，并检查依赖
 noj-cli judge install-env
 
