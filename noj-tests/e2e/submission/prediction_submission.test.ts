@@ -85,6 +85,11 @@ e2eTest("[e2e/prediction] 创建 prediction 题目并上传 csv 评测", async (
     TEST_PASSWORD,
   );
 
+  const rawImageTag = Deno.env.get("E2E_INPUT_MODES_IMAGE_TAG")?.trim();
+  const evaluatorImage = rawImageTag && rawImageTag !== "latest"
+    ? `noj-evaluator-python:${rawImageTag}`
+    : "noj-evaluator-python";
+
   // 创建 prediction 题目：无 Solution 容器，故省略 runtime_config.solution
   const createRes = await apiPost(
     "/api/v1/domains/main/problems",
@@ -96,9 +101,7 @@ e2eTest("[e2e/prediction] 创建 prediction 题目并上传 csv 评测", async (
       submission_mode: "prediction",
       runtime_config: {
         evaluator: {
-          image: `noj-evaluator-python:${
-            Deno.env.get("E2E_INPUT_MODES_IMAGE_TAG") || "latest"
-          }`,
+          image: evaluatorImage,
           command: buildEvaluatorCommand(),
           time_limit_ms: 15000,
           memory_limit_mb: 256,
