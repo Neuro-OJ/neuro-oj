@@ -33,6 +33,10 @@ on:
 
 permissions:
   contents: read
+  # functional-gate / e2e-gate 通过 workflow_call 复用 ci.yml / e2e.yml，
+  # 两者的 changes job 均声明了 pull-requests: read；调用方必须包含该权限，
+  # 否则 GitHub Actions 在启动期即报 startup_failure。
+  pull-requests: read
   packages: write
   actions: write
   id-token: write
