@@ -379,7 +379,7 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
       v-if="dirtyCount > 0"
       class="flex items-center gap-2 px-4 py-2.5 bg-amber-50 border border-amber-200 rounded text-xs text-amber-800"
     >
-      <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0 text-amber-600" />
+      <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0 text-warning-text" />
       <span class="font-semibold">有未保存的更改（{{ dirtyCount }} 项）</span>
       <span class="text-amber-700">修改后请逐项点击「保存」按钮写入数据库，或点击「放弃」还原。</span>
     </div>
@@ -405,7 +405,7 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
         <UIcon
           :name="emailStatus.configured ? 'i-lucide-mail-check' : 'i-lucide-mail-warning'"
           class="size-4 shrink-0 mt-0.5"
-          :class="emailStatus.configured ? 'text-emerald-600' : 'text-amber-600'"
+          :class="emailStatus.configured ? 'text-success-text' : 'text-warning-text'"
         />
         <div class="flex flex-col gap-2 flex-1 min-w-0">
           <div>

@@ -12,8 +12,10 @@ import {
   formatTime,
   getLanguageLabel,
   getResultDef,
+  getStatusBadgeClass,
   getStatusColor,
   getStatusLabel,
+  getStatusTextClass,
   submissionVersionLabel,
 } from '../../../utils/domain/submission/submissionFormat.ts';
 
@@ -42,6 +44,16 @@ Deno.test('getStatusColor: result 优先，state 回退，未知兜底', () => {
   assertEquals(getStatusColor('finished', 'error'), '#d23f55');
   assertEquals(getStatusColor('pending', null), '#8a8a82');
   assertEquals(getStatusColor('unknown', null), '#7c7c74');
+});
+
+Deno.test('getStatusTextClass / getStatusBadgeClass: 使用语义判定 token，result 优先', () => {
+  assertEquals(getStatusTextClass('finished', 'finished'), 'text-verdict-accepted');
+  assertEquals(getStatusTextClass('finished', 'error'), 'text-verdict-wrong');
+  assertEquals(getStatusTextClass('judging', null), 'text-verdict-judging');
+  assertEquals(getStatusTextClass('unknown', null), 'text-verdict-pending');
+  assertEquals(getStatusBadgeClass('finished', 'finished'), 'bg-verdict-accepted-bg text-verdict-accepted');
+  assertEquals(getStatusBadgeClass('finished', 'error'), 'bg-verdict-wrong-bg text-verdict-wrong');
+  assertEquals(getStatusBadgeClass('pending', null), 'bg-verdict-pending-bg text-verdict-pending');
 });
 
 Deno.test('getStatusLabel: result 优先，state 回退，未知原样返回', () => {

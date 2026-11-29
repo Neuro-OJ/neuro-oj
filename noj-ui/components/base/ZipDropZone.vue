@@ -100,7 +100,7 @@ function onDrop(e: DragEvent) {
         @change="onFileSelect"
       />
     </div>
-    <p v-if="localError" class="flex items-center gap-1.5 text-xs text-red-600">
+    <p v-if="localError" class="flex items-center gap-1.5 text-xs text-error-text">
       <UIcon name="i-lucide-alert-circle" class="size-3" />
       {{ localError }}
     </p>

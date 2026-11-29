@@ -67,7 +67,7 @@ async function handleFile(file: File) {
 
     <p
       v-if="importError"
-      class="px-3.5 py-2.5 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm"
+      class="px-3.5 py-2.5 bg-verdict-wrong-bg border border-error-text/25 rounded-lg text-error-text text-sm"
     >
       {{ importError }}
     </p>

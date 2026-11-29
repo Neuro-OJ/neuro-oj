@@ -149,7 +149,7 @@ useSeoMeta({ title: 'LLM 额度上限 - 实例设置' });
                         />
                         <span class="text-xs text-text-muted shrink-0">{{ field.unit }}</span>
                       </div>
-                      <p v-if="draft[win.key][field.key] === 0" class="text-[11px] text-amber-600">
+                      <p v-if="draft[win.key][field.key] === 0" class="text-[11px] text-warning-text">
                         0 表示禁止调用
                       </p>
                     </div>

@@ -41,9 +41,8 @@ const envBadge = computed(() => {
   const displayLabel = version !== 'unknown' ? `生产环境 · ${version}` : '生产环境';
   return {
     label: displayLabel,
-    dotClass: 'bg-emerald-500',
-    chipClass:
-      'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
+    dotClass: 'bg-signal',
+    chipClass: 'bg-verdict-accepted-bg text-signal-deep border-signal/25',
     title: `生产环境 · ${version} (${commit}) · 构建于 ${formatBuiltAt(buildInfo.value.builtAt)}`,
   };
 });
@@ -99,9 +98,9 @@ const currentBreadcrumb = computed(() => {
         <NuxtLink to="/admin" class="hover:text-primary transition-colors no-underline text-text-muted">
           管理后台
         </NuxtLink>
-        <span class="text-text-muted/50">/</span>
+        <span class="text-text-muted">/</span>
         <span class="text-text-secondary">{{ currentBreadcrumb.group }}</span>
-        <span class="text-text-muted/50">/</span>
+        <span class="text-text-muted">/</span>
         <span class="text-text font-semibold truncate">{{ currentBreadcrumb.label }}</span>
       </nav>
       <span v-if="isMobile" class="text-sm font-semibold text-text sm:hidden truncate">

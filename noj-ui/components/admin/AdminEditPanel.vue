@@ -78,7 +78,7 @@ function onOpenChange(val: boolean) {
       <!-- 乐观锁冲突告警 -->
       <div v-if="conflict" class="rounded-lg bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 flex flex-col gap-2">
         <div class="flex items-center gap-1.5 font-semibold">
-          <UIcon name="i-lucide-alert-triangle" class="size-4 text-amber-600" />
+          <UIcon name="i-lucide-alert-triangle" class="size-4 text-warning-text" />
           <span>检测到并发修改冲突</span>
         </div>
         <p class="text-amber-800 leading-relaxed">

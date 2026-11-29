@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SubmissionListItem } from '~/utils/domain/submission/submissionFormat'
-import { formatScore, formatTime, getStatusColor, getStatusLabel } from '~/utils/domain/submission/submissionFormat'
+import { formatScore, formatTime, getStatusLabel, getStatusTextClass } from '~/utils/domain/submission/submissionFormat'
 
 /**
  * 「我的提交」卡片（#511，右栏）。
@@ -73,7 +73,7 @@ watch(
       <span class="flex flex-col gap-0.5">
         <span
           class="text-xs font-semibold"
-          :style="{ color: getStatusColor(latest.status, latest.result?.status) }"
+          :class="getStatusTextClass(latest.status, latest.result?.status)"
         >
           {{ getStatusLabel(latest.status, latest.result?.status) }}
         </span>

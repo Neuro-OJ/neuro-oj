@@ -229,7 +229,7 @@ async function handleDelete() {
 
       <!-- 全版本安全警告 -->
       <div v-if="showAllVersionsWarning" class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
-        <p class="font-semibold mb-1 flex items-center gap-1.5"><UIcon name="i-lucide-triangle-alert" class="size-3.5 text-amber-600" />安全风险提示</p>
+        <p class="font-semibold mb-1 flex items-center gap-1.5"><UIcon name="i-lucide-triangle-alert" class="size-3.5 text-warning-text" />安全风险提示</p>
         <p>选择"所有版本"将允许该镜像的所有版本标签（如 <code>:latest</code>、<code>:dev</code> 等）。</p>
         <p class="mt-1">请仅在完全信任该镜像所有版本的情况下使用此选项。</p>
       </div>
