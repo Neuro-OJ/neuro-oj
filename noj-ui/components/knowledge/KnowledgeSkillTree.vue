@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /**
- * 知识图谱轻量技能树视图（左栏领域总览导航 + 右侧全图/单领域 DAG 画布）：
- * - 左侧栏集中展示全图完成度、节点搜索定位与 14 领域进度列表，消除顶部冗余横条；
- * - 右侧支持「全图总览」（可拖拽、触控板平移/缩放、小地图、全屏、跨领域依赖链高亮）
- *   与「单领域精读 DAG」一键切换；
- * - 严格使用 Precision Instrument 设计 Token（Signal 绿 / Primary 蓝 / Neutral 灰 / 6px 圆角）。
+ * 知识图谱轻量技能树视图（左栏 GitHub Actions 风格折叠树 + 右侧宏观总览 / 单领域 DAG）：
+ * - 左侧导航栏集中提供「全图总览」、搜索定位与 14 领域可折叠知识点树；
+ * - 右侧总览只展示 14 个领域聚合卡片与圆角折线管道（不平铺 181 个微型盒子），
+ *   点击「展开知识点」可就地展开或切入单领域精读 DAG；
+ * - 严格使用 Nuxt UI `U*` 基础控件与 Precision Instrument 设计 Token。
  */
 import { computed, nextTick, ref, watch } from 'vue';
 import KnowledgeGlobalOverview from '~/components/knowledge/KnowledgeGlobalOverview.vue';
 import type { KnowledgeGraph, KnowledgeRecommendation, MasteryItem } from '~/utils/domain/education/knowledge';
 import {
+  buildOrthogonalPipelinePath,
   buildSkillTreeLayout,
   type SkillTreeNodeLayout,
   type SkillTreeNodeStatus,
@@ -46,6 +47,7 @@ const hoveredNodeId = ref<string | null>(null);
 const viewMode = ref<'overview' | 'area'>('overview');
 const selectedAreaId = ref('');
 const focusedAreaId = ref<string | null>(null);
+const expandedSidebarAreas = ref<Set<string>>(new Set());
 const searchQuery = ref('');
 const searchFocused = ref(false);
 const overviewRef = ref<InstanceType<typeof KnowledgeGlobalOverview> | null>(null);
@@ -69,6 +71,39 @@ const areaNameMap = computed(() => {
   const map = new Map<string, string>();
   for (const area of props.graph?.areas ?? []) {
     map.set(area.id, area.name);
+  }
+  return map;
+});
+
+const nodesByArea = computed(() => {
+  const map = new Map<string, Array<{ id: string; name: string; status: SkillTreeNodeStatus }>>();
+  if (!props.graph) return map;
+  const normSyllabus = selectedSyllabus.value.toLowerCase();
+  for (const node of props.graph.nodes) {
+    if (
+      normSyllabus !== 'all' &&
+      (!node.syllabus || !node.syllabus.some((tag) => tag.toLowerCase() === normSyllabus))
+    ) {
+      continue;
+    }
+    if (onlyWithProblems.value) {
+      const count = node.problem_count ?? masteryByNode.value.get(node.id)?.problem_count ?? 0;
+      if (count <= 0) continue;
+    }
+    const mastery = masteryByNode.value.get(node.id);
+    let status: SkillTreeNodeStatus = 'locked';
+    if (mastery?.state === 'mastered') status = 'mastered';
+    else if (placedSet.value.has(node.id)) status = 'placed';
+    else if (mastery?.state === 'learning') status = 'learning';
+    else if (recommendedSet.value.has(node.id)) status = 'recommended';
+    else if (
+      node.requires.every((req) => masteryByNode.value.get(req)?.state === 'mastered' || placedSet.value.has(req))
+    ) {
+      status = 'available';
+    }
+    const list = map.get(node.area) ?? [];
+    list.push({ id: node.id, name: node.name, status });
+    map.set(node.area, list);
   }
   return map;
 });
@@ -115,6 +150,13 @@ const searchResults = computed(() => {
     })
     .slice(0, 8);
 });
+
+function toggleSidebarArea(areaId: string) {
+  const next = new Set(expandedSidebarAreas.value);
+  if (next.has(areaId)) next.delete(areaId);
+  else next.add(areaId);
+  expandedSidebarAreas.value = next;
+}
 
 function openOverview() {
   viewMode.value = 'overview';
@@ -180,6 +222,13 @@ const layout = computed(() =>
     placedNodeIds: placedSet.value,
     recommendedIds: recommendedSet.value,
   })
+);
+
+const singleAreaEdges = computed(() =>
+  layout.value.edges.map((edge) => ({
+    ...edge,
+    orthoPath: buildOrthogonalPipelinePath(edge.x1, edge.y1, edge.x2, edge.y2),
+  }))
 );
 
 const activeNodeLayout = computed<SkillTreeNodeLayout | null>(() => {
@@ -285,7 +334,7 @@ function badgeClass(status: SkillTreeNodeStatus): string {
       <div>
         <h2 id="skill-tree-heading" class="text-lg font-semibold text-text">AI 知识技能树</h2>
         <p class="text-xs text-text-secondary">
-          左侧按 14 领域总览进度与定位，右侧自由平移缩放全图或切换单领域精读。
+          左侧按 14 领域折叠浏览或搜索，右侧总览呈现领域依赖脉络，按需展开或切入单领域图谱。
         </p>
       </div>
 
@@ -342,14 +391,13 @@ function badgeClass(status: SkillTreeNodeStatus): string {
       </span>
     </div>
 
-    <!-- 主体：左侧领域总览导航栏 + 右侧交互画布 -->
-    <div class="grid gap-3 lg:grid-cols-[264px_minmax(0,1fr)] lg:items-start">
-      <!-- 左侧栏：全局进度 + 搜索 + 14 领域进度列表 -->
+    <!-- 主体：左侧折叠领域树 + 右侧宏观总览/单领域图谱 -->
+    <div class="grid gap-3 lg:grid-cols-[272px_minmax(0,1fr)] lg:items-start">
       <aside
-        class="flex flex-col overflow-hidden rounded-[6px] border border-border bg-bg-panel lg:max-h-[666px]"
+        class="flex flex-col overflow-hidden rounded-[6px] border border-border bg-bg-panel lg:max-h-[622px]"
         data-testid="overview-area-sidebar"
       >
-        <!-- 全局进度遥测 -->
+        <!-- 全局进度与搜索 -->
         <div class="space-y-2 border-b border-border p-3">
           <div class="flex items-center justify-between text-xs">
             <span class="font-semibold text-text">全图进度</span>
@@ -372,8 +420,7 @@ function badgeClass(status: SkillTreeNodeStatus): string {
             </span>
           </div>
 
-          <!-- 节点搜索框 -->
-          <div class="relative pt-1">
+          <div class="relative pt-0.5">
             <UInput
               v-model="searchQuery"
               type="search"
@@ -410,7 +457,7 @@ function badgeClass(status: SkillTreeNodeStatus): string {
           </div>
         </div>
 
-        <!-- 全图总览入口 + 14 领域滚动列表 -->
+        <!-- 左侧可折叠领域树（类 GitHub Actions 左栏 Summary + Job Groups） -->
         <div
           class="flex-1 divide-y divide-border/70 overflow-y-auto"
           role="tablist"
@@ -425,85 +472,116 @@ function badgeClass(status: SkillTreeNodeStatus): string {
             :variant="viewMode === 'overview' && focusedAreaId === null ? 'soft' : 'ghost'"
             size="xs"
             block
-            class="justify-between rounded-none px-3 py-2 text-left font-medium"
+            class="justify-between rounded-none px-3 py-2 text-left"
             data-testid="skill-area-tab-overview"
             @click="openOverview()"
           >
-            <span>全图总览（适配全部）</span>
+            <span class="font-semibold">全图总览</span>
             <span class="text-[11px] tabular-nums opacity-80">{{ areas.length }} 域</span>
           </UButton>
 
           <div
             v-for="area in areas"
             :key="area.id"
-            class="px-3 py-2 transition-colors"
+            class="transition-colors"
             :class="(viewMode === 'area' && selectedAreaId === area.id) ||
                 (viewMode === 'overview' && focusedAreaId === area.id)
-              ? 'bg-primary-bg/60'
-              : 'hover:bg-bg-sunken/50'"
+              ? 'bg-primary-bg/50'
+              : 'hover:bg-bg-sunken/40'"
             :data-testid="`overview-area-card-${area.id}`"
           >
-            <div class="flex items-center justify-between gap-2">
-              <UButton
-                type="button"
-                :color="(viewMode === 'area' && selectedAreaId === area.id) ||
-                    (viewMode === 'overview' && focusedAreaId === area.id)
-                  ? 'primary'
-                  : 'neutral'"
-                variant="link"
-                size="xs"
-                class="min-w-0 flex-1 justify-start truncate p-0 text-left font-semibold"
-                :title="`${area.name}（点击在总览中聚焦）`"
-                @click="focusAreaInOverview(area.id)"
-              >
-                {{ area.name }}
-              </UButton>
-              <span class="shrink-0 text-[11px] font-medium text-text-secondary tabular-nums">
-                {{ area.masteredCount + area.placedCount }}/{{ area.totalNodes }}
-              </span>
-            </div>
-
-            <div class="mt-1.5 flex h-1 overflow-hidden rounded-full bg-bg-sunken">
-              <div
-                class="h-full bg-signal"
-                :style="{ width: areaSegmentWidth(area.masteredCount, area.totalNodes) }"
-              />
-              <div
-                class="h-full bg-primary"
-                :style="{ width: areaSegmentWidth(area.placedCount + area.learningCount, area.totalNodes) }"
-              />
-            </div>
-
-            <div class="mt-1.5 flex items-center justify-between gap-1 text-[10px] text-text-muted tabular-nums">
-              <span class="inline-flex items-center gap-1.5 truncate">
-                <span v-if="area.avgAbility !== null" class="font-medium text-text-secondary">
-                  均分 {{ area.avgAbility }}
+            <div class="px-2.5 py-2">
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] text-[10px] text-text-muted hover:bg-bg-sunken hover:text-text"
+                  :aria-expanded="expandedSidebarAreas.has(area.id)"
+                  :title="expandedSidebarAreas.has(area.id) ? '收起知识点' : '展开知识点'"
+                  @click="toggleSidebarArea(area.id)"
+                >
+                  {{ expandedSidebarAreas.has(area.id) ? '▾' : '▸' }}
+                </button>
+                <UButton
+                  type="button"
+                  :color="(viewMode === 'area' && selectedAreaId === area.id) ||
+                      (viewMode === 'overview' && focusedAreaId === area.id)
+                    ? 'primary'
+                    : 'neutral'"
+                  variant="link"
+                  size="xs"
+                  class="min-w-0 flex-1 justify-start truncate p-0 text-left font-semibold"
+                  :title="`${area.name}（点击在总览中聚焦）`"
+                  @click="focusAreaInOverview(area.id)"
+                >
+                  {{ area.name }}
+                </UButton>
+                <span class="shrink-0 text-[11px] font-medium text-text-secondary tabular-nums">
+                  {{ area.masteredCount + area.placedCount }}/{{ area.totalNodes }}
                 </span>
-                <span v-else>题 {{ area.availableProblems }}</span>
-                <span v-if="area.reviewCount > 0" class="text-verdict-partial">
-                  复习 {{ area.reviewCount }}
-                </span>
-              </span>
+              </div>
 
-              <UButton
-                type="button"
-                role="tab"
-                :aria-selected="viewMode === 'area' && selectedAreaId === area.id"
-                color="primary"
-                :variant="viewMode === 'area' && selectedAreaId === area.id ? 'solid' : 'ghost'"
-                size="xs"
-                class="shrink-0 px-1.5 py-0.5 text-[10px]"
-                :data-testid="`skill-area-tab-${area.id}`"
-                @click="openArea(area.id)"
-              >
-                单域 {{ area.masteredCount + area.placedCount }}/{{ area.totalNodes }}
-              </UButton>
+              <div class="mt-1.5 flex h-1 overflow-hidden rounded-full bg-bg-sunken pl-5">
+                <div
+                  class="h-full bg-signal"
+                  :style="{ width: areaSegmentWidth(area.masteredCount, area.totalNodes) }"
+                />
+                <div
+                  class="h-full bg-primary"
+                  :style="{ width: areaSegmentWidth(area.placedCount + area.learningCount, area.totalNodes) }"
+                />
+              </div>
+
+              <div class="mt-1.5 flex items-center justify-between gap-1 pl-5 text-[10px] text-text-muted tabular-nums">
+                <span class="inline-flex items-center gap-1.5 truncate">
+                  <span v-if="area.avgAbility !== null" class="font-medium text-text-secondary">
+                    均分 {{ area.avgAbility }}
+                  </span>
+                  <span v-else>题 {{ area.availableProblems }}</span>
+                  <span v-if="area.reviewCount > 0" class="text-verdict-partial">
+                    复习 {{ area.reviewCount }}
+                  </span>
+                </span>
+
+                <UButton
+                  type="button"
+                  role="tab"
+                  :aria-selected="viewMode === 'area' && selectedAreaId === area.id"
+                  color="primary"
+                  :variant="viewMode === 'area' && selectedAreaId === area.id ? 'solid' : 'ghost'"
+                  size="xs"
+                  class="shrink-0 px-1.5 py-0.5 text-[10px]"
+                  :data-testid="`skill-area-tab-${area.id}`"
+                  @click="openArea(area.id)"
+                >
+                  单域 {{ area.masteredCount + area.placedCount }}/{{ area.totalNodes }}
+                </UButton>
+              </div>
             </div>
+
+            <!-- 展开后的侧栏子节点清单 -->
+            <ul
+              v-if="expandedSidebarAreas.has(area.id)"
+              class="border-t border-border/50 bg-bg-sunken/30 py-1 pl-7 pr-2"
+            >
+              <li
+                v-for="child in nodesByArea.get(area.id) ?? []"
+                :key="child.id"
+              >
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-1.5 rounded-[4px] px-1.5 py-1 text-left text-[11px] text-text-secondary hover:bg-bg-panel hover:text-text"
+                  @click="jumpToSearchHit(child.id, area.id)"
+                >
+                  <span class="size-1.5 shrink-0 rounded-full" :class="statusDotClass(child.status)" />
+                  <span class="truncate">{{ child.name }}</span>
+                </button>
+              </li>
+            </ul>
           </div>
         </div>
       </aside>
 
-      <!-- 右侧主画布区：全图总览 OR 单领域精读 -->
+      <!-- 右侧主画布：宏观 14 领域总览 OR 单领域精读 DAG -->
       <div class="min-w-0">
         <KnowledgeGlobalOverview
           v-if="viewMode === 'overview'"
@@ -530,7 +608,7 @@ function badgeClass(status: SkillTreeNodeStatus): string {
         >
           <div class="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
             <span class="font-semibold text-text">
-              {{ areaNameMap.get(selectedAreaId) ?? selectedAreaId }} · 单领域拓扑
+              {{ areaNameMap.get(selectedAreaId) ?? selectedAreaId }} · 单领域图谱
             </span>
             <UButton
               type="button"
@@ -552,7 +630,7 @@ function badgeClass(status: SkillTreeNodeStatus): string {
           </div>
           <div
             v-else
-            class="h-[620px] overflow-auto bg-bg-sunken/40"
+            class="h-[580px] overflow-auto bg-bg-sunken/45"
           >
             <div
               class="relative"
@@ -565,14 +643,34 @@ function badgeClass(status: SkillTreeNodeStatus): string {
                 aria-hidden="true"
               >
                 <path
-                  v-for="edge in layout.edges"
+                  v-for="edge in singleAreaEdges"
                   :key="edge.id"
-                  :d="edge.path"
+                  :d="edge.orthoPath"
                   fill="none"
                   :stroke="isEdgeHighlighted(edge.fromId, edge.toId) ? 'var(--c-primary)' : 'var(--c-border-strong)'"
-                  :stroke-width="isEdgeHighlighted(edge.fromId, edge.toId) ? 2 : 1.25"
-                  :stroke-opacity="hoveredNodeId && !isEdgeHighlighted(edge.fromId, edge.toId) ? 0.25 : 0.85"
+                  :stroke-width="isEdgeHighlighted(edge.fromId, edge.toId) ? 2.2 : 1.5"
+                  :stroke-opacity="hoveredNodeId && !isEdgeHighlighted(edge.fromId, edge.toId) ? 0.22 : 0.85"
                 />
+                <template v-for="item in layout.nodes" :key="`port-${item.node.id}`">
+                  <circle
+                    v-if="item.requiresInArea.length > 0"
+                    :cx="item.x"
+                    :cy="item.y + item.height / 2"
+                    r="3.5"
+                    fill="var(--c-bg-panel)"
+                    stroke="var(--c-border-strong)"
+                    stroke-width="1.5"
+                  />
+                  <circle
+                    v-if="item.dependentsInArea.length > 0"
+                    :cx="item.x + item.width"
+                    :cy="item.y + item.height / 2"
+                    r="3.5"
+                    fill="var(--c-bg-panel)"
+                    stroke="var(--c-border-strong)"
+                    stroke-width="1.5"
+                  />
+                </template>
               </svg>
 
               <NuxtLink
