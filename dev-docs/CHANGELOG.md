@@ -12,7 +12,7 @@
 
 ---
 
-## [0.12.0] - 2026-11-28
+## [0.12.0] - 2026-11-29
 
 ### 升级须知（破坏性）
 
@@ -26,14 +26,25 @@
   [从 v0.10.6 逻辑升级至 v0.11](../noj-docs/docs/operators/upgrade-v010-to-v011.md)
   走逻辑迁移路径。
 - **数据库迁移**：Core 新增 `0145`（删除 `education_outbox` 并把未完成事件迁入
-  `background_tasks`）、`0146`（`user_knowledge_placements`）与 `0147`
-  （`user_knowledge_mastery` 能力分与遗忘衰减列）；Gateway 新增
-  `20261124141600`（`llm_user_providers`）。升级前请先完成备份，升级时确保
-  Core 与 Gateway 均执行 `db:migrate`。
-- **Judge 收敛为单本地 Docker OI 后端**：移除 Wasmtime/WASI 与远程 `go-judge`
-  OI 后端，移除 Redis `SETNX` 三池资源配置锁（改用 Worker 本地并发信号量
-  `MAX_CONCURRENT_JUDGES`），并移除 `noj-cli judge reset-config` 与旧 `oi-wasm`
-  队列配置（#813）。
+  `background_tasks`）、`0146`（`user_knowledge_placements`）、`0147`
+  （`user_knowledge_mastery` 能力分与遗忘衰减列）、`0148`（外部评测机节点
+  `judge_nodes` / `judge_node_grants` / `domain_judge_policies` /
+  `judge_task_leases` 与 `evaluation_attempts.judge_node_id`）、`0149`
+  （`judge_nodes.slug` ASCII 唯一标识约束）与 `0150`（`judge_task_leases`
+  活跃 `run_id` 唯一索引）；Gateway 新增 `20261124141600`（`llm_user_providers`）。
+  升级前请先完成备份，升级时确保 Core 与 Gateway 均执行 `db:migrate`。
+- **Judge 切换为统一 HTTP Agent、收敛单 Docker OI 后端并解耦官方运行时镜像**：
+  - 移除 Wasmtime/WASI 与远程 `go-judge` OI 后端、Redis `SETNX` 三池资源配置锁
+    及 `oi-wasm` 队列配置（#813）；
+  - 移除 `noj-judge` Redis 直连、Rootless Docker 限制与 `noj-cli judge` 独立运维套件，
+    内置与外部自建评测机统一经 `/api/v1/judge-agent/*` 与 PostgreSQL 租约调度接入，
+    内置 Judge 由部署流程自动生成并校验 `NOJ_BUILTIN_JUDGE_TOKEN`（#819）；
+  - 官方 4 枚评测运行时镜像（`noj-oi-cpp`、`noj-evaluator-python`、
+    `noj-solution-python`、`noj-solution-ai`）从主站 `release.yml` 解耦至独立工作流
+    `release-judge-runtime-images.yaml`，版本由 `noj-judge/RUNTIME_IMAGE_VERSION`
+    （当前为 `v0.12.0`）与 `NOJ_OFFICIAL_IMAGE_VERSION` 统一管控且仅允许严格正式版
+    SemVer（安装 `-rc` 预发布版本时需在 `.env.prod` 显式配置
+    `NOJ_OFFICIAL_IMAGE_VERSION=v0.12.0`）。
 - **`noj-cli` 运维命令与发布资产精简**：移除自定义 `.nojbackup` 加密备份子系统
   （`backup` 系列命令）与多阶段 `rollback` 状态机，改为标准 `pg_dump` + MinIO
   `mc mirror` / `restic` 运维方案（#788、#815）。
@@ -68,9 +79,15 @@
 - **高密度终端风格黑白双主题与域首页卡片**：题库、提交、比赛、题单、榜单重构为
   紧凑单行表格与等宽数字，提供默认深色与浅色两套终端风格主题（`noj-theme` Cookie
   SSR 写入，首屏无闪烁，#796）；域首页新增推荐题目、近期比赛与公开题单卡片（#805）。
-- **知识图谱技能树 DAG 与轻量级 Elo 能力分**：新增全图交互式 DAG 技能树、30 篇核心
-  节点讲解、摸底定位与一键标熟，升级为轻量级 Elo 能力分与读时遗忘衰减模型
-  （#795、#806）。
+- **外部评测机 HTTP Agent 多域授权、队列溯源与两阶段镜像预热**：支持域专属评测机
+  免审批即建即用、多域双向同意共享与平台通用兜底；评测队列展示 `[评测机 slug] @ [来源]`
+  溯源标识并对齐正式提交与自测行；支持 `NOJ_NEXT_OFFICIAL_IMAGE_VERSION` /
+  `NOJ_NEXT_OFFICIAL_IMAGE_DEADLINE` 两阶段零停机预热横幅与后台一键拉取/清理命令
+  （#819）。
+- **知识图谱宏观管线总览、技能树 DAG、Elo 能力分与首页能力雷达图**：新增全图交互式
+  DAG 技能树、30 篇核心节点讲解、摸底定位与一键标熟，升级为轻量级 Elo 能力分与读时
+  遗忘衰减模型（#795、#806）；重构宏观总览为 6 列管线图与左侧折叠树，并在登录后主页
+  展示个人 Elo Rating、站内真实百分位与能力雷达图（#821）。
 - **产物分层保留、沙箱对抗测试与竞赛防作弊**：补充沙箱逃逸对抗测试与模拟赛压测套件
   （#791），新增分层产物保留策略与竞赛代码相似度防作弊引擎（#801）。
 
@@ -85,10 +102,12 @@
   `_journal.json` 与最新迁移 SQL，不再全量哈希历史迁移文件（#815）。
 - **前端架构与工程门禁提速**：完成 UI 目录按领域重组、按需代码高亮、SSR 路由收口与
   设置页拆解（#785、#802），并大幅精简提速 CI / E2E / Security 流水线与仓库门禁
-  （#804、#808）。
+  （#804、#808、#823）。
 
 ### 修复
 
+- **修复亮色模式对比度与样式串色**：修复亮色模式文字对比度、Nuxt UI 状态色映射与深色
+  串色问题，并清理个人主页已通过题目区块残留标记（#822）。
 - **全站排行榜与签到活跃榜恢复可访问**：迁到新地址 `/leaderboard`（v0.11.0 把
   `/ranking` 301 到了 `/d/main/rankings`，浏览器可能已缓存）；未缓存的
   `/ranking` 转到新地址，个人主页「全站排名」与域排行榜页均链接到它（#726）。
