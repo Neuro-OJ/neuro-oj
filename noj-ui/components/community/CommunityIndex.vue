@@ -457,7 +457,7 @@ onMounted(() => {
           <p class="mt-1 text-xs text-text-muted">当前关联题目：{{ problemQuery || '未选择' }}（可手动输入题目 ID）</p>
         </div>
         <USelect v-if="activeType === 'discussion'" v-model="boardId" :items="boards.map((b) => ({ label: b.name, value: b.id }))" class="mb-3 w-full" :placeholder="boards.length ? '选择板块' : '暂无可用板块'" />
-        <p v-if="boardError" class="mb-3 text-xs text-red-600">{{ boardError }}</p>
+        <p v-if="boardError" class="mb-3 text-xs text-error-text">{{ boardError }}</p>
         <p v-if="config?.under_review" class="mb-3 rounded border border-yellow-200 bg-yellow-50 px-3 py-2 text-xs text-yellow-800">
           新账号内容需经审核后公开：提交后仅你与审核员可见，审核通过会出现在列表中。
         </p>

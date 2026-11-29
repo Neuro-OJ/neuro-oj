@@ -444,7 +444,7 @@ await load()
 
     <!-- 未保存更改标识（明确提示 + 保存/放弃） -->
     <div v-if="hasUnsaved" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 bg-amber-50 border border-amber-200 rounded-lg">
-      <UIcon name="i-lucide-triangle-alert" class="size-4 text-amber-600 shrink-0" />
+      <UIcon name="i-lucide-triangle-alert" class="size-4 text-warning-text shrink-0" />
       <span class="text-sm font-medium text-amber-800">有未保存的更改</span>
       <div class="ml-auto flex items-center gap-2">
         <UButton size="xs" color="primary" :loading="savingAll" @click="saveAll">保存更改</UButton>
@@ -586,7 +586,7 @@ await load()
                 <p class="font-medium">{{ s.user_id }}</p>
                 <p class="text-xs text-text-secondary">{{ s.reason }} · {{ s.expires_at ? `截止 ${s.expires_at}` : '永久' }}</p>
               </div>
-              <UButton color="primary" variant="outline" class="text-xs text-red-600" :disabled="revokingId !== null" @click="revokeSanction(s)">{{ revokingId === s.id ? '处理中…' : '撤销' }}</UButton>
+              <UButton color="error" variant="outline" class="text-xs" :disabled="revokingId !== null" @click="revokeSanction(s)">{{ revokingId === s.id ? '处理中…' : '撤销' }}</UButton>
             </li>
           </ul>
           <p class="mt-4 text-sm font-medium">用户处罚历史</p>

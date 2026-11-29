@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import MarkdownRenderer from '~/components/shared/MarkdownRenderer.vue';
-import { getStatusColor, getStatusLabel } from '~/utils/domain/submission/submissionFormat';
+import { getStatusBadgeClass, getStatusLabel } from '~/utils/domain/submission/submissionFormat';
 import type { EditorTheme } from '~/composables/useEditorTheme';
 import type { PolledSubmission } from '~/composables/useSubmissionPolling';
 import type { PolledSelfTest } from '~/composables/useSelfTestPolling';
@@ -183,7 +183,7 @@ function formatElapsed(iso: string) {
               <div class="flex items-center justify-between mb-2">
                 <span
                   class="inline-flex items-center gap-1 text-11px px-2 py-0.5 rounded font-semibold"
-                  :style="{ background: getStatusColor(sub.status, sub.result?.status) + '22', color: getStatusColor(sub.status, sub.result?.status) }"
+                  :class="getStatusBadgeClass(sub.status, sub.result?.status)"
                 >
               <UIcon name="i-lucide-loader-2" class="animate-spin size-[10px]" v-if="sub.status === 'pending' || sub.status === 'judging'"/>
               {{ getStatusLabel(sub.status, sub.result?.status) }}
@@ -240,7 +240,7 @@ function formatElapsed(iso: string) {
               <div class="flex items-center justify-between mb-1">
                 <span
                   class="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded font-medium"
-                  :style="{ background: getStatusColor(sub.status, sub.result?.status) + '18', color: getStatusColor(sub.status, sub.result?.status) }"
+                  :class="getStatusBadgeClass(sub.status, sub.result?.status)"
                 >
               {{ getStatusLabel(sub.status, sub.result?.status) }}
             </span>
@@ -278,10 +278,7 @@ function formatElapsed(iso: string) {
             <div class="flex items-center justify-between">
               <span
                 class="inline-flex items-center gap-1 text-11px px-2 py-0.5 rounded font-semibold"
-                :style="{
-              background: getStatusColor(selfTest.status, selfTest.result_status) + '22',
-              color: getStatusColor(selfTest.status, selfTest.result_status),
-            }"
+                :class="getStatusBadgeClass(selfTest.status, selfTest.result_status)"
               >
             <UIcon name="i-lucide-loader-2" class="animate-spin size-[10px]" v-if="selfTest.status === 'pending' || selfTest.status === 'judging'" />
             {{ getStatusLabel(selfTest.status, selfTest.result_status) }}

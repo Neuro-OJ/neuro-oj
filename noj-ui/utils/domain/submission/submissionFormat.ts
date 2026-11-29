@@ -111,6 +111,46 @@ export function getStatusColor(
   return statusColors[status] || '#7c7c74';
 }
 
+const statusTextClasses: Record<string, string> = {
+  pending: 'text-verdict-pending',
+  judging: 'text-verdict-judging',
+  finished: 'text-verdict-accepted',
+  error: 'text-verdict-wrong',
+};
+
+const statusBadgeTokenClasses: Record<string, string> = {
+  pending: 'bg-verdict-pending-bg text-verdict-pending',
+  judging: 'bg-verdict-judging-bg text-verdict-judging',
+  finished: 'bg-verdict-accepted-bg text-verdict-accepted',
+  error: 'bg-verdict-wrong-bg text-verdict-wrong',
+};
+
+/**
+ * 获取状态文字的语义主题类名（随深浅主题与编辑器局部主题自动切换，满足 WCAG AA）。
+ */
+export function getStatusTextClass(
+  status: string,
+  resultStatus: string | undefined | null,
+): string {
+  if (resultStatus && statusTextClasses[resultStatus]) {
+    return statusTextClasses[resultStatus];
+  }
+  return statusTextClasses[status] || 'text-verdict-pending';
+}
+
+/**
+ * 获取状态徽章的语义主题类名（底色 + 文字均走主题 token）。
+ */
+export function getStatusBadgeClass(
+  status: string,
+  resultStatus: string | undefined | null,
+): string {
+  if (resultStatus && statusBadgeTokenClasses[resultStatus]) {
+    return statusBadgeTokenClasses[resultStatus];
+  }
+  return statusBadgeTokenClasses[status] || 'bg-verdict-pending-bg text-verdict-pending';
+}
+
 /**
  * 获取状态标签的文字。
  * 优先使用 result.status 的标签，回退到提交流 state 的标签。
@@ -136,9 +176,9 @@ export const difficultyLabels: Record<string, string> = {
  * 难度徽章配色（与 DifficultyBadge 组件语义一致）。
  */
 export const difficultyBadgeColors: Record<string, string> = {
-  easy: 'bg-green-100 text-green-700',
-  medium: 'bg-yellow-100 text-yellow-700',
-  hard: 'bg-red-100 text-red-700',
+  easy: 'bg-verdict-accepted-bg text-verdict-accepted',
+  medium: 'bg-verdict-partial-bg text-verdict-partial',
+  hard: 'bg-verdict-wrong-bg text-verdict-wrong',
 };
 
 /**
@@ -214,17 +254,17 @@ export function getResultDef(status: string | undefined): ResultDef {
  * 评测判定的 Tailwind 样式类。
  */
 export const verdictClasses: Record<string, string> = {
-  accepted: 'bg-green-50 border border-green-200 text-green-700',
-  se: 'bg-red-50 border border-red-200 text-red-800',
+  accepted: 'bg-verdict-accepted-bg border border-signal/25 text-verdict-accepted',
+  se: 'bg-verdict-wrong-bg border border-error-text/25 text-verdict-wrong',
 };
 
 /**
  * 提交状态徽章的 Tailwind 样式类。
  */
 export const statusBadgeColors: Record<string, string> = {
-  pending: 'bg-gray-50 text-slate-500 border border-border',
-  judging: 'bg-blue-50 text-blue-700 border border-blue-200',
-  error: 'bg-red-50 text-red-800 border border-red-200',
+  pending: 'bg-verdict-pending-bg text-verdict-pending border border-border',
+  judging: 'bg-verdict-judging-bg text-verdict-judging border border-primary/25',
+  error: 'bg-verdict-wrong-bg text-verdict-wrong border border-error-text/25',
 };
 
 /**
