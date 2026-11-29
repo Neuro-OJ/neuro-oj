@@ -53,6 +53,8 @@ const runtimeConfig = {
   },
 };
 
+let nextProblemNumber = 97000;
+
 /** 建题 + 两个已发布版本（最新版指向 V2）。 */
 async function seedProblem(tag: string): Promise<{
   problemId: string;
@@ -67,7 +69,7 @@ async function seedProblem(tag: string): Promise<{
     title: `策略路由题 ${tag}`,
     description: "d",
     difficulty: "easy",
-    number: 97000 + Math.floor(Math.random() * 900),
+    number: nextProblemNumber++,
     owner_id: "0",
     judge_type: "dual",
     runtime_config: runtimeConfig,
