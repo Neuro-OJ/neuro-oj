@@ -19,6 +19,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # 显式包含 ready_for_review：Draft PR 跳过 E2E 后，点 Ready for review 时自动触发。
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "dev-docs/**"
       - "noj-docs/**"
@@ -32,9 +34,10 @@ on:
   workflow_dispatch:
   workflow_call:
 
+# PR 与 main 推送均自动取消同一 ref 的旧运行；Release workflow_call 与手动触发不取消。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
   COMPOSE_PROJECT_NAME: noj-e2e
@@ -53,6 +56,8 @@ env:
 jobs:
   changes:
     name: Detect E2E Domains
+    # Draft PR 跳过整条 E2E 流水线，点击 Ready for review 后再运行。
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -280,7 +285,7 @@ jobs:
   e2e-browser:
     name: E2E Browser
     needs: [changes, e2e-browser-shard]
-    if: always()
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
