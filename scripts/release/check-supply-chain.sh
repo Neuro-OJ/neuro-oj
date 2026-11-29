@@ -29,6 +29,7 @@ check_dockerfiles() {
     noj-ui/Dockerfile
     noj-judge/Dockerfile
     noj-llm-gateway/Dockerfile
+    noj-judge/docker/oi-cpp/Dockerfile
     noj-judge/docker/evaluator-python/Dockerfile
     noj-judge/docker/solution-python/Dockerfile
     noj-judge/docker/solution-ai/Dockerfile
@@ -85,6 +86,12 @@ check_base_image_security_updates() {
     grep -q 'jaraco.context>=6.1.0' "$ROOT_DIR/$file" \
       || fail "$file 未约束 jaraco.context 安全版本"
   done
+
+  require_file "noj-judge/docker/oi-cpp/Dockerfile"
+  grep -q 'apt-get update' "$ROOT_DIR/noj-judge/docker/oi-cpp/Dockerfile" \
+    || fail "noj-judge/docker/oi-cpp/Dockerfile 未更新 Debian 软件包索引"
+  grep -q 'apt-get upgrade' "$ROOT_DIR/noj-judge/docker/oi-cpp/Dockerfile" \
+    || fail "noj-judge/docker/oi-cpp/Dockerfile 未安装 Debian 安全更新"
 
   require_file "noj-llm-gateway/Dockerfile"
   grep -q 'apk upgrade --no-cache' "$ROOT_DIR/noj-llm-gateway/Dockerfile" \

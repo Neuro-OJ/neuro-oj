@@ -69,6 +69,15 @@ fi
 pass "solution-ai 基础系统安全更新拒绝"
 reset_fixture
 
+sed -i.bak '/apt-get upgrade -y/d' \
+  "$TEST_ROOT/noj-judge/docker/oi-cpp/Dockerfile"
+if NOJ_SUPPLY_CHAIN_ROOT="$TEST_ROOT" bash "$SCRIPT_DIR/check-supply-chain.sh" \
+  >/dev/null 2>&1; then
+  fail "oi-cpp 缺少 Debian 安全更新的 Dockerfile 未被拒绝"
+fi
+pass "oi-cpp 基础系统安全更新拒绝"
+reset_fixture
+
 sed -i.bak '/setuptools>=78.1.1/d' \
   "$TEST_ROOT/noj-judge/docker/solution-python/Dockerfile"
 if NOJ_SUPPLY_CHAIN_ROOT="$TEST_ROOT" bash "$SCRIPT_DIR/check-supply-chain.sh" \
