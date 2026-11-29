@@ -117,7 +117,7 @@ useSeoMeta({ title: () => domain.value?.name ?? 'Neuro OJ' });
         </div>
       </section>
 
-      <!-- 主体：左侧推荐题目与评测流，右侧公告、比赛、题单与教学待办 -->
+      <!-- 主体：左侧推荐题目与评测流，右侧个人能力画像、公告、比赛、题单与教学待办 -->
       <div class="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div class="space-y-3">
           <HomeRecommendedProblemsCard
@@ -128,6 +128,7 @@ useSeoMeta({ title: () => domain.value?.name ?? 'Neuro OJ' });
           <HomeLatestSubmissions :domain-slug="domain.slug" :initial-data="activity" />
         </div>
         <div class="space-y-3">
+          <HomeAbilityCard v-if="isLoggedIn" :domain-slug="domain.slug" />
           <div class="overflow-hidden rounded-lg border border-border bg-bg-panel empty:hidden">
             <AnnouncementSection :domain-slug="domain.slug" :initial-data="announcements" />
           </div>

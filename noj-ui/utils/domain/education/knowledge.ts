@@ -160,6 +160,16 @@ export function displayAbilityScore(
   return Math.min(100, Math.max(0, Math.round(raw)));
 }
 
+/** 综合 Elo Rating 与站内真实排名百分位（`GET /knowledge/me/mastery` 的 `rating_summary`）。 */
+export interface UserRatingSummary {
+  rating: number | null;
+  ability_index: number;
+  assessed_nodes: number;
+  rank: number | null;
+  rated_users: number;
+  top_percent: number | null;
+}
+
 /** 我的掌握度（`GET /knowledge/me/mastery` 的 `data`）。 */
 export interface MyMasteryView {
   domain: { id: string; slug: string };
@@ -168,6 +178,8 @@ export interface MyMasteryView {
   total: number;
   /** 通过摸底诊断/自评解锁的知识点 ID。 */
   placed_nodes?: string[];
+  /** 站内真实 Elo Rating 与排名百分位汇总（旧响应可能缺省）。 */
+  rating_summary?: UserRatingSummary;
   items: MasteryItem[];
 }
 

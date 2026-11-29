@@ -433,3 +433,109 @@ export function applyForgettingDecay(
     days_since_pass: Math.floor(elapsedDays),
   };
 }
+
+/** 站内综合 Rating 标尺常量（800–2400，8 个已评估节点达到满广度置信度）。 */
+export const RATING_BASE = 800;
+export const RATING_SCALE = 16;
+export const RATING_FULL_CONFIDENCE_NODES = 8;
+
+export interface UserRatingNodeInput {
+  ability_score: number;
+  state: MasteryState;
+  evidence_weight?: number | null;
+  last_passed_at?: string | null;
+}
+
+export interface UserRatingCore {
+  /** 综合 Elo Rating（800–2400）；无真实作答能力记录时为 null。 */
+  rating: number | null;
+  /** 0–100 综合能力指数（含遗忘衰减与广度置信系数）。 */
+  ability_index: number;
+  /** 具备真实作答能力分的节点数。 */
+  assessed_nodes: number;
+}
+
+export interface SiteRatingPercentile {
+  /** 站内真实排名（1 = 第一名，同分并列；未定级为 null）。 */
+  rank: number | null;
+  /** 全站已定级用户总数。 */
+  rated_users: number;
+  /** 站内真实前百分位（0.1–100，如 5 表示 TOP 5%；未定级为 null）。 */
+  top_percent: number | null;
+}
+
+export interface UserRatingSummary
+  extends UserRatingCore, SiteRatingPercentile {}
+
+/**
+ * 基于用户全部有效节点的读时衰减能力分与证据权重，计算综合 Elo Rating（800–2400）。
+ */
+export function computeUserAbilityRating(
+  nodes: readonly UserRatingNodeInput[],
+  now: Date = new Date(),
+): UserRatingCore {
+  let weightedSum = 0;
+  let weightTotal = 0;
+  let assessedNodes = 0;
+
+  for (const node of nodes) {
+    const decayed = applyForgettingDecay(
+      {
+        ability_score: node.ability_score,
+        state: node.state,
+        last_passed_at: node.last_passed_at ?? null,
+      },
+      now,
+    );
+    if (decayed.effective_ability <= 0) continue;
+    const rawWeight = node.evidence_weight;
+    const weight = Math.max(
+      0.5,
+      typeof rawWeight === "number" && Number.isFinite(rawWeight) &&
+        rawWeight > 0
+        ? rawWeight
+        : node.state === "mastered"
+        ? 2
+        : 1,
+    );
+    weightedSum += decayed.effective_ability * weight;
+    weightTotal += weight;
+    assessedNodes++;
+  }
+
+  if (assessedNodes === 0 || weightTotal <= 0) {
+    return { rating: null, ability_index: 0, assessed_nodes: 0 };
+  }
+
+  const weightedAvg = weightedSum / weightTotal;
+  const breadthFactor = Math.min(
+    1,
+    0.55 + 0.45 * Math.min(1, assessedNodes / RATING_FULL_CONFIDENCE_NODES),
+  );
+  const abilityIndex = Math.round(clamp(weightedAvg * breadthFactor, 0, 100));
+  const rating = Math.round(RATING_BASE + RATING_SCALE * abilityIndex);
+  return { rating, ability_index: abilityIndex, assessed_nodes: assessedNodes };
+}
+
+/**
+ * 基于全站已定级用户的 Rating 分布计算真实排名与前百分位（`rank / rated_users * 100`）。
+ */
+export function computeSiteRatingPercentile(
+  myRating: number | null,
+  allRatings: readonly number[],
+): SiteRatingPercentile {
+  const ratedUsers = allRatings.length;
+  if (myRating === null || !Number.isFinite(myRating) || ratedUsers === 0) {
+    return { rank: null, rated_users: ratedUsers, top_percent: null };
+  }
+  let higherCount = 0;
+  for (const r of allRatings) {
+    if (r > myRating) higherCount++;
+  }
+  const rank = higherCount + 1;
+  const rawPercent = (rank / ratedUsers) * 100;
+  const topPercent = rawPercent < 1
+    ? Math.max(0.1, Math.round(rawPercent * 10) / 10)
+    : Math.min(100, Math.max(1, Math.round(rawPercent)));
+  return { rank, rated_users: ratedUsers, top_percent: topPercent };
+}

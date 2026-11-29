@@ -62,6 +62,10 @@ const mountHome = () =>
         WorkspaceHomeContent: true,
         WorkspaceHero: { props: ['title'], template: '<section data-testid="workspace-hero">{{ title }}</section>' },
         HomeCheckinPanel: true,
+        HomeAbilityCard: true,
+        HomeRecommendedProblemsCard: true,
+        HomeContestsCard: true,
+        HomeTrainingsCard: true,
         AnnouncementSection: true,
         HomeLatestSubmissions: true,
       },
@@ -75,6 +79,7 @@ describe('明确的域首页不跳走', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(view.find('[data-testid="workspace-hero"]').text()).toBe('学校');
     expect(view.find('workspace-home-content-stub').exists()).toBe(true);
+    expect(view.find('home-ability-card-stub').exists()).toBe(true);
     view.unmount();
   });
   it('迟到的当前域上下文或加入后可引导，其他资源页导航不会被旧概览抢走', async () => {

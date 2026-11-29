@@ -48,6 +48,7 @@ import {
   type ProblemAbilityObservation,
   upperThirdThreshold,
 } from "./ability.ts";
+import { readUserRatingSummary, type UserRatingSummary } from "./rating.ts";
 import {
   isPassingScore,
   type LadderItem,
@@ -716,6 +717,8 @@ export interface MyMasteryView {
   total: number;
   /** 通过摸底诊断/自评解锁的知识点 ID。 */
   placed_nodes: string[];
+  /** 综合 Elo Rating 与站内真实排名百分位。 */
+  rating_summary: UserRatingSummary;
   items: MasteryItem[];
 }
 
@@ -732,10 +735,11 @@ export async function readMyMastery(
   now: Date = new Date(),
 ): Promise<MyMasteryView> {
   const graph = await readKnowledgeGraph();
-  const [mastery, placedIds, rows] = await Promise.all([
+  const [mastery, placedIds, rows, ratingSummary] = await Promise.all([
     loadUserMastery(userId, db),
     loadUserPlacementIds(userId, db),
     loadNodeProblems(db),
+    readUserRatingSummary(userId, db, now),
   ]);
   const counts = new Map<string, number>();
   for (const row of rows) {
@@ -783,6 +787,7 @@ export async function readMyMastery(
     learning,
     total: items.length,
     placed_nodes: [...placedIds].sort(),
+    rating_summary: ratingSummary,
     items,
   };
 }
