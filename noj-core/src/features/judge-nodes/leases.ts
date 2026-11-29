@@ -62,6 +62,7 @@ import {
   timingSafeEqualHex,
 } from "./auth.ts";
 import {
+  BUILTIN_JUDGE_NODE_ID,
   effectiveNodePools,
   getDomainJudgePolicy,
   isNodeOnline,
@@ -81,7 +82,12 @@ const POLL_CANDIDATE_BATCH_SIZE = 20;
 type Executor = DbRoot | DbTx;
 
 export interface JudgeLeaseEvaluationCallbacks {
-  handleResultMessage: (result: JudgeResult) => Promise<void>;
+  handleResultMessage: (
+    result: JudgeResult,
+    options?: {
+      beforePersistTx?: (tx: DbTx) => Promise<"proceed" | "skip">;
+    },
+  ) => Promise<void>;
   saveOiProgress: (payload: {
     kind: "oi_progress";
     task_kind: "submission" | "self_test";
@@ -173,6 +179,19 @@ export function _setBeforeReclaimUpdateHookForTest(
   hook: BeforeReclaimUpdateHook | null,
 ): void {
   _beforeReclaimUpdateHookForTest = hook;
+}
+
+type BeforeCompletePersistHook = (
+  row: typeof judgeTaskLeases.$inferSelect,
+) => Promise<void> | void;
+
+let _beforeCompletePersistHookForTest: BeforeCompletePersistHook | null = null;
+
+/** 测试专用：在 `completeJudgeLease` 校验通过后、结果落库前注入钩子（模拟与过期回收/跨节点重领的竞态）。 */
+export function _setBeforeCompletePersistHookForTest(
+  hook: BeforeCompletePersistHook | null,
+): void {
+  _beforeCompletePersistHookForTest = hook;
 }
 
 /**
@@ -458,9 +477,12 @@ export async function pollNextLeaseForNode(
   const readyImageNames = new Set(
     compliance.items.filter((i) => i.status === "ready").map((i) => i.name),
   );
-  const isBuiltinPlatformNode = node.owner_type === "platform";
+  // 仅同编排内置官方兜底节点位于部署内网、可直连 http://llm-gateway:8001；
+  // 管理员通过 /admin/judge-nodes 注册的远程平台节点 owner_type 同样是 platform，
+  // 必须走 NOJ_PUBLIC_LLM_GATEWAY_URL 准入检查与地址改写。
+  const isBuiltinJudgeNode = node.id === BUILTIN_JUDGE_NODE_ID;
   const allowLlmForNode = Boolean(capabilities.allow_evaluator_network) &&
-    (isBuiltinPlatformNode ||
+    (isBuiltinJudgeNode ||
       Boolean(Deno.env.get("NOJ_PUBLIC_LLM_GATEWAY_URL")?.trim()));
 
   // 查询本节点的所有有效域授权
@@ -767,8 +789,8 @@ export async function pollNextLeaseForNode(
     );
   }
 
-  // 外部节点执行 LLM 题时，把网关地址替换为公网反代地址
-  if (deliveredTask.llm && !isBuiltinPlatformNode) {
+  // 非内置节点（含远程平台自建节点与外部域节点）执行 LLM 题时，把网关地址替换为公网反代地址
+  if (deliveredTask.llm && !isBuiltinJudgeNode) {
     const publicGateway = Deno.env.get("NOJ_PUBLIC_LLM_GATEWAY_URL")?.trim();
     if (publicGateway) {
       deliveredTask.llm = {
@@ -928,16 +950,101 @@ export async function completeJudgeLease(
     rejudge_seq: Number(lease.task_payload.rejudge_seq ?? 0),
   };
 
-  // 先走既有结果持久化管线（包含白名单净化、attempt 终态原子写、SSE Outbox、自动重试）
-  await requireEvaluationCallbacks().handleResultMessage(normalizedResult);
+  // 自测协议 v3 要求 result_kind 为 graded 或 platform_error；前置拒绝畸形载荷，避免绕过落库事务误标租约 completed
+  if (
+    lease.task_kind === "self_test" &&
+    normalizedResult.result_kind !== "graded" &&
+    normalizedResult.result_kind !== "platform_error"
+  ) {
+    throw new BadRequestError(
+      "自测评测结果缺少合法的 result_kind（需为 graded 或 platform_error）",
+    );
+  }
 
-  await getDb()
-    .update(judgeTaskLeases)
-    .set({
-      status: "completed",
-      finished_at: new Date().toISOString(),
-    })
-    .where(eq(judgeTaskLeases.id, lease.id));
+  if (_beforeCompletePersistHookForTest) {
+    await _beforeCompletePersistHookForTest(lease);
+  }
+
+  // 已取消租约（如用户主动取消自测）保持 cancelled 终态，不再覆盖为 completed
+  if (lease.status === "cancelled") {
+    return { accepted: true };
+  }
+
+  const finalizeLeaseOnExecutor = async (
+    executor: Executor,
+  ): Promise<"completed" | "duplicate"> => {
+    // 原子代际 CAS：在权威租约行上与 reclaimExpiredJudgeLeases 强串行互斥，
+    // 防止旧节点迟到回传写入脏结果或把新节点的租约误标为 completed。
+    const [completed] = await executor
+      .update(judgeTaskLeases)
+      .set({
+        status: "completed",
+        finished_at: new Date().toISOString(),
+      })
+      .where(
+        and(
+          eq(judgeTaskLeases.id, lease.id),
+          eq(judgeTaskLeases.status, "leased"),
+          eq(judgeTaskLeases.node_id, node.id),
+          eq(judgeTaskLeases.attempt_count, lease.attempt_count),
+          lease.lease_token_hash !== null
+            ? eq(judgeTaskLeases.lease_token_hash, lease.lease_token_hash)
+            : isNull(judgeTaskLeases.lease_token_hash),
+        ),
+      )
+      .returning({ id: judgeTaskLeases.id });
+
+    if (completed) return "completed";
+
+    // 若同节点同一租约代际已并发完成，按幂等重复返回；否则说明租约已被回收/重派/过期，拒绝写入。
+    const [current] = await executor
+      .select({
+        status: judgeTaskLeases.status,
+        node_id: judgeTaskLeases.node_id,
+        attempt_count: judgeTaskLeases.attempt_count,
+        lease_token_hash: judgeTaskLeases.lease_token_hash,
+      })
+      .from(judgeTaskLeases)
+      .where(eq(judgeTaskLeases.id, lease.id))
+      .limit(1);
+
+    if (
+      current &&
+      current.status === "completed" &&
+      current.node_id === node.id &&
+      current.attempt_count === lease.attempt_count &&
+      current.lease_token_hash === lease.lease_token_hash
+    ) {
+      return "duplicate";
+    }
+
+    throw new ForbiddenError(
+      "评测任务租约已失效、被回收或已重派，拒绝写入结果",
+    );
+  };
+
+  // 将租约原子完结放进结果落库的同一 PostgreSQL 事务头部：
+  // - 与过期回收器在同一租约行上强串行互斥；
+  // - 写库失败回滚时租约仍为 leased，节点可安全重试；
+  // - 仅当测试注入了未调用 beforePersistTx 的桩回调时才走带代际守卫的兜底更新。
+  let txVerdict: "completed" | "duplicate" | null = null;
+  await requireEvaluationCallbacks().handleResultMessage(normalizedResult, {
+    beforePersistTx: async (tx) => {
+      const verdict = await finalizeLeaseOnExecutor(tx);
+      txVerdict = verdict;
+      return verdict === "duplicate" ? "skip" : "proceed";
+    },
+  });
+
+  if (txVerdict === "duplicate") {
+    return { accepted: true, duplicate: true };
+  }
+  if (txVerdict === null) {
+    const fallbackVerdict = await finalizeLeaseOnExecutor(getDb());
+    if (fallbackVerdict === "duplicate") {
+      return { accepted: true, duplicate: true };
+    }
+  }
 
   return { accepted: true };
 }

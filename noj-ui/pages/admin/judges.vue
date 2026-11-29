@@ -216,7 +216,7 @@ async function copyText(text: string) {
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2">
               <span class="inline-block size-2.5 rounded-full"
-                :class="node.online ? 'bg-emerald-500' : 'bg-zinc-400'" />
+                :class="node.online ? 'bg-signal' : 'bg-text-muted'" />
               <span class="text-sm font-semibold text-text">{{ node.name }}</span>
               <code class="rounded bg-bg-sunken px-1.5 py-0.5 text-11px font-mono text-text-secondary">
                 {{ node.slug }} @ {{ node.owner_type === 'platform' ? 'platform' : (node.owner_domain_slug || 'domain') }}
@@ -301,7 +301,7 @@ async function copyText(text: string) {
                 @click="copyText(createdResult.deploy_commands.pull_images.join('\n'))">复制</UButton>
             </div>
             <pre
-              class="overflow-x-auto rounded-lg bg-zinc-950 text-zinc-100 p-3 font-mono text-11px">{{ createdResult.deploy_commands.pull_images.join('\n') }}</pre>
+              class="overflow-x-auto rounded-md bg-bg-dark text-text-on-dark p-3 font-mono text-11px">{{ createdResult.deploy_commands.pull_images.join('\n') }}</pre>
           </div>
           <div class="space-y-1">
             <div class="flex justify-between font-medium">
@@ -310,7 +310,7 @@ async function copyText(text: string) {
                 @click="copyText(createdResult.deploy_commands.docker_run)">复制</UButton>
             </div>
             <pre
-              class="overflow-x-auto rounded-lg bg-zinc-950 text-zinc-100 p-3 font-mono text-11px whitespace-pre-wrap">{{ createdResult.deploy_commands.docker_run }}</pre>
+              class="overflow-x-auto rounded-md bg-bg-dark text-text-on-dark p-3 font-mono text-11px whitespace-pre-wrap">{{ createdResult.deploy_commands.docker_run }}</pre>
           </div>
         </div>
       </template>

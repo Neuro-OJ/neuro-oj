@@ -46,15 +46,15 @@ usePolling({ intervalMs: 60000, immediate: false, fetcher: () => refresh() });
       class="flex items-center gap-3 border-b px-4 py-2 text-sm"
       :class="
         sys.severity === 'error'
-          ? 'border-red-200 bg-red-50 text-red-900'
-          : 'border-amber-200 bg-amber-50 text-amber-900'
+          ? 'border-error-text/30 bg-verdict-wrong-bg text-text'
+          : 'border-warning-border bg-warning-bg text-text'
       "
       role="alert"
     >
       <UIcon
         :name="sys.severity === 'error' ? 'i-lucide-octagon-alert' : 'i-lucide-triangle-alert'"
         class="size-4 shrink-0"
-        :class="sys.severity === 'error' ? 'text-red-600' : 'text-amber-600'"
+        :class="sys.severity === 'error' ? 'text-error-text' : 'text-warning-text'"
       />
       <UBadge
         :color="sys.severity === 'error' ? 'error' : 'warning'"
@@ -69,7 +69,7 @@ usePolling({ intervalMs: 60000, immediate: false, fetcher: () => refresh() });
         v-if="sys.action_to && sys.action_label"
         :to="sys.action_to"
         class="shrink-0 font-medium no-underline hover:underline"
-        :class="sys.severity === 'error' ? 'text-red-700' : 'text-amber-800'"
+        :class="sys.severity === 'error' ? 'text-error-text' : 'text-warning-text'"
       >
         {{ sys.action_label }} →
       </NuxtLink>

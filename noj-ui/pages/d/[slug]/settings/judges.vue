@@ -327,9 +327,9 @@ useSeoMeta({ title: '评测机管理 - 域设置' });
       <!-- 待确认的跨域共享邀请 -->
       <div
         v-if="pendingInvitations.length > 0"
-        class="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-3"
+        class="rounded-md border border-warning-border bg-warning-bg p-4 space-y-3"
       >
-        <div class="flex items-center gap-2 text-sm font-semibold text-amber-900">
+        <div class="flex items-center gap-2 text-sm font-semibold text-warning-text">
           <UIcon name="i-lucide-mail-open" class="size-4" />
           待确认的共享评测机授权（{{ pendingInvitations.length }}）
         </div>
@@ -433,7 +433,7 @@ useSeoMeta({ title: '评测机管理 - 域设置' });
                 <div class="flex flex-wrap items-center gap-2">
                   <span
                     class="inline-block size-2.5 rounded-full"
-                    :class="node.online ? 'bg-emerald-500' : 'bg-zinc-400'"
+                    :class="node.online ? 'bg-signal' : 'bg-text-muted'"
                   />
                   <span class="text-sm font-semibold text-text">{{ node.name }}</span>
                   <code class="rounded bg-bg-sunken px-1.5 py-0.5 text-11px font-mono text-text-secondary">
@@ -602,7 +602,7 @@ useSeoMeta({ title: '评测机管理 - 域设置' });
               </p>
               <p
                 v-if="node.image_compliance.agentUpdateRequired"
-                class="text-11px text-amber-800"
+                class="text-11px text-warning-text"
               >
                 当前节点客户端版本（{{ node.judge_version || '未知' }}）低于安全要求（{{ node.image_compliance.minAgentVersion }}），请在宿主机执行 <code>docker compose pull &amp;&amp; docker compose up -d</code> 升级 <code>noj-judge</code>。
               </p>
@@ -679,7 +679,7 @@ useSeoMeta({ title: '评测机管理 - 域设置' });
               </UButton>
             </div>
             <pre
-              class="overflow-x-auto rounded-lg bg-zinc-950 text-zinc-100 p-3 font-mono text-11px">{{ createdTokenResult.deploy_commands.pull_images.join('\n') }}</pre>
+              class="overflow-x-auto rounded-md bg-bg-dark text-text-on-dark p-3 font-mono text-11px">{{ createdTokenResult.deploy_commands.pull_images.join('\n') }}</pre>
           </div>
 
           <div class="space-y-1">
@@ -691,7 +691,7 @@ useSeoMeta({ title: '评测机管理 - 域设置' });
               </UButton>
             </div>
             <pre
-              class="overflow-x-auto rounded-lg bg-zinc-950 text-zinc-100 p-3 font-mono text-11px whitespace-pre-wrap">{{ createdTokenResult.deploy_commands.docker_run }}</pre>
+              class="overflow-x-auto rounded-md bg-bg-dark text-text-on-dark p-3 font-mono text-11px whitespace-pre-wrap">{{ createdTokenResult.deploy_commands.docker_run }}</pre>
           </div>
         </div>
       </template>

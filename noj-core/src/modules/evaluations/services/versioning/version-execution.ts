@@ -4,6 +4,7 @@ import { getDb } from "../../../../shared/db/connection.ts";
 import { problemVersionObjects } from "../../../../shared/db/schema.ts";
 import { AppError } from "../../../../shared/base/errors.ts";
 import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
+import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
 import { getStorageProvider } from "../../../assets/storage/mod.ts";
 import { enforceResourceLimits } from "../../../problems/contracts/cross-module/services_problems_problem-field-guard.ts";
 import { isOiRuntimeConfig } from "../../../problems/types/runtime-config.ts";
@@ -186,7 +187,10 @@ export async function assertExecutionPreflight(
   ];
   for (const item of images) {
     try {
-      await validateJudgeImageWithKind(item.image, item.kind);
+      await validateJudgeImageWithKind(
+        canonicalizeStoredOfficialImageRef(item.image),
+        item.kind,
+      );
     } catch (err) {
       if (err instanceof AppError) {
         // 白名单为空 / 镜像被停用：保留原始可读消息与状态码，换成稳定原因码

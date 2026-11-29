@@ -20,6 +20,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../../shared/base/errors.ts";
+import { getBuildInfo, UNKNOWN_VERSION } from "../../shared/base/build-info.ts";
 import {
   assertWorkspacePermission,
   loadWorkspace,
@@ -275,6 +276,26 @@ function validateRuntimeOverrides(
   return out;
 }
 
+/**
+ * 解析外部节点部署命令中 `noj-judge` Agent 镜像使用的应用版本标签。
+ *
+ * `noj-judge` 随主站应用一起发版，与 4 个评测运行时沙箱镜像解耦：
+ * 1. 优先读取 `NOJ_VERSION`（与 `docker-compose.prod.yml` 的镜像标签完全一致）；
+ * 2. 回退到本进程构建身份（`NOJ_BUILD_VERSION` / `deno.json` version，补全 `v` 前缀）；
+ * 3. 均不可得时回退 `latest`。
+ */
+export function resolveJudgeAgentImageTag(): string {
+  const envVersion = Deno.env.get("NOJ_VERSION")?.trim();
+  if (envVersion) return envVersion;
+  const buildVersion = getBuildInfo().version.trim();
+  if (buildVersion && buildVersion !== UNKNOWN_VERSION) {
+    return /^\d+\.\d+\.\d+/.test(buildVersion)
+      ? `v${buildVersion}`
+      : buildVersion;
+  }
+  return "latest";
+}
+
 /** 构造外部管理员接入主站的标准 Docker 命令与手动拉取官方镜像清单。 */
 export function buildDeployCommands(
   nodeToken: string,
@@ -283,11 +304,12 @@ export function buildDeployCommands(
   pull_images: string[];
   docker_run: string;
 } {
-  const version = requiredOfficialImageVersion();
+  const runtimeVersion = requiredOfficialImageVersion();
+  const agentTag = resolveJudgeAgentImageTag();
   const registry = officialImageRegistry().replace(/\/+$/, "");
   const appUrl = (Deno.env.get("APP_URL")?.trim() || "https://neuro-oj.icu")
     .replace(/\/+$/, "");
-  const judgeImage = `${registry}/noj-judge:${version ?? "v0.11.0"}`;
+  const judgeImage = `${registry}/noj-judge:${agentTag}`;
   const pools = allowedPools.length > 0 ? [...allowedPools] : [...VALID_POOLS];
   const pullImages = OFFICIAL_JUDGE_IMAGES
     .filter((spec) => pools.includes(spec.pool))
@@ -295,7 +317,7 @@ export function buildDeployCommands(
       `docker pull ${
         canonicalOfficialImageRef(spec.name, {
           registry,
-          requiredVersion: version,
+          requiredVersion: runtimeVersion,
         })
       }`
     );

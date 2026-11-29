@@ -34,6 +34,7 @@ import {
   notifyJudgeTaskAvailable,
 } from "../../../../features/judge-nodes/index.ts";
 import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
+import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
 import { assertContestSubmissionLimit } from "../../../contests/contracts/cross-module/services_contests.ts";
 import { verifyContestAccess } from "../../../contests/contracts/cross-module/services_contest-access.ts";
 import {
@@ -356,10 +357,16 @@ export async function createUploadedSubmission(
   const download_url = await versionSupportPackageDownload(
     versionResolution.version.version_id,
   );
-  await validateJudgeImageWithKind(runtimeConfig.evaluator.image, "evaluator");
+  await validateJudgeImageWithKind(
+    canonicalizeStoredOfficialImageRef(runtimeConfig.evaluator.image),
+    "evaluator",
+  );
   // prediction 只运行 Evaluator：版本省略 solution 时跳过其镜像校验。
   if (runtimeConfig.solution) {
-    await validateJudgeImageWithKind(runtimeConfig.solution.image, "solution");
+    await validateJudgeImageWithKind(
+      canonicalizeStoredOfficialImageRef(runtimeConfig.solution.image),
+      "solution",
+    );
   } else if (spec.mode !== "prediction") {
     throw new AppError(
       "题目缺少 solution 运行时配置，无法评测",

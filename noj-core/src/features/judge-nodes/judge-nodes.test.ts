@@ -6,13 +6,21 @@ import {
   domainMemberships,
   domains,
   judgeTaskLeases,
+  problems,
+  selfTests,
   users,
 } from "../../shared/db/schema.ts";
 import { signToken } from "../../modules/access/identity/index.ts";
-import { initRedisForTest, jsonRequest } from "../../../tests/helper.ts";
+import {
+  initRedisForTest,
+  jsonRequest,
+  problemExecutionForTest,
+  publishBaselineVersionForTest,
+} from "../../../tests/helper.ts";
 import { resetDbForTest } from "../../../tests/helpers/db.ts";
 import { requiredOfficialImageVersion } from "../../shared/judge/official-images.ts";
 import {
+  _setBeforeCompletePersistHookForTest,
   _setBeforeReclaimUpdateHookForTest,
   _setEnqueueJudgeLeaseHookForTest,
   cancelJudgeLeaseByRunId,
@@ -21,8 +29,10 @@ import {
   registerJudgeLeaseCallbacks,
 } from "./leases.ts";
 import {
+  buildDeployCommands,
   ensureBuiltinJudgeNode,
   isBuiltinJudgeTokenPlaceholder,
+  resolveJudgeAgentImageTag,
 } from "./service.ts";
 import type { JudgeTask } from "../../modules/evaluations/types/index.ts";
 
@@ -1269,6 +1279,427 @@ Deno.test({
     } finally {
       // 重新挂载真实回调，避免污染后续测试
       createApp();
+    }
+  },
+});
+
+Deno.test({
+  name: "judge-nodes: 部署命令中 Agent 镜像跟随应用版本，与运行时镜像版本解耦",
+  fn: () => {
+    const prevNojVer = Deno.env.get("NOJ_VERSION");
+    const prevRuntimeVer = Deno.env.get("NOJ_OFFICIAL_IMAGE_VERSION");
+    try {
+      Deno.env.set("NOJ_VERSION", "v0.12.1");
+      Deno.env.set("NOJ_OFFICIAL_IMAGE_VERSION", "v0.12.0");
+      assertEquals(resolveJudgeAgentImageTag(), "v0.12.1");
+
+      const cmds = buildDeployCommands("noj_jn_demo", ["oi-native"]);
+      assert(
+        cmds.docker_run.includes("ghcr.io/neuro-oj/noj-judge:v0.12.1"),
+        `docker_run 应使用应用版本 v0.12.1，实际: ${cmds.docker_run}`,
+      );
+      assertEquals(cmds.pull_images, [
+        "docker pull ghcr.io/neuro-oj/noj-oi-cpp:v0.12.0",
+      ]);
+
+      // RC 主站应用版本下，Agent 镜像保持 RC tag，运行时镜像仍锁定正式版
+      Deno.env.set("NOJ_VERSION", "v0.12.0-rc.3");
+      const rcCmds = buildDeployCommands("noj_jn_demo", ["oi-native"]);
+      assert(
+        rcCmds.docker_run.includes("ghcr.io/neuro-oj/noj-judge:v0.12.0-rc.3"),
+      );
+      assertEquals(rcCmds.pull_images, [
+        "docker pull ghcr.io/neuro-oj/noj-oi-cpp:v0.12.0",
+      ]);
+    } finally {
+      if (prevNojVer === undefined) Deno.env.delete("NOJ_VERSION");
+      else Deno.env.set("NOJ_VERSION", prevNojVer);
+      if (prevRuntimeVer === undefined) {
+        Deno.env.delete("NOJ_OFFICIAL_IMAGE_VERSION");
+      } else {
+        Deno.env.set("NOJ_OFFICIAL_IMAGE_VERSION", prevRuntimeVer);
+      }
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "judge-nodes: 仅内置官方节点直连内网 LLM 网关，远程平台节点走公网反代地址",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const f = await seedDomainsAndUsers();
+    const app = createApp();
+    const requiredVer = requiredOfficialImageVersion();
+    const aiImages = {
+      "noj-evaluator-python": [
+        requiredVer
+          ? `ghcr.io/neuro-oj/noj-evaluator-python:${requiredVer}`
+          : "noj-evaluator-python",
+      ],
+      "noj-solution-python": [
+        requiredVer
+          ? `ghcr.io/neuro-oj/noj-solution-python:${requiredVer}`
+          : "noj-solution-python",
+      ],
+    };
+
+    const prevBuiltinToken = Deno.env.get("NOJ_BUILTIN_JUDGE_TOKEN");
+    const prevPublicGateway = Deno.env.get("NOJ_PUBLIC_LLM_GATEWAY_URL");
+    const builtinToken = "noj_jn_" + "9".repeat(48);
+
+    const makeLlmTask = (userId: string): JudgeTask => ({
+      ...makeOiTask({ user_id: userId }),
+      resource_pool: "ai",
+      judge_type: "dual",
+      language: "python3",
+      code: "print(1)",
+      runtime_config: {
+        evaluator: {
+          image: "noj-evaluator-python",
+          command: "python3 /workspace/eval.py",
+          time_limit_ms: 10000,
+          memory_limit_mb: 256,
+        },
+        solution: {
+          image: "noj-solution-python",
+          call_timeout_ms: 5000,
+          memory_limit_mb: 256,
+        },
+      },
+      llm: {
+        gateway_url: "http://llm-gateway:8001",
+        eval_token: "eval-tok-test",
+        provider_id: "test-provider",
+        allowed_models: ["test-model"],
+      },
+    });
+
+    try {
+      Deno.env.set("NOJ_BUILTIN_JUDGE_TOKEN", builtinToken);
+      Deno.env.delete("NOJ_PUBLIC_LLM_GATEWAY_URL");
+      await ensureBuiltinJudgeNode();
+
+      // 内置节点握手（支持联网）
+      const hsBuiltin = await jsonRequest(
+        app,
+        "/api/v1/judge-agent/handshake",
+        {
+          method: "POST",
+          token: builtinToken,
+          body: {
+            judge_version: "0.12.0",
+            pools: ["ai"],
+            max_concurrent: 2,
+            allow_evaluator_network: true,
+            official_images: aiImages,
+          },
+        },
+      );
+      assertEquals(hsBuiltin.status, 200);
+
+      // 管理员通过 /admin/judge-nodes 注册远程平台自建节点（owner_type = platform，但非内置 ID）
+      const remoteResp = await jsonRequest(app, "/api/v1/admin/judge-nodes", {
+        method: "POST",
+        token: f.adminToken,
+        body: { name: "Remote Platform GPU", scope: "global" },
+      });
+      assertEquals(remoteResp.status, 201);
+      const remoteToken = (await remoteResp.json()).data.node_token as string;
+      const hsRemote = await jsonRequest(app, "/api/v1/judge-agent/handshake", {
+        method: "POST",
+        token: remoteToken,
+        body: {
+          judge_version: "0.12.0",
+          pools: ["ai"],
+          max_concurrent: 2,
+          allow_evaluator_network: true,
+          official_images: aiImages,
+        },
+      });
+      assertEquals(hsRemote.status, 200);
+
+      // 1. 未配置 NOJ_PUBLIC_LLM_GATEWAY_URL 时：远程平台节点不得领走 LLM 任务，仅内置节点可领并保留内网地址
+      await enqueueJudgeLease({
+        domainId: f.domainAId,
+        task: makeLlmTask(f.memberAId),
+      });
+      const remotePollNoPublic = await jsonRequest(
+        app,
+        "/api/v1/judge-agent/poll",
+        {
+          method: "POST",
+          token: remoteToken,
+          body: { wait_ms: 0 },
+        },
+      );
+      assertEquals(remotePollNoPublic.status, 204);
+
+      const builtinPoll = await jsonRequest(app, "/api/v1/judge-agent/poll", {
+        method: "POST",
+        token: builtinToken,
+        body: { wait_ms: 0 },
+      });
+      assertEquals(builtinPoll.status, 200);
+      const builtinData = (await builtinPoll.json()).data;
+      assertEquals(builtinData.task.llm.gateway_url, "http://llm-gateway:8001");
+
+      // 2. 配置 NOJ_PUBLIC_LLM_GATEWAY_URL 后：远程平台节点可领走 LLM 任务，且网关地址被改写为公网地址
+      Deno.env.set("NOJ_PUBLIC_LLM_GATEWAY_URL", "https://llm.noj.example/");
+      await enqueueJudgeLease({
+        domainId: f.domainBId,
+        task: makeLlmTask(f.ownerBId),
+      });
+      const remotePollWithPublic = await jsonRequest(
+        app,
+        "/api/v1/judge-agent/poll",
+        {
+          method: "POST",
+          token: remoteToken,
+          body: { wait_ms: 0 },
+        },
+      );
+      assertEquals(remotePollWithPublic.status, 200);
+      const remoteData = (await remotePollWithPublic.json()).data;
+      assertEquals(remoteData.task.llm.gateway_url, "https://llm.noj.example");
+    } finally {
+      if (prevBuiltinToken === undefined) {
+        Deno.env.delete("NOJ_BUILTIN_JUDGE_TOKEN");
+      } else {
+        Deno.env.set("NOJ_BUILTIN_JUDGE_TOKEN", prevBuiltinToken);
+      }
+      if (prevPublicGateway === undefined) {
+        Deno.env.delete("NOJ_PUBLIC_LLM_GATEWAY_URL");
+      } else {
+        Deno.env.set("NOJ_PUBLIC_LLM_GATEWAY_URL", prevPublicGateway);
+      }
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "judge-nodes: 结果回传与过期回收同事务强串行，旧节点迟到提交不得落盘结果或覆写新租约",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const f = await seedDomainsAndUsers();
+    const app = createApp();
+    const db = getDb();
+    const now = new Date().toISOString();
+    const requiredVer = requiredOfficialImageVersion();
+    const oiImg = requiredVer
+      ? `ghcr.io/neuro-oj/noj-oi-cpp:${requiredVer}`
+      : "noj-oi-cpp";
+
+    const createNode = async (name: string) => {
+      const resp = await jsonRequest(
+        app,
+        "/api/v1/domains/alpha-lab/judge-nodes",
+        {
+          method: "POST",
+          token: f.ownerAToken,
+          body: { name, allowed_pools: ["oi-native"] },
+        },
+      );
+      const data = (await resp.json()).data;
+      await jsonRequest(app, "/api/v1/judge-agent/handshake", {
+        method: "POST",
+        token: data.node_token,
+        body: {
+          judge_version: "0.12.0",
+          pools: ["oi-native"],
+          max_concurrent: 2,
+          official_images: { "noj-oi-cpp": [oiImg] },
+        },
+      });
+      return { node: data.node, token: data.node_token as string };
+    };
+
+    const node1 = await createNode("Alpha Result Race 1");
+    const node2 = await createNode("Alpha Result Race 2");
+
+    // 创建真实题目、已发布版本与自测记录，走真实 handleResultMessage -> saveSelfTestResult 事务管线
+    const problemId = crypto.randomUUID();
+    const selfTestId = `st_${crypto.randomUUID()}`;
+    const runId = crypto.randomUUID();
+    const oiRuntimeConfig = makeOiTask().runtime_config;
+    await db.insert(problems).values({
+      domain_id: f.domainAId,
+      id: problemId,
+      title: "结果回传竞态测试题",
+      description: "race test",
+      difficulty: "easy",
+      judge_type: "oi",
+      runtime_config: oiRuntimeConfig,
+      number: 98123,
+      owner_id: f.ownerAId,
+      created_at: now,
+      updated_at: now,
+    });
+    const problemVersionId = await publishBaselineVersionForTest(problemId);
+    await db.insert(selfTests).values({
+      ...await problemExecutionForTest(problemId),
+      id: selfTestId,
+      judge_run_id: runId,
+      problem_version_id: problemVersionId,
+      user_id: f.memberAId,
+      problem_id: problemId,
+      language: "cc",
+      code: "int main(){return 0;}",
+      status: "pending",
+      created_at: now,
+    });
+
+    await enqueueJudgeLease({
+      domainId: f.domainAId,
+      task: makeOiTask({
+        task_kind: "self_test",
+        submission_id: selfTestId,
+        run_id: runId,
+        attempt_id: undefined,
+        self_test_run_id: runId,
+        problem_id: problemId,
+        problem_version_id: problemVersionId,
+        user_id: f.memberAId,
+      }),
+    });
+
+    const poll1 = await jsonRequest(app, "/api/v1/judge-agent/poll", {
+      method: "POST",
+      token: node1.token,
+      body: { wait_ms: 0 },
+    });
+    assertEquals(poll1.status, 200);
+    const leased1 = (await poll1.json()).data;
+
+    const reassigned: {
+      value: { lease_id: string; lease_token: string } | null;
+    } = {
+      value: null,
+    };
+    try {
+      // 模拟租约到期，并在节点 1 刚通过 verifyNodeLease 后、进入结果落库事务前触发回收与节点 2 重领
+      await db
+        .update(judgeTaskLeases)
+        .set({ lease_expires_at: new Date(Date.now() - 5_000).toISOString() })
+        .where(eq(judgeTaskLeases.id, leased1.lease_id));
+
+      _setBeforeCompletePersistHookForTest(async (row) => {
+        if (row.id !== leased1.lease_id) return;
+        _setBeforeCompletePersistHookForTest(null);
+        const reclaimed = await reclaimExpiredJudgeLeases();
+        assertEquals(reclaimed, { requeued: 1, expired: 0 });
+        const poll2 = await jsonRequest(app, "/api/v1/judge-agent/poll", {
+          method: "POST",
+          token: node2.token,
+          body: { wait_ms: 0 },
+        });
+        assertEquals(poll2.status, 200);
+        reassigned.value = (await poll2.json()).data;
+      });
+
+      const staleResultResp = await jsonRequest(
+        app,
+        `/api/v1/judge-agent/leases/${leased1.lease_id}/result`,
+        {
+          method: "POST",
+          token: node1.token,
+          headers: { "X-Lease-Token": leased1.lease_token },
+          body: {
+            submission_id: selfTestId,
+            run_id: runId,
+            self_test_run_id: runId,
+            result_kind: "graded",
+            status: "WrongAnswer",
+            score: 0,
+            output: "stale node1 output",
+            details: {},
+          },
+        },
+      );
+      assertEquals(staleResultResp.status, 403);
+
+      // 断言：旧节点结果未写入 self_tests，且新节点租约仍保持 leased（attempt_count = 2）
+      const [stAfterStale] = await db
+        .select()
+        .from(selfTests)
+        .where(eq(selfTests.id, selfTestId));
+      assertEquals(stAfterStale.status, "judging");
+      assertEquals(stAfterStale.output, "");
+
+      const [leaseAfterStale] = await db
+        .select()
+        .from(judgeTaskLeases)
+        .where(eq(judgeTaskLeases.id, leased1.lease_id));
+      assertEquals(leaseAfterStale.status, "leased");
+      assertEquals(leaseAfterStale.node_id, node2.node.id);
+      assertEquals(leaseAfterStale.attempt_count, 2);
+
+      // 节点 2 使用新代际令牌提交结果应成功落盘并完结租约
+      const leased2 = reassigned.value;
+      assert(leased2);
+      const freshResultResp = await jsonRequest(
+        app,
+        `/api/v1/judge-agent/leases/${leased2.lease_id}/result`,
+        {
+          method: "POST",
+          token: node2.token,
+          headers: { "X-Lease-Token": leased2.lease_token },
+          body: {
+            submission_id: selfTestId,
+            run_id: runId,
+            self_test_run_id: runId,
+            result_kind: "graded",
+            status: "Accepted",
+            score: 100,
+            output: "fresh node2 output",
+            details: {},
+          },
+        },
+      );
+      assertEquals(freshResultResp.status, 200);
+
+      const [stFinal] = await db
+        .select()
+        .from(selfTests)
+        .where(eq(selfTests.id, selfTestId));
+      assertEquals(stFinal.status, "finished");
+      assertEquals(stFinal.score, 100);
+      assertEquals(stFinal.output, "fresh node2 output");
+
+      const [leaseFinal] = await db
+        .select()
+        .from(judgeTaskLeases)
+        .where(eq(judgeTaskLeases.id, leased1.lease_id));
+      assertEquals(leaseFinal.status, "completed");
+      assertEquals(leaseFinal.node_id, node2.node.id);
+
+      // 节点 2 重复回传同一代际结果仍保持幂等
+      const dupResp = await jsonRequest(
+        app,
+        `/api/v1/judge-agent/leases/${leased2.lease_id}/result`,
+        {
+          method: "POST",
+          token: node2.token,
+          headers: { "X-Lease-Token": leased2.lease_token },
+          body: {
+            submission_id: selfTestId,
+            run_id: runId,
+            self_test_run_id: runId,
+            result_kind: "graded",
+            status: "Accepted",
+            score: 100,
+            output: "fresh node2 output",
+            details: {},
+          },
+        },
+      );
+      assertEquals(dupResp.status, 200);
+      assertEquals((await dupResp.json()).data.duplicate, true);
+    } finally {
+      _setBeforeCompletePersistHookForTest(null);
     }
   },
 });

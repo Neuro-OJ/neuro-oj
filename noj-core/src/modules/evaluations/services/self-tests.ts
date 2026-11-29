@@ -8,6 +8,7 @@ import { publishQueueChange } from "./queue.ts";
 
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../../../shared/db/connection.ts";
+import type { DbTx } from "../../../shared/db/executor.ts";
 import { problems, selfTests } from "../../../shared/db/schema.ts";
 import {
   AppError,
@@ -23,6 +24,7 @@ import {
   notifyJudgeTaskAvailable,
 } from "../../../features/judge-nodes/index.ts";
 import { validateJudgeImageWithKind } from "../../platform/contracts/cross-module/services_judge-images.ts";
+import { canonicalizeStoredOfficialImageRef } from "../../../shared/judge/official-images.ts";
 import { getLogger } from "@logtape/logtape";
 import {
   oiVerdict,
@@ -263,11 +265,11 @@ export async function createSelfTest(
       throw new BadRequestError("该题目不支持代码自测");
     }
     await validateJudgeImageWithKind(
-      runtimeConfig.evaluator.image,
+      canonicalizeStoredOfficialImageRef(runtimeConfig.evaluator.image),
       "evaluator",
     );
     await validateJudgeImageWithKind(
-      runtimeConfig.solution.image,
+      canonicalizeStoredOfficialImageRef(runtimeConfig.solution.image),
       "solution",
     );
   }
@@ -502,6 +504,9 @@ export async function getSelfTest(
  */
 export async function saveSelfTestResult(
   result: JudgeResult,
+  options?: {
+    beforePersistTx?: (tx: DbTx) => Promise<"proceed" | "skip">;
+  },
 ): Promise<boolean> {
   const db = getDb();
   if (
@@ -522,6 +527,10 @@ export async function saveSelfTestResult(
     : "finished";
 
   const outcome = await db.transaction(async (tx) => {
+    if (options?.beforePersistTx) {
+      const verdict = await options.beforePersistTx(tx);
+      if (verdict === "skip") return null;
+    }
     const [existing] = await tx
       .select({
         status: selfTests.status,

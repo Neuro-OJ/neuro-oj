@@ -88,23 +88,17 @@ export function officialImageRegistry(): string {
 }
 
 /**
- * 返回当前平台唯一允许的官方评测镜像正式版标签。
+ * 返回当前平台唯一允许的官方评测运行时镜像正式版标签。
  *
- * 优先级：
- * 1. `NOJ_OFFICIAL_IMAGE_VERSION`（显式独立钉死，必须为严格正式版 SemVer，禁止 `-rc`）；
- * 2. `NOJ_VERSION`（若其本身是正式版 SemVer）；
- * 3. 未配置正式版时返回 `null`（仅限本地开发/测试环境使用本地构建的裸官方镜像名）。
+ * 仅由 `NOJ_OFFICIAL_IMAGE_VERSION` 单一环境变量控制（严格正式版 SemVer，禁止 `-rc`），
+ * 与主站应用版本 `NOJ_VERSION` 完全解耦：
+ * - 已设置 → 强制所有评测机具备该正式版官方运行时镜像；
+ * - 未设置 → 返回 `null`（本地开发/测试环境使用本地构建的裸官方镜像名）。
  */
 export function requiredOfficialImageVersion(): string | null {
   const explicit = Deno.env.get("NOJ_OFFICIAL_IMAGE_VERSION")?.trim();
-  if (explicit) {
-    return normalizeStableTag(explicit);
-  }
-  const appVersion = Deno.env.get("NOJ_VERSION")?.trim();
-  if (appVersion && isStableReleaseTag(appVersion)) {
-    return normalizeStableTag(appVersion);
-  }
-  return null;
+  if (!explicit) return null;
+  return normalizeStableTag(explicit);
 }
 
 /**
@@ -178,7 +172,12 @@ export interface ParsedOfficialImage {
  */
 export function parseOfficialJudgeImage(
   rawImage: string,
-  opts?: { registry?: string; requiredVersion?: string | null },
+  opts?: {
+    registry?: string;
+    requiredVersion?: string | null;
+    /** 允许合法的历史稳定正式版标签（供已持久化题目引用规范化到当前运行时版本时使用）。 */
+    allowHistoricalStableTag?: boolean;
+  },
 ): ParsedOfficialImage | { error: string } {
   const trimmed = rawImage.trim();
   if (!trimmed || trimmed.includes("..") || trimmed.includes("\0")) {
@@ -239,6 +238,7 @@ export function parseOfficialJudgeImage(
         error: `评测镜像标签 "${tag}" 不符合正式版 SemVer 规范（如 v0.12.0）`,
       };
     } else if (
+      !opts?.allowHistoricalStableTag &&
       requiredVersion &&
       normalizeStableTag(tag) !== normalizeStableTag(requiredVersion)
     ) {
@@ -278,6 +278,32 @@ export function officialImagesForPool(
 }
 
 /**
+ * 将已持久化的官方镜像引用规范化为当前平台要求的最新正式版引用。
+ *
+ * - 对官方 4 镜像的裸名或合法历史稳定版（如旧题保存的 `v0.11.0`）统一重写为当前 `requiredVersion`；
+ * - 对非官方镜像、错误仓库、`-rc`、`latest` 或非法标签原样返回，交由后续准入校验明确拒绝。
+ */
+export function canonicalizeStoredOfficialImageRef(
+  rawImage: string,
+  opts?: { registry?: string; requiredVersion?: string | null },
+): string {
+  const version = opts?.requiredVersion !== undefined
+    ? opts.requiredVersion
+    : requiredOfficialImageVersion();
+  if (!version) return rawImage;
+  const parsed = parseOfficialJudgeImage(rawImage, {
+    registry: opts?.registry,
+    requiredVersion: version,
+    allowHistoricalStableTag: true,
+  });
+  if ("error" in parsed) return rawImage;
+  return canonicalOfficialImageRef(parsed.spec.name, {
+    registry: opts?.registry,
+    requiredVersion: version,
+  });
+}
+
+/**
  * 将双容器 runtime_config 中的官方镜像引用规范化为当前平台唯一允许的最新正式版引用。
  * 若平台未锁定正式版（本地开发/测试），保持原样。
  */
@@ -297,16 +323,10 @@ export function canonicalizeRuntimeConfigImages<
   for (const key of ["evaluator", "solution"] as const) {
     const part = cloned[key] as { image?: string } | undefined;
     if (!part?.image) continue;
-    const parsed = parseOfficialJudgeImage(part.image, {
+    part.image = canonicalizeStoredOfficialImageRef(part.image, {
       registry: opts?.registry,
       requiredVersion: version,
     });
-    if (!("error" in parsed)) {
-      part.image = canonicalOfficialImageRef(parsed.spec.name, {
-        registry: opts?.registry,
-        requiredVersion: version,
-      });
-    }
   }
   return cloned as T;
 }
