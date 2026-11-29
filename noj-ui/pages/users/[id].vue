@@ -378,19 +378,11 @@ function formatDate(iso: string): string {
           </div>
         </section>
 
-<<<<<<< HEAD
         <!-- 已通过题目 -->
         <div v-if="profile.solved_problems.length" class="bg-bg-panel border border-border rounded-xl overflow-hidden">
           <div class="px-6 py-4 border-b border-border bg-bg-page">
             <h2 class="text-base font-semibold flex items-center gap-2">
-            <UIcon name="i-lucide-check-circle" class="text-green-600 size-4.5" />
-=======
-      <!-- 已通过题目 -->
-      <div v-if="profile.solved_problems.length" class="bg-bg-panel border border-border rounded-xl overflow-hidden">
-        <div class="px-6 py-4 border-b border-border bg-bg-page">
-          <h2 class="text-base font-semibold flex items-center gap-2">
-            <UIcon name="i-lucide-check-circle" class="text-success-text size-4.5" />
->>>>>>> f75a6ec82 (fix(ui,root): 修复亮色模式文字对比度、Nuxt UI 状态色映射与深色串色)
+              <UIcon name="i-lucide-check-circle" class="text-success-text size-4.5" />
             已通过题目
           </h2>
           </div>
