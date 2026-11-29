@@ -16,6 +16,7 @@ import {
 } from "../problems/problem-field-guard.ts";
 import { assertLlmLimitsWithinDefault } from "../../../platform/contracts/cross-module/gateway_services_llm-limits.ts";
 import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
+import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
 
 /** 草稿可不完整，但显式修改敏感字段始终受权限和平台上限约束。 */
 export async function assertDraftContentSecurity(
@@ -116,10 +117,16 @@ export async function assertPublishedRuntimeSafety(
 ): Promise<void> {
   if (content.kind !== "ai" || !content.runtime_config) return;
   const runtime = content.runtime_config as RuntimeConfig;
-  await validateJudgeImageWithKind(runtime.evaluator.image, "evaluator");
+  await validateJudgeImageWithKind(
+    canonicalizeStoredOfficialImageRef(runtime.evaluator.image),
+    "evaluator",
+  );
   // prediction 版本没有 Solution 容器。
   if (runtime.solution) {
-    await validateJudgeImageWithKind(runtime.solution.image, "solution");
+    await validateJudgeImageWithKind(
+      canonicalizeStoredOfficialImageRef(runtime.solution.image),
+      "solution",
+    );
   }
   enforceResourceLimits(runtime);
 }

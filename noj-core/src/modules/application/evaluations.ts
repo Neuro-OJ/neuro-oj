@@ -6,7 +6,7 @@
  * 内部的锁、尝试、结果与投影函数只在 `DbTx` 上工作。
  */
 import { getDb } from "../../shared/db/connection.ts";
-import type { DbRoot } from "../../shared/db/executor.ts";
+import type { DbRoot, DbTx } from "../../shared/db/executor.ts";
 import type { SystemActor, UserActor } from "../access/contracts/actor.ts";
 import { DEFAULT_DOMAIN_SLUG } from "../../shared/workspace/types.ts";
 import { loadWorkspace } from "../access/policy.ts";
@@ -441,14 +441,23 @@ export async function applyAttemptResultCommand(
 export async function saveEvaluationResultCommand(
   actor: SystemActor,
   result: JudgeResult,
+  options?: {
+    beforePersistTx?: (tx: DbTx) => Promise<"proceed" | "skip">;
+  },
 ): Promise<SaveEvaluationResultOutcome> {
   if (actor.kind !== "system") {
     throw new TypeError("Judge 结果必须由显式 SystemActor 写入");
   }
   const db: DbRoot = getDb();
-  const outcome = await db.transaction((tx) =>
-    saveEvaluationResultTx(tx, actor, result)
-  );
+  const outcome = await db.transaction(async (tx) => {
+    if (options?.beforePersistTx) {
+      const verdict = await options.beforePersistTx(tx);
+      if (verdict === "skip") {
+        return { applied: false, outbox_events: [] };
+      }
+    }
+    return saveEvaluationResultTx(tx, actor, result);
+  });
   if (outcome.applied && outcome.attempt_id) {
     await runAttemptTerminalRevocationAfterCommit(outcome.attempt_id);
   }

@@ -817,7 +817,7 @@ export const CONFIG_DEFINITIONS: readonly SettingDefinition[] = [
     type: "string",
     default: "",
     description:
-      "要求评测机安装的官方评测镜像最新正式版本（如 v0.11.0，禁止 -rc 等预发布标签；留空默认取 Core 正式版本）",
+      "要求评测机安装的官方评测运行时镜像正式版本（如 v0.12.0，禁止 -rc 等预发布标签；与主站 NOJ_VERSION 完全解耦，留空仅限本地开发/测试）",
     is_secret: false,
     scope: "bootstrap",
     envKey: "NOJ_OFFICIAL_IMAGE_VERSION",

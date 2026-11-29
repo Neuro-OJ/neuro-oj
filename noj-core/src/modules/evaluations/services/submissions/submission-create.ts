@@ -26,6 +26,7 @@ import {
   notifyJudgeTaskAvailable,
 } from "../../../../features/judge-nodes/index.ts";
 import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
+import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
 import { assertContestSubmissionLimit } from "../../../contests/contracts/cross-module/services_contests.ts";
 import { resolveJudgeTaskPriority } from "./judge-priority.ts";
 import { buildJudgeTaskLlm } from "../../../platform/contracts/cross-module/gateway_services_llm-token.ts";
@@ -250,13 +251,13 @@ export async function createSubmission(
         "RUNTIME_CONFIG_SOLUTION_MISSING",
       );
     }
-    // 防御性 final gate：校验双容器镜像 + kind
+    // 防御性 final gate：先将存量题目的合法历史官方镜像版本归一化到当前运行时版本，再校验双容器镜像 + kind
     await validateJudgeImageWithKind(
-      runtimeConfig.evaluator.image,
+      canonicalizeStoredOfficialImageRef(runtimeConfig.evaluator.image),
       "evaluator",
     );
     await validateJudgeImageWithKind(
-      runtimeConfig.solution.image,
+      canonicalizeStoredOfficialImageRef(runtimeConfig.solution.image),
       "solution",
     );
   }

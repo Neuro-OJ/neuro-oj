@@ -1,5 +1,7 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@^1";
 import {
+  canonicalizeRuntimeConfigImages,
+  canonicalizeStoredOfficialImageRef,
   canonicalOfficialImageRef,
   evaluateNodeImageCompliance,
   isPrereleaseTag,
@@ -168,7 +170,7 @@ Deno.test("official-images: 两阶段预热过渡期与 Agent 最低版本检查
   assertEquals(pendingWarmup.agentUpdateRequired, false);
 });
 
-Deno.test("official-images: 环境变量优先级与 compose 命名对齐", () => {
+Deno.test("official-images: 仅由 NOJ_OFFICIAL_IMAGE_VERSION 控制，与 NOJ_VERSION 解耦", () => {
   const keys = [
     "NOJ_OFFICIAL_IMAGE_VERSION",
     "NOJ_VERSION",
@@ -182,13 +184,13 @@ Deno.test("official-images: 环境变量优先级与 compose 命名对齐", () =
     assertEquals(requiredOfficialImageVersion(), null);
     assertEquals(officialImageRegistry(), "ghcr.io/neuro-oj");
 
-    // 仅注入 NOJ_VERSION（正式版）时自动跟随主线版本
-    Deno.env.set("NOJ_VERSION", "v0.12.0");
-    assertEquals(requiredOfficialImageVersion(), "v0.12.0");
-
-    // NOJ_VERSION 为 RC 时不锁正式版，显式 NOJ_OFFICIAL_IMAGE_VERSION 优先钉死
+    // 仅注入 NOJ_VERSION（无论正式版或 RC）均不得隐式改变运行时镜像版本要求
+    Deno.env.set("NOJ_VERSION", "v0.12.1");
+    assertEquals(requiredOfficialImageVersion(), null);
     Deno.env.set("NOJ_VERSION", "v0.13.0-rc.1");
     assertEquals(requiredOfficialImageVersion(), null);
+
+    // 仅显式 NOJ_OFFICIAL_IMAGE_VERSION 钉死正式运行时版本
     Deno.env.set("NOJ_OFFICIAL_IMAGE_VERSION", "0.12.0");
     assertEquals(requiredOfficialImageVersion(), "v0.12.0");
 
@@ -201,4 +203,61 @@ Deno.test("official-images: 环境变量优先级与 compose 命名对齐", () =
       else Deno.env.set(k, v);
     }
   }
+});
+
+Deno.test("official-images: 运行时升号后将存量题目历史官方镜像归一化到当前版本，同时继续拦截非法镜像", () => {
+  // 合法的历史稳定官方镜像与裸逻辑名均被重写为当前要求正式版
+  assertEquals(
+    canonicalizeStoredOfficialImageRef(
+      "ghcr.io/neuro-oj/noj-evaluator-python:v0.11.0",
+      { requiredVersion: "v0.12.0" },
+    ),
+    "ghcr.io/neuro-oj/noj-evaluator-python:v0.12.0",
+  );
+  assertEquals(
+    canonicalizeStoredOfficialImageRef("noj-solution-ai", {
+      requiredVersion: "v0.12.0",
+    }),
+    "ghcr.io/neuro-oj/noj-solution-ai:v0.12.0",
+  );
+
+  // RC、latest、第三方仓库与非官方镜像不得被改写，留给准入校验明确拒绝
+  assertEquals(
+    canonicalizeStoredOfficialImageRef(
+      "ghcr.io/neuro-oj/noj-evaluator-python:v0.12.0-rc.1",
+      { requiredVersion: "v0.12.0" },
+    ),
+    "ghcr.io/neuro-oj/noj-evaluator-python:v0.12.0-rc.1",
+  );
+  assertEquals(
+    canonicalizeStoredOfficialImageRef(
+      "ghcr.io/neuro-oj/noj-evaluator-python:latest",
+      { requiredVersion: "v0.12.0" },
+    ),
+    "ghcr.io/neuro-oj/noj-evaluator-python:latest",
+  );
+  assertEquals(
+    canonicalizeStoredOfficialImageRef(
+      "evil.example/noj-evaluator-python:v0.11.0",
+      { requiredVersion: "v0.12.0" },
+    ),
+    "evil.example/noj-evaluator-python:v0.11.0",
+  );
+
+  // 双容器 runtime_config 整体归一化
+  const normalized = canonicalizeRuntimeConfigImages(
+    {
+      evaluator: { image: "ghcr.io/neuro-oj/noj-evaluator-python:v0.11.0" },
+      solution: { image: "ghcr.io/neuro-oj/noj-solution-python:v0.10.5" },
+    },
+    { requiredVersion: "v0.12.0" },
+  );
+  assertEquals(
+    normalized.evaluator.image,
+    "ghcr.io/neuro-oj/noj-evaluator-python:v0.12.0",
+  );
+  assertEquals(
+    normalized.solution.image,
+    "ghcr.io/neuro-oj/noj-solution-python:v0.12.0",
+  );
 });

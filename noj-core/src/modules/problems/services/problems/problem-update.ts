@@ -23,6 +23,7 @@ import {
   NotFoundError,
 } from "../../../../shared/base/errors.ts";
 import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
+import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
 import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
 import { assertLlmLimitsWithinDefault } from "../../../platform/contracts/cross-module/gateway_services_llm-limits.ts";
 import {
@@ -244,7 +245,9 @@ export async function updateProblem(
     }
     if (!isOiRuntimeConfig(input.runtime_config)) {
       await validateJudgeImageWithKind(
-        input.runtime_config.evaluator.image,
+        canonicalizeStoredOfficialImageRef(
+          input.runtime_config.evaluator.image,
+        ),
         "evaluator",
       );
     }
@@ -253,7 +256,7 @@ export async function updateProblem(
       !isOiRuntimeConfig(input.runtime_config) && input.runtime_config.solution
     ) {
       await validateJudgeImageWithKind(
-        input.runtime_config.solution.image,
+        canonicalizeStoredOfficialImageRef(input.runtime_config.solution.image),
         "solution",
       );
     }

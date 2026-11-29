@@ -11,6 +11,8 @@ import {
   requestConsumerShutdown,
 } from "../../../shared/mq/base-consumer.ts";
 import type { ManagedTask } from "../../../shared/runtime/managed-task.ts";
+import type { DbTx } from "../../../shared/db/executor.ts";
+import { ForbiddenError } from "../../../shared/base/errors.ts";
 import { saveEvaluationResultCommand } from "../../application/evaluations.ts";
 import { saveSelfTestResult } from "../services/self-tests.ts";
 import { getLogger } from "@logtape/logtape";
@@ -253,7 +255,18 @@ export function createResultConsumerPool(
  * 没有隐式索引签名，把他声明成 `Record<string, unknown>` 会让调用方无法直接
  * 传入一个结构化结果（TS2345）。这里显式做形状收窄。
  */
-export async function handleResultMessage(data: unknown): Promise<void> {
+export interface HandleResultMessageOptions {
+  /**
+   * 可选事务前驱钩子：在提交/自测终态落库的同一 PostgreSQL 事务最开头执行。
+   * 返回 `"skip"` 表示幂等重复跳过；抛错则整事务回滚，避免过期租约脏写结果。
+   */
+  beforePersistTx?: (tx: DbTx) => Promise<"proceed" | "skip">;
+}
+
+export async function handleResultMessage(
+  data: unknown,
+  options?: HandleResultMessageOptions,
+): Promise<void> {
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
     logger.error("评测结果消息格式非法，跳过", { kind: typeof data });
     return;
@@ -290,7 +303,7 @@ export async function handleResultMessage(data: unknown): Promise<void> {
   // 不再吞掉错误导致提交永久停留在 judging。
   try {
     if (isSelfTest) {
-      const applied = await saveSelfTestResult(judgeResult);
+      const applied = await saveSelfTestResult(judgeResult, options);
       if (!applied) {
         logger.info("重复/过时自测结果，已幂等忽略", {
           self_test_id: judgeResult.submission_id,
@@ -310,6 +323,7 @@ export async function handleResultMessage(data: unknown): Promise<void> {
     const applied = await saveEvaluationResultCommand(
       { kind: "system", purpose: "background_task" },
       judgeResult,
+      options,
     );
     if (!applied.applied) {
       logger.info("评测结果为重复/过时消息，已幂等忽略", {
@@ -350,7 +364,9 @@ export async function handleResultMessage(data: unknown): Promise<void> {
     // 队列变化通知（全局刷新类，允许轮询兜底；不要求与业务同事务）
     await publishQueueChange(judgeResult.submission_id);
   } catch (err) {
-    metrics.inc("noj_evaluation_consumer_errors_total");
+    if (!(err instanceof ForbiddenError)) {
+      metrics.inc("noj_evaluation_consumer_errors_total");
+    }
     throw err;
   }
 }
