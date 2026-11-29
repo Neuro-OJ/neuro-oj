@@ -38,6 +38,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../../shared/base/errors.ts";
+import { unwrapRows } from "../../shared/base/sql-rows.ts";
 import {
   evaluateNodeImageCompliance,
   requiredImageNamesForTask,
@@ -73,6 +74,7 @@ const logger = getLogger(["noj", "judge-nodes"]);
 const LEASE_TTL_MS = 90_000;
 const MAX_LEASE_ATTEMPTS = 3;
 const RECLAIM_INTERVAL_MS = 15_000;
+const RECLAIM_FINALIZE_TTL_MS = 60_000;
 const MAX_TASK_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const POLL_CANDIDATE_BATCH_SIZE = 20;
 
@@ -632,6 +634,19 @@ export async function pollNextLeaseForNode(
 
         if (candidate.requires_llm_network && !allowLlmForNode) continue;
 
+        // 事务级咨询锁：串行化同一 (user_id, resource_pool, task_kind) 调度槽位的并发认领，
+        // 避免两笔并发轮询选中同一用户的不同 queued 行后同时通过 activeForUser 检查而双占槽位。
+        // 使用非阻塞 try 锁：若该用户槽位正被并发认领则直接跳过本行、继续扫描后续候选，避免互相阻塞与死锁。
+        const slotLockKey =
+          `judge_user_slot:${candidate.user_id}:${candidate.resource_pool}:${candidate.task_kind}`;
+        const slotLockRes = await tx.execute<{ locked: boolean }>(
+          sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${slotLockKey}, 0)) AS locked`,
+        );
+        const slotLockRow = unwrapRows(slotLockRes as never)[0] as
+          | { locked?: boolean }
+          | undefined;
+        if (!slotLockRow?.locked) continue;
+
         const [activeForUser] = await tx
           .select({ id: judgeTaskLeases.id })
           .from(judgeTaskLeases)
@@ -995,39 +1010,75 @@ export async function reclaimExpiredJudgeLeases(): Promise<{
         await notifyJudgeTaskAvailable(row.domain_id, row.resource_pool);
       }
     } else {
-      const updated = await db
+      // 两阶段可重试终态收敛：先原子撤销失联节点的令牌/归属并申请短暂收敛租期（保持 status = 'leased'），
+      // 待 platform_error 终态结果真正持久化后再将租约置为 expired。
+      // 若写回期间遇到瞬时 DB 故障或进程崩溃，租约仍为 leased 且终态收敛租期到期后会被下一轮回收自动重试，
+      // 防止自测/提交永久卡死在 judging。
+      const finalizeClaimUntil = new Date(
+        Date.now() + RECLAIM_FINALIZE_TTL_MS,
+      ).toISOString();
+      const claimed = await db
         .update(judgeTaskLeases)
         .set({
-          status: "expired",
-          finished_at: nowIso,
+          node_id: null,
+          lease_token_hash: null,
+          lease_expires_at: finalizeClaimUntil,
         })
         .where(staleLeaseGuard)
         .returning({ id: judgeTaskLeases.id });
-      if (updated.length > 0) {
-        expired++;
-        try {
-          await requireEvaluationCallbacks().handleResultMessage({
-            submission_id: row.submission_id,
-            task_kind: row.task_kind,
-            run_id: row.run_id,
-            ...(row.task_kind === "submission"
-              ? { attempt_id: row.run_id }
-              : { self_test_run_id: row.run_id }),
-            rejudge_seq: Number(row.task_payload.rejudge_seq ?? 0),
-            evaluation_protocol_version: 3,
-            result_kind: "platform_error",
-            status: "error",
-            score: 0,
-            output:
-              "评测机多次失联超时，请联系管理员检查评测节点状态或重新提交",
-            details: {},
-          });
-        } catch (err) {
-          logger.error("过期租约写回平台错误失败", {
-            lease_id: row.id,
-            err,
-          });
+      if (claimed.length === 0) continue;
+
+      try {
+        await requireEvaluationCallbacks().handleResultMessage({
+          submission_id: row.submission_id,
+          task_kind: row.task_kind,
+          run_id: row.run_id,
+          ...(row.task_kind === "submission"
+            ? { attempt_id: row.run_id }
+            : { self_test_run_id: row.run_id }),
+          rejudge_seq: Number(row.task_payload.rejudge_seq ?? 0),
+          evaluation_protocol_version: 3,
+          result_kind: "platform_error",
+          status: "error",
+          score: 0,
+          output: "评测机多次失联超时，请联系管理员检查评测节点状态或重新提交",
+          details: {},
+        });
+
+        const finalized = await db
+          .update(judgeTaskLeases)
+          .set({
+            status: "expired",
+            finished_at: new Date().toISOString(),
+          })
+          .where(
+            and(
+              eq(judgeTaskLeases.id, row.id),
+              eq(judgeTaskLeases.status, "leased"),
+              eq(judgeTaskLeases.lease_expires_at, finalizeClaimUntil),
+            ),
+          )
+          .returning({ id: judgeTaskLeases.id });
+        if (finalized.length > 0) {
+          expired++;
         }
+      } catch (err) {
+        logger.error("过期租约写回平台错误失败，保留 leased 以便下轮重试", {
+          lease_id: row.id,
+          err,
+        });
+        // 尽力立即释放收敛租期，让下一轮回收立即重试；若本步也失败，60s 后仍会自动到期重试。
+        await db
+          .update(judgeTaskLeases)
+          .set({ lease_expires_at: nowIso })
+          .where(
+            and(
+              eq(judgeTaskLeases.id, row.id),
+              eq(judgeTaskLeases.status, "leased"),
+              eq(judgeTaskLeases.lease_expires_at, finalizeClaimUntil),
+            ),
+          )
+          .catch(() => {});
       }
     }
   }

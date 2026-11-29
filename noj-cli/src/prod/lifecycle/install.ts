@@ -253,6 +253,7 @@ async function seedEnvFile(
   }
   entries.set("MINIO_ROOT_USER", "nojminio" + randomKey(6));
   entries.set("S3_ACCESS_KEY", "nojs3" + randomKey(6));
+  entries.set("NOJ_BUILTIN_JUDGE_TOKEN", "noj_jn_" + randomKey(24));
   if (defaultVersion !== undefined && defaultVersion !== "") {
     entries.set("NOJ_VERSION", defaultVersion);
   }

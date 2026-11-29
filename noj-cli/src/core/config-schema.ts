@@ -50,8 +50,8 @@ export const ENV_KEYS: readonly EnvKeySpec[] = [
   { key: "EMAIL_PROVIDER", required: true },
 ];
 
-/** `JUDGE_ENABLED` 为真时额外必需的键（标准 Docker 挂载 `/var/run/docker.sock`，无需额外配置）。 */
-export const JUDGE_KEYS: readonly string[] = [];
+/** `JUDGE_ENABLED` 为真时额外必需的键（内置官方兜底评测机共享令牌）。 */
+export const JUDGE_KEYS: readonly string[] = ["NOJ_BUILTIN_JUDGE_TOKEN"];
 
 /** `JUDGE_ENABLED` 判定为假的值。 */
 const JUDGE_FALSY: ReadonlySet<string> = new Set([

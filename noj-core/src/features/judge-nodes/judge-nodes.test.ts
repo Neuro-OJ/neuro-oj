@@ -1,4 +1,4 @@
-import { assert, assertEquals } from "jsr:@std/assert@^1";
+import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1";
 import { eq } from "drizzle-orm";
 import { createApp } from "../../app.ts";
 import { getDb } from "../../shared/db/connection.ts";
@@ -18,7 +18,12 @@ import {
   cancelJudgeLeaseByRunId,
   enqueueJudgeLease,
   reclaimExpiredJudgeLeases,
+  registerJudgeLeaseCallbacks,
 } from "./leases.ts";
+import {
+  ensureBuiltinJudgeNode,
+  isBuiltinJudgeTokenPlaceholder,
+} from "./service.ts";
 import type { JudgeTask } from "../../modules/evaluations/types/index.ts";
 
 const TEAM_DOMAIN_CONFIG = {
@@ -1123,6 +1128,147 @@ Deno.test({
       assertEquals(stillRunningFinal.attempt_count, 3);
     } finally {
       _setBeforeReclaimUpdateHookForTest(null);
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "judge-nodes: 内置评测机令牌拒绝公开占位值，同用户并发轮询串行互斥且超限写回失败可重试",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    assertEquals(
+      isBuiltinJudgeTokenPlaceholder("change-me-to-a-random-judge-node-token"),
+      true,
+    );
+    assertEquals(
+      isBuiltinJudgeTokenPlaceholder("noj_jn_" + "a".repeat(48)),
+      false,
+    );
+
+    const prevToken = Deno.env.get("NOJ_BUILTIN_JUDGE_TOKEN");
+    try {
+      Deno.env.set(
+        "NOJ_BUILTIN_JUDGE_TOKEN",
+        "change-me-to-a-random-judge-node-token",
+      );
+      await assertRejects(
+        () => ensureBuiltinJudgeNode(),
+        Error,
+        "公开占位值",
+      );
+    } finally {
+      if (prevToken === undefined) {
+        Deno.env.delete("NOJ_BUILTIN_JUDGE_TOKEN");
+      } else {
+        Deno.env.set("NOJ_BUILTIN_JUDGE_TOKEN", prevToken);
+      }
+    }
+
+    const f = await seedDomainsAndUsers();
+    const app = createApp();
+    const requiredVer = requiredOfficialImageVersion() ?? "v0.11.0";
+    const goodOiImage = `ghcr.io/neuro-oj/noj-oi-cpp:${requiredVer}`;
+
+    const createNode = async (name: string) => {
+      const resp = await jsonRequest(
+        app,
+        "/api/v1/domains/alpha-lab/judge-nodes",
+        {
+          method: "POST",
+          token: f.ownerAToken,
+          body: { name, allowed_pools: ["oi-native"] },
+        },
+      );
+      const data = (await resp.json()).data;
+      await jsonRequest(app, "/api/v1/judge-agent/handshake", {
+        method: "POST",
+        token: data.node_token,
+        body: {
+          judge_version: "0.11.0",
+          pools: ["oi-native"],
+          max_concurrent: 2,
+          official_images: { "noj-oi-cpp": [goodOiImage] },
+        },
+      });
+      return { node: data.node, token: data.node_token as string };
+    };
+
+    const node1 = await createNode("Alpha Slot 1");
+    const node2 = await createNode("Alpha Slot 2");
+
+    // 同一用户同资源池入队 2 个任务，2 个节点并发轮询只允许 1 个拿到租约
+    const task1 = makeOiTask({ user_id: f.memberAId });
+    const task2 = makeOiTask({ user_id: f.memberAId });
+    await enqueueJudgeLease({ domainId: f.domainAId, task: task1 });
+    await enqueueJudgeLease({ domainId: f.domainAId, task: task2 });
+
+    const [p1, p2] = await Promise.all([
+      jsonRequest(app, "/api/v1/judge-agent/poll", {
+        method: "POST",
+        token: node1.token,
+        body: { wait_ms: 0 },
+      }),
+      jsonRequest(app, "/api/v1/judge-agent/poll", {
+        method: "POST",
+        token: node2.token,
+        body: { wait_ms: 0 },
+      }),
+    ]);
+    assertEquals([p1.status, p2.status].sort((a, b) => a - b), [200, 204]);
+    const claimedResp = p1.status === 200 ? p1 : p2;
+    const claimedData = (await claimedResp.json()).data;
+    assert(claimedData?.lease_id);
+
+    // 超限写回失败时必须保留 leased 以便下一轮回收重试，且撤销失联节点归属
+    const leasedId = claimedData.lease_id as string;
+    await getDb()
+      .update(judgeTaskLeases)
+      .set({
+        attempt_count: 3,
+        lease_expires_at: new Date(Date.now() - 5_000).toISOString(),
+      })
+      .where(eq(judgeTaskLeases.id, leasedId));
+
+    let attempts = 0;
+    try {
+      registerJudgeLeaseCallbacks({
+        handleResultMessage: () => {
+          attempts++;
+          if (attempts === 1) {
+            return Promise.reject(new Error("simulated transient db error"));
+          }
+          return Promise.resolve();
+        },
+        saveOiProgress: () => Promise.resolve(),
+        publishQueueChange: () => Promise.resolve(),
+      });
+
+      const firstReclaim = await reclaimExpiredJudgeLeases();
+      assertEquals(firstReclaim, { requeued: 0, expired: 0 });
+      assertEquals(attempts, 1);
+
+      const [pendingRetry] = await getDb()
+        .select()
+        .from(judgeTaskLeases)
+        .where(eq(judgeTaskLeases.id, leasedId));
+      assertEquals(pendingRetry.status, "leased");
+      assertEquals(pendingRetry.node_id, null);
+      assertEquals(pendingRetry.lease_token_hash, null);
+
+      const secondReclaim = await reclaimExpiredJudgeLeases();
+      assertEquals(secondReclaim, { requeued: 0, expired: 1 });
+      assertEquals(attempts, 2);
+
+      const [finalized] = await getDb()
+        .select()
+        .from(judgeTaskLeases)
+        .where(eq(judgeTaskLeases.id, leasedId));
+      assertEquals(finalized.status, "expired");
+    } finally {
+      // 重新挂载真实回调，避免污染后续测试
+      createApp();
     }
   },
 });

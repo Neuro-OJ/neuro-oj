@@ -106,6 +106,11 @@ Deno.test("install 空目录：拉取资产 → 校验 → 生成 .env.prod → 
     assertStringIncludes(envText, "DOMAIN=oj.test-oj.cn");
     assertStringIncludes(envText, "APP_URL=https://oj.test-oj.cn");
     assertStringIncludes(envText, "JUDGE_ENABLED=true");
+    assertStringIncludes(envText, "NOJ_BUILTIN_JUDGE_TOKEN=noj_jn_");
+    assert(
+      !envText.includes("change-me-to-a-random-judge-node-token"),
+      "内置 Judge 令牌必须是随机生成值，不能保留占位符",
+    );
     assertStringIncludes(envText, "POSTGRES_PASSWORD=");
     assert(
       !envText.includes("change-me-strong-postgres-password"),

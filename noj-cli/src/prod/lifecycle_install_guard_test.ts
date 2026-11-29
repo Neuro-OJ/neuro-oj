@@ -64,8 +64,7 @@ Deno.test("install：judge 未设置 = 启用（要求 socket 且带 --profile j
     // 去掉 JUDGE_ENABLED 行（=未设置=启用），并按"启用"补上 judge 条件键；
     // 否则缺失的是 JUDGE_* 而非 JUDGE_ENABLED，测不到"未设置=启用"。
     const lines = completeEnv({
-      JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock",
-      JUDGE_DOCKER_SOCKET_GID: "10001",
+      NOJ_BUILTIN_JUDGE_TOKEN: "noj_jn_" + "e".repeat(48),
     })
       .split("\n")
       .filter((l) => !l.startsWith("JUDGE_ENABLED="));

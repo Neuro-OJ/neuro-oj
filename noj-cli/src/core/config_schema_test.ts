@@ -187,13 +187,23 @@ Deno.test("validateEnv 无缺失无占位时返回空集合", () => {
   assertEquals(r.placeholder, []);
 });
 
-Deno.test("judge 启用时不再要求额外的 rootless socket 键", () => {
+Deno.test("judge 启用时要求 NOJ_BUILTIN_JUDGE_TOKEN 且拒绝占位值", () => {
   const env: Record<string, string> = {};
   for (const k of BASH_REQUIRED_KEYS) env[k] = "real-value";
   env["JUDGE_ENABLED"] = "true";
-  const r = validateEnv(env);
-  assertEquals(r.missing, []);
-  assertEquals(r.placeholder, []);
+  const missingRes = validateEnv(env);
+  assertEquals(missingRes.missing, ["NOJ_BUILTIN_JUDGE_TOKEN"]);
+  assertEquals(missingRes.placeholder, []);
+
+  env["NOJ_BUILTIN_JUDGE_TOKEN"] = "change-me-to-a-random-judge-node-token";
+  const placeholderRes = validateEnv(env);
+  assertEquals(placeholderRes.missing, []);
+  assertEquals(placeholderRes.placeholder, ["NOJ_BUILTIN_JUDGE_TOKEN"]);
+
+  env["NOJ_BUILTIN_JUDGE_TOKEN"] = "noj_jn_" + "a".repeat(48);
+  const okRes = validateEnv(env);
+  assertEquals(okRes.missing, []);
+  assertEquals(okRes.placeholder, []);
 });
 
 Deno.test("judge 真值集合", () => {

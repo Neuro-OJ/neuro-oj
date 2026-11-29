@@ -1380,6 +1380,24 @@ export async function computeDomainJudgeSystemBanners(
   return banners;
 }
 
+const BUILTIN_TOKEN_PLACEHOLDER_MARKERS = [
+  "change-me",
+  "change-this",
+  "changeme",
+  "placeholder",
+  "replace-me",
+  "your-",
+  "example",
+] as const;
+
+export function isBuiltinJudgeTokenPlaceholder(token: string): boolean {
+  const lower = token.trim().toLowerCase();
+  if (!lower || lower === "test" || lower.startsWith("xxx")) return true;
+  return BUILTIN_TOKEN_PLACEHOLDER_MARKERS.some((marker) =>
+    lower.includes(marker)
+  );
+}
+
 /**
  * 启动期幂等同步官方内置兜底评测机节点（基于环境变量 `NOJ_BUILTIN_JUDGE_TOKEN`）。
  *
@@ -1388,6 +1406,11 @@ export async function computeDomainJudgeSystemBanners(
 export async function ensureBuiltinJudgeNode(): Promise<void> {
   const token = Deno.env.get("NOJ_BUILTIN_JUDGE_TOKEN")?.trim();
   if (!token) return;
+  if (isBuiltinJudgeTokenPlaceholder(token)) {
+    throw new Error(
+      "NOJ_BUILTIN_JUDGE_TOKEN 不能使用公开占位值，请生成高熵随机令牌（如 noj_jn_<48位十六进制>）",
+    );
+  }
   const tokenHash = hashToken(token);
   const tokenPrefix = token.slice(0, Math.min(token.length, 15));
   const now = new Date().toISOString();

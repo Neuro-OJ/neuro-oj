@@ -11,6 +11,7 @@ import {
   TENCENT_EMAIL_KEYS,
 } from "../../core/config-schema.ts";
 import { writeEnvFileAtomic } from "../../core/env-file.ts";
+import { randomKey } from "../../util/random.ts";
 import { nonInteractiveAdvice } from "../advice.ts";
 import { createTheme, type Theme } from "../../output/theme.ts";
 import type { PromptIO } from "../../tui/io.ts";
@@ -324,7 +325,11 @@ export async function runConfigWizard(
   );
   values["JUDGE_ENABLED"] = String(judgeInstall);
 
-  if (!judgeInstall) {
+  if (judgeInstall) {
+    if (currentConfigValue(values, "NOJ_BUILTIN_JUDGE_TOKEN") === "") {
+      values["NOJ_BUILTIN_JUDGE_TOKEN"] = "noj_jn_" + randomKey(24);
+    }
+  } else {
     io.write("已跳过 Judge 配置\n");
   }
 

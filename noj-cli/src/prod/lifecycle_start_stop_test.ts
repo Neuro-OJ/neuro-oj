@@ -544,6 +544,7 @@ Deno.test("前置：缺必需配置 → 报错（复用缺失清单），零 doc
 Deno.test("前置（步骤 4）：judge 启用 → compose 带 --profile judge（无需 rootless socket 探测）", async () => {
   const dir = await makeInstalledDir({
     JUDGE_ENABLED: "true",
+    NOJ_BUILTIN_JUDGE_TOKEN: "noj_jn_" + "f".repeat(48),
   });
   try {
     const records: RunnerCall[] = [];

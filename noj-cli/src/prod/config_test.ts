@@ -152,20 +152,36 @@ Deno.test("checkRequiredValues: JUDGE_ENABLED=maybe 在 validateEnv 之前报错
   assertEquals(result.siteAddressError, null);
 });
 
-Deno.test("checkRequiredValues: JUDGE_ENABLED 未设置视为启用且无需额外 rootless 键", async () => {
+Deno.test("checkRequiredValues: JUDGE_ENABLED 未设置视为启用并要求内置 Judge 令牌", async () => {
   const env = okEnv();
   delete env.JUDGE_ENABLED;
-  const result = await checkRequiredValues(env);
-  assertEquals(result.judgeEnabled, true);
-  assertEquals(result.missing, []);
-  assertEquals(result.ok, true);
+  const missingResult = await checkRequiredValues(env);
+  assertEquals(missingResult.judgeEnabled, true);
+  assertEquals(missingResult.missing, ["NOJ_BUILTIN_JUDGE_TOKEN"]);
+  assertEquals(missingResult.ok, false);
+
+  env.NOJ_BUILTIN_JUDGE_TOKEN = "noj_jn_" + "b".repeat(48);
+  const okResult = await checkRequiredValues(env);
+  assertEquals(okResult.judgeEnabled, true);
+  assertEquals(okResult.missing, []);
+  assertEquals(okResult.ok, true);
 });
 
-Deno.test("checkRequiredValues: JUDGE_ENABLED 空串同样视为启用", async () => {
-  const result = await checkRequiredValues(okEnv({ JUDGE_ENABLED: "" }));
-  assertEquals(result.judgeEnabled, true);
-  assertEquals(result.missing, []);
-  assertEquals(result.ok, true);
+Deno.test("checkRequiredValues: JUDGE_ENABLED 空串同样视为启用并校验内置 Judge 令牌", async () => {
+  const missingResult = await checkRequiredValues(okEnv({ JUDGE_ENABLED: "" }));
+  assertEquals(missingResult.judgeEnabled, true);
+  assertEquals(missingResult.missing, ["NOJ_BUILTIN_JUDGE_TOKEN"]);
+  assertEquals(missingResult.ok, false);
+
+  const okResult = await checkRequiredValues(
+    okEnv({
+      JUDGE_ENABLED: "",
+      NOJ_BUILTIN_JUDGE_TOKEN: "noj_jn_" + "c".repeat(48),
+    }),
+  );
+  assertEquals(okResult.judgeEnabled, true);
+  assertEquals(okResult.missing, []);
+  assertEquals(okResult.ok, true);
 });
 
 Deno.test("checkRequiredValues: JUDGE_ENABLED=false 视为关闭", async () => {
@@ -679,6 +695,15 @@ Deno.test("wizardNeedsInteractiveInput: 邮件/Judge 条件键缺失即需要交
   );
   assertEquals(
     wizardNeedsInteractiveInput(okEnv({ JUDGE_ENABLED: "true" })),
+    true,
+  );
+  assertEquals(
+    wizardNeedsInteractiveInput(
+      okEnv({
+        JUDGE_ENABLED: "true",
+        NOJ_BUILTIN_JUDGE_TOKEN: "noj_jn_" + "d".repeat(48),
+      }),
+    ),
     false,
   );
 });
