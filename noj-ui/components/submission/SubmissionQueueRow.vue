@@ -167,7 +167,7 @@ const judgeNodeTooltip = computed(() => {
       <span class="text-text-secondary w-[96px] shrink-0 truncate text-xs" :title="item.submitted_by">{{ item.submitted_by }}</span>
       <span class="text-text-muted text-xs w-[128px] shrink-0 text-right tabular-nums">{{ formatDateTime(item.submitted_at) }}</span>
       <span v-if="showElapsed" class="inline-flex items-center justify-end gap-[3px] text-blue-700 text-xs w-[72px] shrink-0 tabular-nums"><UIcon name="i-lucide-clock" class="size-3.5" /> {{ elapsed() }}</span>
-      <span v-if="showScore" :class="['font-semibold w-[72px] shrink-0 text-right tabular-nums', item.status === 'error' || (item.score !== null && item.score === 0) ? 'text-red-600' : '']">
+      <span v-if="showScore" :class="['font-semibold w-[72px] shrink-0 text-right tabular-nums', item.status === 'error' || (item.score !== null && item.score === 0) ? 'text-error-text' : '']">
         {{ formatScore(item.score) }} 分
       </span>
     </div>
@@ -211,7 +211,7 @@ const judgeNodeTooltip = computed(() => {
           <span v-if="showElapsed" class="inline-flex items-center gap-[3px] text-blue-700 font-medium">
             <UIcon name="i-lucide-clock" class="size-3" /> {{ elapsed() }}
           </span>
-          <span v-if="showScore" :class="['font-semibold', item.status === 'error' || (item.score !== null && item.score === 0) ? 'text-red-600' : 'text-text']">
+          <span v-if="showScore" :class="['font-semibold', item.status === 'error' || (item.score !== null && item.score === 0) ? 'text-error-text' : 'text-text']">
             {{ formatScore(item.score) }} 分
           </span>
           <UBadge v-if="item.waiting_reason" color="warning" variant="subtle" size="xs">{{ waitingLabels[item.waiting_reason] }}</UBadge>

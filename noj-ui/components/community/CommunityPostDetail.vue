@@ -272,7 +272,7 @@ watch(initialData, (value) => {
             <p class="text-xs text-text-secondary"><NuxtTime :datetime="post.post.created_at" locale="zh-CN" year="numeric" month="short" day="numeric" hour="2-digit" minute="2-digit" /></p>
             <span v-if="isCommunityEdited(post.post.created_at, post.post.updated_at)" class="inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-pencil" class="size-[10px]" />已编辑</span>
             <UButton color="primary" variant="outline" class="text-xs" v-if="canEditPost"  type="button" @click="startEditPost"><UIcon name="i-lucide-pencil" class="size-3.5" />编辑</UButton>
-            <UButton color="primary" variant="outline" class="text-xs text-red-600" v-if="canDeletePost"  type="button" @click="deletePost"><UIcon name="i-lucide-trash-2" class="size-3.5" />删除</UButton>
+            <UButton color="error" variant="outline" class="text-xs" v-if="canDeletePost" type="button" @click="deletePost"><UIcon name="i-lucide-trash-2" class="size-3.5" />删除</UButton>
             <UButton color="neutral" variant="outline" class="text-xs" v-if="canReport && !isAuthor" type="button" @click="reportPost"><UIcon name="i-lucide-flag" class="size-3.5" />举报</UButton>
           </div>
         </div>

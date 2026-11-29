@@ -228,8 +228,8 @@ await Promise.all([load("pending"), load("resolved"), load("dismissed")])
             <NuxtTime :datetime="row.report.created_at" locale="zh-CN" class="text-text-secondary" />
           </div>
           <div class="flex flex-wrap items-center gap-2 text-xs">
-            <span v-if="row.report.status === 'resolved'" class="text-green-600">已处理</span>
-            <span v-else-if="row.report.status === 'dismissed'" class="text-orange-600">已驳回</span>
+            <span v-if="row.report.status === 'resolved'" class="text-success-text">已处理</span>
+            <span v-else-if="row.report.status === 'dismissed'" class="text-verdict-limit">已驳回</span>
           </div>
         </div>
 

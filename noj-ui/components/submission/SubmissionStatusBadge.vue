@@ -3,8 +3,8 @@
   <span
     v-if="result"
     class="inline-flex w-fit items-center gap-1.5 justify-self-end whitespace-nowrap text-xs font-medium"
-    :style="{ color }"
-  ><span class="size-2 rounded-[1px]" :style="{ background: color }" />{{ label }}</span>
+    :class="statusClass"
+  ><span class="size-2 rounded-[1px] bg-current" />{{ label }}</span>
   <span
     v-else-if="queue_position != null"
     class="inline-flex w-fit items-center gap-1.5 justify-self-end whitespace-nowrap text-xs font-medium text-verdict-pending"
@@ -17,7 +17,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { getStatusColor, getStatusLabel } from '~/utils/domain/submission/submissionFormat';
+import { getStatusLabel, getStatusTextClass } from '~/utils/domain/submission/submissionFormat';
 
 interface Props {
   /** 提交流 state（pending / judging / error） */
@@ -30,6 +30,6 @@ interface Props {
 
 const props = defineProps<Props>();
 
-const color = computed(() => getStatusColor(props.status, props.result?.status));
+const statusClass = computed(() => getStatusTextClass(props.status, props.result?.status));
 const label = computed(() => getStatusLabel(props.status, props.result?.status));
 </script>

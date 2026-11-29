@@ -302,7 +302,7 @@ onMounted(loadAll);
       v-if="dirtyCount > 0"
       class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 bg-amber-50 border border-amber-200 rounded-lg"
     >
-      <UIcon name="i-lucide-alert-triangle" class="size-4 text-amber-600" />
+      <UIcon name="i-lucide-alert-triangle" class="size-4 text-warning-text" />
       <span class="text-sm font-medium text-amber-800">有未保存的更改（{{ dirtyCount }} 项）</span>
       <div class="ml-auto flex gap-2">
         <UButton size="sm" :loading="saving" @click="saveAll">保存更改</UButton>

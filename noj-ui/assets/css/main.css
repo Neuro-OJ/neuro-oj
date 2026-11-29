@@ -260,8 +260,12 @@
 :root,
 .editor-light,
 .editor-dark {
-  /* Nuxt UI primary 使用品牌天青蓝（Sky 700）：主按钮、选中 Tab、进行中状态 */
+  /* Nuxt UI 语义状态色统一走主题 token，避免亮色模式回退到低对比的默认 500 档（如 yellow-500 白底仅 1.9:1） */
   --ui-primary: var(--c-primary);
+  --ui-success: var(--c-success-text);
+  --ui-info: var(--c-info-text);
+  --ui-warning: var(--c-warning-text);
+  --ui-error: var(--c-error-text);
   --ui-color-primary-50: #f4f5fd;
   --ui-color-primary-100: #eaecfa;
   --ui-color-primary-200: #d5d9f5;
@@ -678,16 +682,16 @@ html[data-theme="light"] .editor-light {
   --c-text: #16181a;
   --c-text-secondary: #4a5157;
   --c-text-muted: #5a6268; /* 白底 6.2:1，最深的 neutral-200 底 4.8:1 */
-  --c-primary: #b45309;
-  --c-primary-dark: #9a4a08;
-  --c-primary-light: #d97706;
-  --c-primary-bg: rgba(180, 83, 9, 0.07);
-  --c-primary-hover-bg: rgba(180, 83, 9, 0.12);
-  --c-primary-active-bg: rgba(180, 83, 9, 0.18);
+  --c-primary: #9a4a08; /* 白底 6.25:1，sunken / 行内代码底 5.42:1，均 ≥ 4.5:1 */
+  --c-primary-dark: #7c3b06;
+  --c-primary-light: #b45309;
+  --c-primary-bg: rgba(154, 74, 8, 0.08);
+  --c-primary-hover-bg: rgba(154, 74, 8, 0.13);
+  --c-primary-active-bg: rgba(154, 74, 8, 0.19);
   --c-primary-text: #9a4a08;
-  --c-signal: #15803d;
-  --c-signal-deep: #166534;
-  --c-signal-rgb: 21, 128, 61;
+  --c-signal: #166534; /* 白底 7.1:1，sunken 底 6.2:1 */
+  --c-signal-deep: #14532d;
+  --c-signal-rgb: 22, 101, 52;
   --c-on-signal: #ffffff;
   --c-success-text: #166534;
   --c-info-text: #9a4a08;

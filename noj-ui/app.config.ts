@@ -32,15 +32,15 @@ export default defineAppConfig({
     },
     card: {
       slots: {
-        root: 'bg-bg-panel dark:bg-bg-panel ring-1 ring-border shadow-card rounded-lg overflow-hidden',
-        header: 'px-4 py-2.5 border-b border-border bg-bg-panel dark:bg-bg-panel',
+        root: 'bg-bg-panel ring-1 ring-border shadow-card rounded-lg overflow-hidden',
+        header: 'px-4 py-2.5 border-b border-border bg-bg-panel',
         body: 'p-4',
-        footer: 'px-4 py-2.5 border-t border-border bg-bg-sunken/50 dark:bg-bg-dark/40',
+        footer: 'px-4 py-2.5 border-t border-border bg-bg-sunken/50',
       },
       variants: {
         variant: {
           outline: {
-            root: 'bg-bg-panel dark:bg-bg-panel ring-1 ring-border shadow-none divide-y divide-border',
+            root: 'bg-bg-panel ring-1 ring-border shadow-none divide-y divide-border',
           },
           subtle: {
             root: 'bg-bg-sunken/60 ring-1 ring-border divide-y divide-border',

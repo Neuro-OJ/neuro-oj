@@ -23,6 +23,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # 显式包含 ready_for_review：Draft PR 跳过检查后，点 Ready for review 时自动触发。
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   # 候选发布（release.yml）在固定 SHA 上复用全量功能检查。workflow_call 下所有
   # job 的 `github.event_name != 'pull_request'` 分支为真，即全量执行。
@@ -31,10 +33,11 @@ on:
       JWT_SECRET:
         required: false
 
-# 仅 PR 上取消旧运行，main 推送必须跑完以保留完整质量门禁记录。
+# PR 与 main 推送均自动取消同一 ref 的旧运行，避免连续提交/合入刷屏与排队浪费；
+# Release workflow_call 与手动触发不主动取消。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
   TEST_PG_ADMIN_URL: postgres://noj:noj@localhost:5432/postgres
@@ -50,6 +53,8 @@ jobs:
   # ===========================================================================
   changes:
     name: Detect Changes
+    # Draft PR 跳过整条 CI 流水线（下游 job 均依赖 changes），点击 Ready for review 后再运行。
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

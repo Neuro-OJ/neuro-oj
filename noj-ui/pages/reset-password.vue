@@ -8,7 +8,7 @@
       <form @submit.prevent="handleSubmit">
         <div class="relative mb-7">
           <label for="password"
-            class="block text-sm font-semibold text-text mb-1">新密码 <span class="text-red-600">*</span></label>
+            class="block text-sm font-semibold text-text mb-1">新密码 <span class="text-error-text">*</span></label>
           <div class="relative flex items-center">
             <UIcon name="i-lucide-lock" class="absolute left-[10px] text-text-muted pointer-events-none size-4.5" />
             <input
@@ -40,7 +40,7 @@
 
         <div class="relative mb-7">
           <label for="confirmPassword"
-            class="block text-sm font-semibold text-text mb-1">确认密码 <span class="text-red-600">*</span></label>
+            class="block text-sm font-semibold text-text mb-1">确认密码 <span class="text-error-text">*</span></label>
           <div class="relative flex items-center">
             <UIcon name="i-lucide-lock" class="absolute left-[10px] text-text-muted pointer-events-none size-4.5" />
             <input
