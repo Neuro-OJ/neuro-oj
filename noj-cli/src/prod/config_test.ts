@@ -16,7 +16,6 @@ import { readEnvFile } from "../core/env-file.ts";
 import type { CommandRunner, SpawnHandle } from "../runtime/command.ts";
 import type { PromptIO } from "../tui/io.ts";
 import {
-  checkJudgeSocket,
   checkPortValue,
   checkRequiredValues,
   DEFAULT_PANEL_COMMAND,
@@ -153,47 +152,43 @@ Deno.test("checkRequiredValues: JUDGE_ENABLED=maybe 在 validateEnv 之前报错
   assertEquals(result.siteAddressError, null);
 });
 
-Deno.test("checkRequiredValues: JUDGE_ENABLED 未设置视为启用，judge 键必需", async () => {
+Deno.test("checkRequiredValues: JUDGE_ENABLED 未设置视为启用并要求内置 Judge 令牌", async () => {
   const env = okEnv();
   delete env.JUDGE_ENABLED;
-  const result = await checkRequiredValues(env);
-  assertEquals(result.judgeEnabled, true);
-  assertEquals(result.missing, [
-    "JUDGE_DOCKER_SOCKET",
-    "JUDGE_DOCKER_SOCKET_GID",
-  ]);
-  assertEquals(result.ok, false);
+  const missingResult = await checkRequiredValues(env);
+  assertEquals(missingResult.judgeEnabled, true);
+  assertEquals(missingResult.missing, ["NOJ_BUILTIN_JUDGE_TOKEN"]);
+  assertEquals(missingResult.ok, false);
+
+  env.NOJ_BUILTIN_JUDGE_TOKEN = "noj_jn_" + "b".repeat(48);
+  const okResult = await checkRequiredValues(env);
+  assertEquals(okResult.judgeEnabled, true);
+  assertEquals(okResult.missing, []);
+  assertEquals(okResult.ok, true);
 });
 
-Deno.test("checkRequiredValues: JUDGE_ENABLED 空串同样视为启用", async () => {
-  const result = await checkRequiredValues(okEnv({ JUDGE_ENABLED: "" }));
-  assertEquals(result.judgeEnabled, true);
-  assertEquals(result.missing, [
-    "JUDGE_DOCKER_SOCKET",
-    "JUDGE_DOCKER_SOCKET_GID",
-  ]);
+Deno.test("checkRequiredValues: JUDGE_ENABLED 空串同样视为启用并校验内置 Judge 令牌", async () => {
+  const missingResult = await checkRequiredValues(okEnv({ JUDGE_ENABLED: "" }));
+  assertEquals(missingResult.judgeEnabled, true);
+  assertEquals(missingResult.missing, ["NOJ_BUILTIN_JUDGE_TOKEN"]);
+  assertEquals(missingResult.ok, false);
+
+  const okResult = await checkRequiredValues(
+    okEnv({
+      JUDGE_ENABLED: "",
+      NOJ_BUILTIN_JUDGE_TOKEN: "noj_jn_" + "c".repeat(48),
+    }),
+  );
+  assertEquals(okResult.judgeEnabled, true);
+  assertEquals(okResult.missing, []);
+  assertEquals(okResult.ok, true);
 });
 
-Deno.test("checkRequiredValues: JUDGE_ENABLED=false 不要求 judge 键", async () => {
+Deno.test("checkRequiredValues: JUDGE_ENABLED=false 视为关闭", async () => {
   const result = await checkRequiredValues(okEnv({ JUDGE_ENABLED: "false" }));
   assertEquals(result.judgeEnabled, false);
   assertEquals(result.missing, []);
   assertEquals(result.ok, true);
-});
-
-Deno.test("checkRequiredValues: judge 启用时 socket/GID 缺失进 missing", async () => {
-  const report = await checkRequiredValues(okEnv({ JUDGE_ENABLED: "true" }));
-  assertEquals(report.missing, [
-    "JUDGE_DOCKER_SOCKET",
-    "JUDGE_DOCKER_SOCKET_GID",
-  ]);
-  // GID 已填但非数字时也判错。
-  const badGid = await checkRequiredValues(okEnv({
-    JUDGE_ENABLED: "true",
-    JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock",
-    JUDGE_DOCKER_SOCKET_GID: "abc",
-  }));
-  assertEquals(badGid.missing, ["JUDGE_DOCKER_SOCKET_GID"]);
 });
 
 // ---------------- 站点地址 ----------------
@@ -536,7 +531,7 @@ Deno.test("checkEnvFileMode: .env.prod 权限必须为 600 或 400（对照 :658
   );
 });
 
-Deno.test("ENV_VALUE_RULES: 覆盖 4 类取值约束（GID 由 judge 分支单独处理）", async () => {
+Deno.test("ENV_VALUE_RULES: 覆盖 4 类取值约束", () => {
   const keys = ENV_VALUE_RULES.map((rule) => rule.key);
   for (
     const key of [
@@ -548,27 +543,6 @@ Deno.test("ENV_VALUE_RULES: 覆盖 4 类取值约束（GID 由 judge 分支单�
   ) {
     assertEquals(keys.includes(key), true, key);
   }
-  // GID 规则不进通用取值约束表（错误语义不同，见 config-schema.ts 文档）。
-  assertEquals(keys.includes("JUDGE_DOCKER_SOCKET_GID"), false);
-  // judge 启用时 GID 非数字判错（对照 :747-750）。
-  const gid = await checkRequiredValues(okEnv({
-    JUDGE_ENABLED: "true",
-    JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock",
-    JUDGE_DOCKER_SOCKET_GID: "abc",
-  }));
-  assertEquals(gid.missing, ["JUDGE_DOCKER_SOCKET_GID"]);
-  assertEquals(
-    gid.errors.includes("  - JUDGE_DOCKER_SOCKET_GID 必须是数字"),
-    true,
-  );
-  // judge 关闭时 GID 不参与判定。
-  const off = await checkRequiredValues(okEnv({
-    JUDGE_ENABLED: "false",
-    JUDGE_DOCKER_SOCKET_GID: "abc",
-  }));
-  assertEquals(off.missing, []);
-  assertEquals(off.errors, []);
-  assertEquals(off.ok, true);
 });
 Deno.test("checkRequiredValues: 汇总 ok 且 judgeEnabled=false", async () => {
   const result = await checkRequiredValues(okEnv());
@@ -606,53 +580,6 @@ Deno.test("checkPortValue: 端口被 lsof 监听时给出冲突告警", async ()
   assertEquals(result.error, null);
   assertEquals(calls[0], ["lsof", "-nP", "-iTCP:8080", "-sTCP:LISTEN"]);
   assertEquals(result.warning?.includes("端口冲突"), true);
-});
-
-// ---------------- judge socket ----------------
-
-Deno.test("checkJudgeSocket: 拒绝宿主 Docker socket", async () => {
-  for (const path of ["/var/run/docker.sock", "/run/docker.sock"]) {
-    const result = await checkJudgeSocket({
-      JUDGE_DOCKER_SOCKET: path,
-      JUDGE_DOCKER_SOCKET_GID: "10001",
-    }, { socketExists: () => Promise.resolve(true) });
-    assertEquals(result.ok, false);
-    assertEquals(
-      result.error,
-      `禁止将应用宿主机 Docker socket 挂载给 judge：${path}`,
-    );
-  }
-});
-
-Deno.test("checkJudgeSocket: socket 不存在时报错，存在时通过", async () => {
-  const missing = await checkJudgeSocket(
-    { JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock" },
-    { socketExists: () => Promise.resolve(false) },
-  );
-  assertEquals(missing.ok, false);
-  assertEquals(
-    missing.error,
-    "Judge 隔离 Docker socket 不存在：/run/noj-judge/docker.sock",
-  );
-
-  const ok = await checkJudgeSocket(
-    { JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock" },
-    { socketExists: () => Promise.resolve(true) },
-  );
-  assertEquals(ok.ok, true);
-  assertEquals(ok.error, null);
-});
-
-Deno.test("checkJudgeSocket: GID 非数字时报错", async () => {
-  const result = await checkJudgeSocket(
-    {
-      JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock",
-      JUDGE_DOCKER_SOCKET_GID: "root",
-    },
-    { socketExists: () => Promise.resolve(true) },
-  );
-  assertEquals(result.ok, false);
-  assertEquals(result.error, "JUDGE_DOCKER_SOCKET_GID 必须是数字");
 });
 
 // ---------------- 面板检测 ----------------
@@ -771,11 +698,12 @@ Deno.test("wizardNeedsInteractiveInput: 邮件/Judge 条件键缺失即需要交
     true,
   );
   assertEquals(
-    wizardNeedsInteractiveInput(okEnv({
-      JUDGE_ENABLED: "true",
-      JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock",
-      JUDGE_DOCKER_SOCKET_GID: "10001",
-    })),
+    wizardNeedsInteractiveInput(
+      okEnv({
+        JUDGE_ENABLED: "true",
+        NOJ_BUILTIN_JUDGE_TOKEN: "noj_jn_" + "d".repeat(48),
+      }),
+    ),
     false,
   );
 });
@@ -854,9 +782,7 @@ Deno.test("runConfigWizard: 临时 HTTP + aliyun + judge 的输入序列", async
     "ak-id-0001", // Access Key ID（secretInput）
     "ak-secret-0001", // Access Key Secret（secretInput）
     "noreply@oj.prod.test", // 发件邮箱
-    "y", // 安装 Judge
-    "/run/noj-judge/docker.sock", // socket
-    "10001", // GID
+    "y", // 安装 Judge（无需再填 rootless socket / GID）
     "y", // 写入
   ]);
   const result = await runConfigWizard(io, {}, { isTty: true });
@@ -867,11 +793,6 @@ Deno.test("runConfigWizard: 临时 HTTP + aliyun + judge 的输入序列", async
   assertEquals(result.values["ALIBABA_ACCESS_KEY_ID"], "ak-id-0001");
   assertEquals(result.values["ALIBABA_ACCESS_KEY_SECRET"], "ak-secret-0001");
   assertEquals(result.values["JUDGE_ENABLED"], "true");
-  assertEquals(
-    result.values["JUDGE_DOCKER_SOCKET"],
-    "/run/noj-judge/docker.sock",
-  );
-  assertEquals(result.values["JUDGE_DOCKER_SOCKET_GID"], "10001");
 });
 
 Deno.test("runConfigWizard: secret 值绝不回显到任何 write 输出", async () => {
@@ -953,23 +874,6 @@ Deno.test("runConfigWizard: 非法站点地址当场报错", async () => {
     () => runConfigWizard(io, {}, { isTty: true }),
     Error,
     "网站地址必须是域名或服务器 IP",
-  );
-});
-
-Deno.test("runConfigWizard: judge GID 非数字时报错", async () => {
-  const io = new FakeIO([
-    "v0.9.6",
-    "oj.prod.test",
-    "y",
-    "disabled",
-    "y", // 安装 judge
-    "/run/noj-judge/docker.sock",
-    "not-a-number", // GID
-  ]);
-  await assertRejects(
-    () => runConfigWizard(io, {}, { isTty: true }),
-    Error,
-    "Judge Docker socket GID 必须是数字",
   );
 });
 

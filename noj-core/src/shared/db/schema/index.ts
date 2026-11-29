@@ -145,6 +145,21 @@ export {
 
 export { educationNotificationEmails } from "./notification-delivery.ts";
 
+export {
+  domainJudgePolicies,
+  type DomainJudgeRoutingMode,
+  type JudgeGrantStatus,
+  type JudgeLeaseStatus,
+  type JudgeNodeCapabilities,
+  judgeNodeGrants,
+  type JudgeNodeOwnerType,
+  type JudgeNodeRuntimeOverrides,
+  judgeNodes,
+  type JudgeNodeScope,
+  type JudgeNodeStatus,
+  judgeTaskLeases,
+} from "./judge-nodes.ts";
+
 // knowledge
 export {
   knowledgeAreas,

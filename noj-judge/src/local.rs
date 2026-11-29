@@ -262,9 +262,8 @@ pub async fn run(args: &LocalArgs) -> Result<LocalOutput> {
         None => None,
     };
 
-    // 与 Worker 一致地遵守 JUDGE_REQUIRE_ISOLATED_DOCKER（缺省 false，普通本机 Docker 可用）。
-    let docker = crate::docker::connect(&config.docker_host, config.require_isolated_docker)
-        .context("连接 Docker 失败（检查 JUDGE_DOCKER_HOST / JUDGE_REQUIRE_ISOLATED_DOCKER 或 Docker 是否运行）")?;
+    let docker = crate::docker::connect(&config.docker_host)
+        .context("连接 Docker 失败（检查 JUDGE_DOCKER_HOST 或 Docker 是否运行）")?;
     docker
         .ping()
         .await
@@ -281,6 +280,7 @@ pub async fn run(args: &LocalArgs) -> Result<LocalOutput> {
     let started = Instant::now();
     let evaluation = crate::judge::runner::evaluate_with_cpu_limit(
         docker.clone(),
+        None,
         None,
         &task,
         config.support_package_download_timeout_secs,

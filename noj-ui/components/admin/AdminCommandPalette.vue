@@ -40,6 +40,7 @@ const allItems: PaletteItem[] = [
   { id: "llm", label: "主空间 · LLM", to: "/d/main/llm", icon: "i-lucide-server", group: "主空间", keywords: ["llm", "ai", "model", "apikey", "gateway", "token", "usage", "xiaohao"] },
 
   // 评测与算力
+  { id: "judges", label: "评测机节点", to: "/admin/judges", icon: "i-lucide-cpu", group: "评测与算力", keywords: ["judge", "worker", "node", "pingceji", "suanli"] },
   { id: "images", label: "评测镜像", to: "/admin/judge-images", icon: "i-lucide-container", group: "评测与算力", keywords: ["jingxiang", "docker", "image", "sandbox"] },
   { id: "llmquotas", label: "LLM 配额", to: "/admin/llm/quotas", icon: "i-lucide-gauge", group: "评测与算力", keywords: ["llm", "quota", "limit", "peie", "xianliang"] },
 

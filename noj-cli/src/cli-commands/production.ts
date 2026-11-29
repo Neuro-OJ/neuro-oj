@@ -10,7 +10,6 @@ import {
   rejectUnimplementedProdFlags,
 } from "../prod/commands/args.ts";
 import { runProdCheck } from "../prod/commands/check.ts";
-import { runProdJudge } from "../prod/commands/judge.ts";
 import {
   runProdInstall,
   runProdLogs,
@@ -45,12 +44,10 @@ export async function dispatchProduction(
   // **先拒绝未实现的旗标**（在任何副作用之前）：`--dry-run` 在破坏性命令上
   // 被静默忽略会让"预演"真的执行（`uninstall --all --yes --dry-run`
   // 删除了整个安装目录）。必须在解析/分发之前。
-  // 已实现 `--dry-run` 的命令必须放行：`judge`（`judgeInstall` 内的 dry-run 分支）。
-  const dryRunAllowed = command === "judge";
-  rejectUnimplementedProdFlags(args, dryRunAllowed ? ["--dry-run"] : []);
+  rejectUnimplementedProdFlags(args, []);
   const parsed = parseProdArgs(args);
-  // install 和独立 judge 允许首次安装时指定空目录。
-  const allowsFreshDir = command === "install" || command === "judge";
+  // install 允许首次安装时指定空目录。
+  const allowsFreshDir = command === "install";
   const dir = allowsFreshDir && parsed.dir !== undefined
     ? resolve(ctx.cwd, parsed.dir)
     : await findProductionDir(parsed.dir, ctx.cwd);
@@ -118,9 +115,6 @@ export async function dispatchProduction(
         const r = await runProdCheck(dir, rest, {});
         say(r.message);
         return r.exitCode;
-      }
-      case "judge": {
-        return await runProdJudge(dir, rest, json);
       }
       default: {
         console.error(`未知生产命令：${command}`);

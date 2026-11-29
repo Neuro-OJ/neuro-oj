@@ -21,7 +21,7 @@
 
 import { assertEquals, assertExists, assertRejects } from "jsr:@std/assert@^1";
 import { eq, like } from "drizzle-orm";
-import { createPredictionSubmission, JUDGE_QUEUES } from "../../index.ts";
+import { createPredictionSubmission } from "../../index.ts";
 import {
   deleteProblemFixtures,
   publishBaselineVersionForTest,
@@ -40,7 +40,7 @@ import {
   submissions,
   users,
 } from "../../../../shared/db/schema.ts";
-import { AppError, BadRequestError } from "../../../../shared/base/errors.ts";
+import { BadRequestError } from "../../../../shared/base/errors.ts";
 import {
   LocalStorageProvider,
   resetStorageProvider,
@@ -216,7 +216,7 @@ Deno.test({
     const fixture = await insertFixture("prediction");
     try {
       await withLocalStorage(async (storage) => {
-        await withFakeRedis(async (fake) => {
+        await withFakeRedis(async () => {
           const payload = new TextEncoder().encode(
             "id,value\n1,0.5\n2,0.9\n",
           );
@@ -255,10 +255,14 @@ Deno.test({
             "存储对象字节应与上传内容一致（peekFirstChunk 不丢字节）",
           );
 
-          // 3) 入队任务携带 submission_mode=prediction
-          const messages = fake.getMessages(JUDGE_QUEUES.medium);
-          assertEquals(messages.length, 1);
-          const task = JSON.parse(messages[0]) as Record<string, unknown>;
+          // 3) 入队任务（方案 Y PostgreSQL 租约）携带 submission_mode=prediction
+          const { findLeaseTaskBySubmissionForTest } = await import(
+            "../_lease-helpers.ts"
+          );
+          const task = (await findLeaseTaskBySubmissionForTest(
+            created.id,
+          )) as unknown as Record<string, unknown>;
+          assertExists(task);
           assertEquals(task.submission_id, created.id);
           assertEquals(task.submission_mode, "prediction");
           assertEquals(task.priority, "medium");
@@ -268,7 +272,10 @@ Deno.test({
           const runtime = task.runtime_config as {
             evaluator?: { image?: string };
           };
-          assertEquals(runtime.evaluator?.image, "noj-evaluator-python");
+          assertEquals(
+            runtime.evaluator?.image?.includes("noj-evaluator-python"),
+            true,
+          );
           assertEquals(
             typeof task.artifact_download_url,
             "string",
@@ -376,33 +383,27 @@ Deno.test({
 });
 
 Deno.test({
-  name: "prediction-submissions: 瞬时入队失败保留预测文件供 sweeper 恢复",
+  name: "prediction-submissions: 方案 Y 下无 Redis 仍可同事务原子落库并入队",
   sanitizeResources: false,
   sanitizeOps: false,
   fn: async () => {
     const fixture = await insertFixture("prediction");
     try {
       await withLocalStorage(async (storage) => {
-        // 不连接 Redis：pushJudgeTask 因连接未就绪失败（可重试错误）
+        // 方案 Y：评测任务与提交同 PG 事务写入 judge_task_leases，Redis 断连不阻断提交
         resetRedisForTest();
-        const err = await assertRejects(
-          () =>
-            createPredictionSubmission(fixture.userId, {
-              problem_id: fixture.problemId,
-              version_id: fixture.versionId,
-              file_name: "prediction.csv",
-              file_stream: streamOf(
-                new TextEncoder().encode("id,value\n1,0.5\n"),
-              ),
-            }),
-          AppError,
-        );
-        assertEquals(err.code, "SUBMISSION_QUEUE_ERROR");
-
-        // 可重试入队失败：提交行保留为 pending，预测文件同样保留（sweeper 复用原尝试）
+        const created = await createPredictionSubmission(fixture.userId, {
+          problem_id: fixture.problemId,
+          version_id: fixture.versionId,
+          file_name: "prediction.csv",
+          file_stream: streamOf(
+            new TextEncoder().encode("id,value\n1,0.5\n"),
+          ),
+        });
+        assertEquals(created.status, "judging");
         const rows = await findSubmissions(fixture.problemId);
         assertEquals(rows.length, 1);
-        assertEquals(rows[0].status, "pending");
+        assertEquals(rows[0].status, "judging");
         const url = rows[0].artifact_storage_url;
         assertExists(url);
         assertEquals((await storage.get(url)).length > 0, true);

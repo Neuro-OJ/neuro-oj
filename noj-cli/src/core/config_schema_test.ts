@@ -6,6 +6,7 @@ import {
   emailBranchKeys,
   ENV_KEYS,
   ENV_VALUE_RULES,
+  isJudgeEnabled,
   isPlaceholder,
   JUDGE_KEYS,
   judgeEnabledError,
@@ -186,42 +187,42 @@ Deno.test("validateEnv 无缺失无占位时返回空集合", () => {
   assertEquals(r.placeholder, []);
 });
 
-Deno.test("judge 启用时额外要求 JUDGE_DOCKER_SOCKET 与 GID", () => {
-  const r = validateEnv({ JUDGE_ENABLED: "true" });
-  assertEquals(r.missing.includes("JUDGE_DOCKER_SOCKET"), true);
-  assertEquals(r.missing.includes("JUDGE_DOCKER_SOCKET_GID"), true);
+Deno.test("judge 启用时要求 NOJ_BUILTIN_JUDGE_TOKEN 且拒绝占位值", () => {
+  const env: Record<string, string> = {};
+  for (const k of BASH_REQUIRED_KEYS) env[k] = "real-value";
+  env["JUDGE_ENABLED"] = "true";
+  const missingRes = validateEnv(env);
+  assertEquals(missingRes.missing, ["NOJ_BUILTIN_JUDGE_TOKEN"]);
+  assertEquals(missingRes.placeholder, []);
+
+  env["NOJ_BUILTIN_JUDGE_TOKEN"] = "change-me-to-a-random-judge-node-token";
+  const placeholderRes = validateEnv(env);
+  assertEquals(placeholderRes.missing, []);
+  assertEquals(placeholderRes.placeholder, ["NOJ_BUILTIN_JUDGE_TOKEN"]);
+
+  env["NOJ_BUILTIN_JUDGE_TOKEN"] = "noj_jn_" + "a".repeat(48);
+  const okRes = validateEnv(env);
+  assertEquals(okRes.missing, []);
+  assertEquals(okRes.placeholder, []);
 });
 
 Deno.test("judge 真值集合", () => {
   // 真：空串（未设置）/ true / TRUE / yes / YES / 1 / on / ON
   for (const v of ["", "true", "TRUE", "yes", "YES", "1", "on", "ON"]) {
-    const r = validateEnv({ JUDGE_ENABLED: v });
     assertEquals(
-      r.missing.includes("JUDGE_DOCKER_SOCKET"),
+      isJudgeEnabled({ JUDGE_ENABLED: v }),
       true,
       "JUDGE_ENABLED=" + JSON.stringify(v) + " 应视为启用",
     );
   }
   // 假：false / FALSE / no / NO / 0 / off / OFF
   for (const v of ["false", "FALSE", "no", "NO", "0", "off", "OFF"]) {
-    const r = validateEnv({ JUDGE_ENABLED: v });
     assertEquals(
-      r.missing.includes("JUDGE_DOCKER_SOCKET"),
+      isJudgeEnabled({ JUDGE_ENABLED: v }),
       false,
       "JUDGE_ENABLED=" + JSON.stringify(v) + " 应视为关闭",
     );
   }
-});
-
-Deno.test("judge 启用时已配置的 judge 键不再报告缺失", () => {
-  const env: Record<string, string> = {};
-  for (const k of BASH_REQUIRED_KEYS) env[k] = "real-value";
-  env["JUDGE_ENABLED"] = "true";
-  env["JUDGE_DOCKER_SOCKET"] = "/run/noj-judge/docker.sock";
-  env["JUDGE_DOCKER_SOCKET_GID"] = "10001";
-  const r = validateEnv(env);
-  assertEquals(r.missing, []);
-  assertEquals(r.placeholder, []);
 });
 Deno.test("judgeEnabledError 对全部假值返回 null（视为关闭）", () => {
   // 假值集合
@@ -269,10 +270,8 @@ Deno.test("judgeEnabledError 对枚举外的值报错", () => {
 });
 
 Deno.test("validateEnv 不承载 JUDGE_ENABLED 枚举错误（调用方须先查 judgeEnabledError）", () => {
-  // 返回形状只有 { missing, placeholder }，无法表达枚举错误；
-  // 非法值下 validateEnv 的 judge 分支以「启用」兜底，枚举错误由调用方单独校验。
-  const r = validateEnv({ JUDGE_ENABLED: "maybe" });
-  assertEquals(r.missing.includes("JUDGE_DOCKER_SOCKET"), true);
+  // 非法值下 isJudgeEnabled 以「启用」兜底，枚举错误由调用方单独校验。
+  assertEquals(isJudgeEnabled({ JUDGE_ENABLED: "maybe" }), true);
   assertEquals(
     judgeEnabledError("maybe"),
     "JUDGE_ENABLED 必须是 true 或 false",

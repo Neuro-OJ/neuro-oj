@@ -38,23 +38,6 @@ export function renderProductionCommandHelp(command: string): string {
     "子命令:",
     ...subs.map((sub) => `  ${sub.name.padEnd(width)}  ${sub.summary}`),
   ];
-  // `judge` 的必需旗标必须出现在 help 里：文档给的一行命令此前不可执行
-  // （`judge install --dir X` 只会报"首装必须提供 NOJ_VERSION"，
-  // 而 `--version`/`--redis-url`/`--socket-path` 在任何 help 中都不出现）。
-  const judgeFlags = command === "judge"
-    ? [
-      "",
-      "judge install 必需旗标（首装）:",
-      "  --version <tag>        不可变 Release 版本（如 v0.9.5；禁用 main/latest）",
-      "  --redis-url <url>      与 noj-core 相同的 Redis 地址",
-      "  --socket-path <path>   专用 rootless Docker socket（禁用宿主共享 socket）",
-      "  --socket-gid <gid>     socket 实际组 ID（stat -c '%g' <socket>）",
-      "",
-      "可选: --redis-mode local|existing、--redis-port、--redis-container、",
-      "      --dry-run（零副作用预演）、--env-file、--compose-file",
-      "",
-    ]
-    : [];
   const updateFlags = command === "update" || command === "upgrade"
     ? [
       "",
@@ -72,8 +55,6 @@ export function renderProductionCommandHelp(command: string): string {
     "说明:",
     "  该命令需要完整的生产安装目录（含 docker-compose.prod.yml 与",
     "  .env.prod）。使用 --dir <path> 指定，或在安装目录内执行。",
-    "  `judge` 允许空/新建目录（独立节点不运行 noj-core/noj-ui）。",
-    ...judgeFlags,
     ...updateFlags,
   ]);
 }

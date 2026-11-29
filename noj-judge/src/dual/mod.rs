@@ -19,7 +19,7 @@ pub mod llm_env;
 pub mod protocol;
 pub mod tracker;
 
-mod config;
+pub(crate) mod config;
 mod frames;
 mod orchestrator;
 mod payload;

@@ -6,8 +6,8 @@ import {
   EMAIL_PROVIDERS,
   emailBranchKeys,
   ENV_VALUE_RULES,
+  isJudgeEnabled,
   isPlaceholder,
-  JUDGE_KEYS,
   judgeEnabledError,
   validateEnv,
 } from "../../core/config-schema.ts";
@@ -30,27 +30,10 @@ export function definedOnly(env: EnvValues): Record<string, string> {
 }
 
 /**
- * 判定 judge 是否启用。
- *
- * **不复制真值表**：以 `validateEnv` 在"仅含 JUDGE_ENABLED 的探针输入"
- * 下是否要求 JUDGE_DOCKER_SOCKET 为准，真值集合变化时本函数自动跟随。
- * 枚举外的非法值须先经 {@link judgeEnabledError} 拒绝；此处沿用
- * fail-safe（非法值按启用处理）。
+ * 判定 judge 是否启用（委托给 `config-schema.ts:isJudgeEnabled`）。
  */
 export function judgeEnabledFrom(env: EnvValues): boolean {
-  const probe = validateEnv({ JUDGE_ENABLED: env["JUDGE_ENABLED"] ?? "" });
-  return probe.missing.includes(JUDGE_KEYS[0] ?? "JUDGE_DOCKER_SOCKET");
-}
-
-/** socket 路径存在性探测（跟随软链；socket / 设备也算存在）。 */
-async function socketPathExists(path: string): Promise<boolean> {
-  if (path === "") return false;
-  try {
-    await Deno.stat(path);
-    return true;
-  } catch {
-    return false;
-  }
+  return isJudgeEnabled(env);
 }
 
 /** 当前配置值：占位值归零，DOMAIN 的退出词归零。 */
@@ -174,17 +157,6 @@ export function checkRequiredValues(env: EnvValues): RequiredValuesReport {
     errors.push("  - " + siteAddressError);
   }
 
-  // judge 分支：GID 必须是纯数字；该错误同样计入 missing。
-  if (judgeEnabled) {
-    const gid = env["JUDGE_DOCKER_SOCKET_GID"];
-    if (gid !== undefined && gid !== "" && !/^[0-9]+$/.test(gid)) {
-      if (!missing.includes("JUDGE_DOCKER_SOCKET_GID")) {
-        missing.push("JUDGE_DOCKER_SOCKET_GID");
-      }
-      errors.push("  - JUDGE_DOCKER_SOCKET_GID 必须是数字");
-    }
-  }
-
   // EMAIL_PROVIDER 枚举 + 分支条件键。
   // 占位/空值已由 validateEnv 记入 missing，
   // 故仅在非占位时做枚举校验，避免同一键同时报"未配置"与"枚举非法"。
@@ -225,53 +197,7 @@ export function checkRequiredValues(env: EnvValues): RequiredValuesReport {
   };
 }
 
-// ---------------- judge socket / 端口 ----------------
-
-/** {@link checkJudgeSocket} 结果。 */
-export interface JudgeSocketResult {
-  ok: boolean;
-  error: string | null;
-}
-
-/** {@link checkJudgeSocket} 的注入点。 */
-export interface JudgeSocketOptions {
-  /** socket 存在性判定；缺省用 `Deno.stat`（`-e` 语义）。 */
-  socketExists?: (path: string) => Promise<boolean>;
-}
-
-/**
- * 校验 judge socket 与 GID。
- *
- * 顺序：先拒绝宿主 Docker socket，再要求 socket 存在；GID 为可选的附加校验。
- */
-export async function checkJudgeSocket(
-  env: EnvValues,
-  opts: JudgeSocketOptions = {},
-): Promise<JudgeSocketResult> {
-  const socketPath = env["JUDGE_DOCKER_SOCKET"] ?? "";
-  if (
-    socketPath === "/var/run/docker.sock" || socketPath === "/run/docker.sock"
-  ) {
-    return {
-      ok: false,
-      error: `禁止将应用宿主机 Docker socket 挂载给 judge：${socketPath}`,
-    };
-  }
-
-  const exists = opts.socketExists ?? socketPathExists;
-  if (!(await exists(socketPath))) {
-    return {
-      ok: false,
-      error: `Judge 隔离 Docker socket 不存在：${socketPath}`,
-    };
-  }
-
-  const gid = env["JUDGE_DOCKER_SOCKET_GID"];
-  if (gid !== undefined && gid !== "" && !/^[0-9]+$/.test(gid)) {
-    return { ok: false, error: "JUDGE_DOCKER_SOCKET_GID 必须是数字" };
-  }
-  return { ok: true, error: null };
-}
+// ---------------- 端口 ----------------
 
 /** {@link checkPortValue} 结果。 */
 export interface PortCheckResult {

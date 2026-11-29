@@ -53,6 +53,7 @@ import {
   setContestProblemEffectiveVersionPolicy,
   setProblemEffectiveVersionPolicy,
 } from "../../services/versioning/effective-policy.ts";
+import { listQueuedJudgeTasksForTest } from "../_lease-helpers.ts";
 import { withRawTransaction } from "../../../../../tests/helper/pg-raw-connection.ts";
 import {
   getRedis,
@@ -412,17 +413,9 @@ Deno.test({
       // 锁内统一分配：max(MAX(尝试)+1 = 6, 源序号 5) = 6
       assertEquals(attempt.sequence, 6);
       // 任务封套必须与落库一致（复审问题 1：不一致会让结果被静默丢弃）
-      const messages: Record<string, unknown>[] = [];
-      for (
-        const queue of [
-          "noj:judge:queue:ai:low",
-          "noj:judge:queue:ai:medium",
-        ]
-      ) {
-        for (const raw of fake.getMessages(queue)) {
-          messages.push(JSON.parse(raw) as Record<string, unknown>);
-        }
-      }
+      const messages = (await listQueuedJudgeTasksForTest(["queued"])).filter(
+        (m) => m.submission_id === fixture.submissionId,
+      );
       assertEquals(messages.length, 1);
       assertEquals(messages[0].rejudge_seq, 6);
       assertEquals(messages[0].run_id, attempt.id);

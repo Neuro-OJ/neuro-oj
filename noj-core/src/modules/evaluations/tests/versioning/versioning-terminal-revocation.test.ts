@@ -38,6 +38,7 @@ import {
 import { dispatchJobItem } from "../../services/versioning/dispatch-job-item.ts";
 import { acceptLegacyRejudgeJobForTest as acceptRejudgeJob } from "../_versioning-fixtures.ts";
 import { recoverPendingSubmissions } from "../../mq/sweeper.ts";
+import { listQueuedJudgeTasksForTest } from "../_lease-helpers.ts";
 import {
   getRedis,
   resetRedisForTest,
@@ -478,9 +479,11 @@ Deno.test({
       const attemptId = item.attempt_id as string;
       assertEquals(typeof attemptId, "string");
       assertEquals(
-        fake.getMessages("noj:judge:queue:ai:low").length > 0,
+        (await listQueuedJudgeTasksForTest(["queued"])).some((t) =>
+          t.run_id === attemptId
+        ),
         true,
-        "MQ 应已收到评测消息",
+        "租约队列应已收到评测消息",
       );
       // 此时尚未终结 → 不应有吊销标记
       assertEquals(

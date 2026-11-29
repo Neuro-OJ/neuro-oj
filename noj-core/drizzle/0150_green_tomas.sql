@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "idx_judge_task_leases_active_run_id_unique" ON "judge_task_leases" USING btree ("run_id") WHERE "judge_task_leases"."status" IN ('queued', 'leased');

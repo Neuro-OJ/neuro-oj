@@ -92,10 +92,11 @@ function bundle(
   title: string,
   number?: number,
 ) {
-  const tag = Deno.env.get("E2E_INPUT_MODES_IMAGE_TAG") || "latest";
+  const rawTag = Deno.env.get("E2E_INPUT_MODES_IMAGE_TAG")?.trim();
+  const tagSuffix = rawTag && rawTag !== "latest" ? `:${rawTag}` : "";
   const runtime = {
     evaluator: {
-      image: `noj-evaluator-python:${tag}`,
+      image: `noj-evaluator-python${tagSuffix}`,
       command: "python3 /workspace/evaluate.py",
       time_limit_ms: 20000,
       memory_limit_mb: 256,
@@ -104,7 +105,7 @@ function bundle(
     ...(mode === "ui"
       ? {
         solution: {
-          image: `noj-solution-python:${tag}`,
+          image: `noj-solution-python${tagSuffix}`,
           call_timeout_ms: 5000,
           memory_limit_mb: 256,
         },

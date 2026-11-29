@@ -127,35 +127,6 @@ export const COMMANDS: readonly TopCommandSpec[] = [
     summary: "同步部署文件并升级生产服务（中断后用 --recover）",
   },
   {
-    // 独立 Judge Worker 部署入口。
-    name: "judge",
-    tier: "prod",
-    summary: "独立 Judge Worker 部署（需专用 rootless Docker socket）",
-    subcommands: [
-      {
-        name: "install-env",
-        summary: "检查依赖并输出 rootless 准备指引",
-      },
-      {
-        name: "install",
-        summary:
-          "首次配置并启动独立 Judge（--redis-mode local 可创建仅绑定回环的本机 Redis）",
-      },
-      {
-        name: "check",
-        summary: "检查配置 / Redis / 专用 socket / 镜像架构",
-      },
-      { name: "start", summary: "启动 Judge（保留现有容器）" },
-      {
-        name: "stop",
-        summary: "停止 Judge（保留配置与 Redis 任务）",
-      },
-      { name: "status", summary: "查看状态与脱敏配置摘要" },
-      { name: "logs", summary: "查看日志（--follow 实时跟随）" },
-      { name: "upgrade", summary: "升级 Judge 镜像" },
-    ],
-  },
-  {
     name: "config",
     tier: "prod",
     summary: "生产配置校验（原 config check）",

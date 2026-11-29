@@ -669,7 +669,7 @@ fn test_clamp_runtime_config_caps_time_and_memory() {
 
     let rc = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-evaluator".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: "python3 /workspace/evaluate.py".to_string(),
             time_limit_ms: 999_999,
             memory_limit_mb: 9999,
@@ -677,7 +677,7 @@ fn test_clamp_runtime_config_caps_time_and_memory() {
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-solution".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 999_999,
             memory_limit_mb: 9999,
         }),
@@ -691,11 +691,21 @@ fn test_clamp_runtime_config_caps_time_and_memory() {
 
 #[test]
 fn test_image_allowed_checks_basename_prefix() {
-    assert!(image_allowed("noj-evaluator:latest", "noj-"));
+    assert!(image_allowed("noj-evaluator-python:v0.12.0", "noj-"));
     assert!(image_allowed(
-        "registry.example.com/noj-evaluator:latest",
+        "ghcr.io/neuro-oj/noj-evaluator-python:v0.12.0",
         "noj-"
     ));
+    assert!(image_allowed("noj-solution-ai", "noj-"));
+    assert!(!image_allowed(
+        "ghcr.io/neuro-oj/noj-evaluator-python:v0.12.0-rc.1",
+        "noj-"
+    ));
+    assert!(!image_allowed(
+        "registry.example.com/noj-evaluator-python:v0.12.0",
+        "noj-"
+    ));
+    assert!(!image_allowed("noj-judge-python:latest", "noj-"));
     assert!(!image_allowed("other:latest", "noj-"));
     assert!(!image_allowed("", "noj-"));
     assert!(!image_allowed("noj-../evil", "noj-"));
@@ -715,7 +725,7 @@ fn test_validate_runtime_config_rejects_bad_image() {
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-solution".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 1000,
             memory_limit_mb: 256,
         }),
@@ -735,7 +745,7 @@ fn test_validate_runtime_config_rejects_network_when_disallowed() {
 
     let rc = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-evaluator".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: "python3 x".to_string(),
             time_limit_ms: 1000,
             memory_limit_mb: 256,
@@ -743,7 +753,7 @@ fn test_validate_runtime_config_rejects_network_when_disallowed() {
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-solution".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 1000,
             memory_limit_mb: 256,
         }),
@@ -763,7 +773,7 @@ fn test_validate_runtime_config_rejects_command_not_in_whitelist() {
 
     let rc = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-evaluator".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: "/opt/secret/run.sh --flag".to_string(),
             time_limit_ms: 1000,
             memory_limit_mb: 256,
@@ -771,7 +781,7 @@ fn test_validate_runtime_config_rejects_command_not_in_whitelist() {
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-solution".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 1000,
             memory_limit_mb: 256,
         }),
@@ -1079,7 +1089,7 @@ fn test_clamp_and_validate_allow_absent_solution() {
 
     let rc = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-evaluator".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: "python3 /workspace/evaluate.py".to_string(),
             time_limit_ms: 999_999,
             memory_limit_mb: 9999,
@@ -1107,7 +1117,7 @@ fn test_require_solution_rejects_absent_solution() {
 
     let rc = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-evaluator".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: "python3 /workspace/evaluate.py".to_string(),
             time_limit_ms: 1000,
             memory_limit_mb: 256,

@@ -5,6 +5,7 @@ import { getDb } from "../../../../shared/db/connection.ts";
 import { resetDbForTest } from "../../../../../tests/helpers/db.ts";
 import {
   domainLlmSettings,
+  judgeTaskLeases,
   llmTokenRevocations,
   problems,
   selfTests,
@@ -24,7 +25,6 @@ import {
 import { startFakeRedis } from "../mq/_setup.ts";
 import { rebuildPendingTask } from "../../mq/pending-recovery.ts";
 import { recoverPendingSelfTests } from "../../mq/sweeper.ts";
-import { clearJudgeTaskMarker } from "../../mq/task-marker.ts";
 import {
   cancelSelfTest,
   createSelfTest,
@@ -148,12 +148,14 @@ Deno.test({
         code: "def solve(): return 1",
         version_id: versionId,
       });
-      const messages = fake.getMessages("noj:judge:queue:ai:medium");
-      assertEquals(messages.length, 1);
-      const task = JSON.parse(messages[0]);
-      assert(task.llm.eval_token.length > 0);
-      assertEquals(task.llm.gateway_url, "http://llm-gateway.test");
-      assertEquals(task.llm.provider_id, "self-test-provider");
+      const { findLeaseTaskBySubmissionForTest } = await import(
+        "../_lease-helpers.ts"
+      );
+      const task = (await findLeaseTaskBySubmissionForTest(created.id))!;
+      assert(task !== undefined);
+      assert(task.llm!.eval_token.length > 0);
+      assertEquals(task.llm!.gateway_url, "http://llm-gateway.test");
+      assertEquals(task.llm!.provider_id, "self-test-provider");
       const [row] = await db.select().from(selfTests).where(
         eq(selfTests.id, created.id),
       );
@@ -169,6 +171,7 @@ Deno.test({
         (snapshot.llm_execution as Record<string, unknown>).max_calls,
         3,
       );
+      assert(task.llm);
       assert(!JSON.stringify(snapshot).includes(task.llm.eval_token));
 
       // 平台默认模型变化不能改写同一次自测的执行事实。
@@ -216,8 +219,9 @@ Deno.test({
       );
       assertEquals(await saveSelfTestResult(result), true);
       assertEquals(await saveSelfTestResult(result), false);
+      const runId = task.run_id!;
       const revocations = await db.select().from(llmTokenRevocations).where(
-        eq(llmTokenRevocations.attempt_id, task.run_id),
+        eq(llmTokenRevocations.attempt_id, runId),
       );
       assertEquals(revocations.length, 1);
       assertEquals(revocations[0].submission_id, created.id);
@@ -271,16 +275,16 @@ Deno.test({
             { headers: { "Content-Type": "application/json" } },
           ),
         )) as typeof fetch;
-      // 模拟“任务已从 Redis 丢失后等待恢复”，避免此前首次派发的 marker
-      // 让恢复器正确地把它识别为已入队。
+      // 模拟“任务租约缺失后等待恢复”，避免已有租约让恢复器直接将其视为已入队。
       const [failedBeforeRecovery] = await db.select({
         judge_run_id: selfTests.judge_run_id,
       }).from(selfTests).where(eq(selfTests.id, failed.id));
       if (!failedBeforeRecovery?.judge_run_id) {
         throw new Error("自测恢复夹具缺少 judge_run_id");
       }
-      await clearJudgeTaskMarker(failedBeforeRecovery.judge_run_id);
-      fake.clear();
+      await db.delete(judgeTaskLeases).where(
+        eq(judgeTaskLeases.run_id, failedBeforeRecovery.judge_run_id),
+      );
       await recoverPendingSelfTests(Date.now());
       const [failedRow] = await db.select().from(selfTests).where(
         eq(selfTests.id, failed.id),

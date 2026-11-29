@@ -3,21 +3,21 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 use tracing::warn;
 
-use crate::mq::QueuePool;
+use crate::agent::QueuePool;
 
 /// noj-judge 运行时配置。
 ///
 /// 所有配置项均从环境变量读取，提供合理的默认值。
 #[derive(Clone)]
 pub struct Config {
-    /// Redis 连接 URL
-    pub redis_url: String,
-    /// 评测任务队列名前缀（实际队列为 `{prefix}:{pool}:{high|medium|low}`）
-    pub judge_queue: String,
-    /// 评测结果列表名
-    pub result_queue: String,
-    /// 兼容 API 的阻塞超时；分池消费者只用于空池退让，最多 25ms。
-    pub priority_poll_timeout_secs: f64,
+    /// 主站 noj-core 地址（如 https://neuro-oj.icu 或内网 http://core:8000）
+    pub server_url: String,
+    /// 节点认证令牌（`noj_jn_...` 或主站预置 `NOJ_BUILTIN_JUDGE_TOKEN`）
+    pub node_token: String,
+    /// 长轮询单次阻塞等待毫秒数（默认: 15000）
+    pub poll_wait_ms: u64,
+    /// 节点心跳默认间隔秒数（默认: 10，可被 Core 远程下发覆盖）
+    pub heartbeat_interval_secs: u64,
     /// 临时工作目录
     pub work_dir: String,
     /// 支持包 HTTP 下载超时秒数（默认: 60）
@@ -49,8 +49,6 @@ pub struct Config {
     pub max_concurrent_judges: usize,
     /// 启用的队列池（默认: `["oi-native", "ai"]`，由 `JUDGE_RESOURCE_POOLS` 配置）
     pub enabled_pools: Vec<QueuePool>,
-    /// 是否轮询 legacy 扁平队列 `{prefix}:{high|medium|low}`（`JUDGE_QUEUE_LAYOUT=legacy`）
-    pub poll_legacy_queues: bool,
     /// 每个评测容器的 CPU 上限（单位：millicores，默认: 1000 = 1 核）
     pub cpu_limit_millicores: u64,
     /// Evaluator 单次评测时间硬上限（毫秒，默认: 300000）
@@ -59,19 +57,6 @@ pub struct Config {
     pub max_solution_call_timeout_ms: u64,
     /// Docker daemon Unix endpoint（默认: unix:///var/run/docker.sock）
     pub docker_host: String,
-    /// 是否拒绝连接默认宿主 Docker socket（生产环境应开启）
-    pub require_isolated_docker: bool,
-    /// 每用户评测占用 claim 的 Redis key 前缀（默认与队列前缀一致）
-    ///
-    /// 跨 worker 公平调度用：所有 worker 共享同一前缀下的占用状态，
-    /// 因此部署多 worker 时「同一用户同时最多 1 个评测」仍然成立。
-    pub user_claim_prefix: String,
-    /// 每用户 claim 的过期阈值（毫秒，默认: 3600000 = 1 小时）
-    ///
-    /// **必须大于单次评测的最长可能耗时**，否则长评测会被误判为过期而破坏互斥。
-    /// 默认 1h 远大于 evaluator 硬上限（默认 300s）。worker 崩溃留下的 claim
-    /// 会在超过该阈值后被其他 worker 自动清理。
-    pub user_claim_ttl_ms: i64,
     /// prediction 单容器路径 /workspace tmpfs 上限（MB，默认: 2048）
     pub prediction_workspace_mb: u64,
 }
@@ -79,13 +64,10 @@ pub struct Config {
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Config")
-            .field("redis_url", &"<redacted>")
-            .field("judge_queue", &self.judge_queue)
-            .field("result_queue", &self.result_queue)
-            .field(
-                "priority_poll_timeout_secs",
-                &self.priority_poll_timeout_secs,
-            )
+            .field("server_url", &self.server_url)
+            .field("node_token", &"<redacted>")
+            .field("poll_wait_ms", &self.poll_wait_ms)
+            .field("heartbeat_interval_secs", &self.heartbeat_interval_secs)
             .field("work_dir", &self.work_dir)
             .field(
                 "support_package_download_timeout_secs",
@@ -104,7 +86,6 @@ impl std::fmt::Debug for Config {
             .field("allow_http_s3", &self.allow_http_s3)
             .field("max_concurrent_judges", &self.max_concurrent_judges)
             .field("enabled_pools", &self.enabled_pools)
-            .field("poll_legacy_queues", &self.poll_legacy_queues)
             .field("cpu_limit_millicores", &self.cpu_limit_millicores)
             .field("max_evaluator_time_ms", &self.max_evaluator_time_ms)
             .field(
@@ -112,7 +93,6 @@ impl std::fmt::Debug for Config {
                 &self.max_solution_call_timeout_ms,
             )
             .field("docker_host", &self.docker_host)
-            .field("require_isolated_docker", &self.require_isolated_docker)
             .field("prediction_workspace_mb", &self.prediction_workspace_mb)
             .finish()
     }
@@ -382,27 +362,20 @@ impl Config {
     ///
     /// 缺失的字段使用默认值，不会失败。
     pub fn from_env() -> Self {
-        let judge_queue = env_or("JUDGE_QUEUE", "noj:judge:queue");
-        // claim 前缀缺省由队列名派生：`noj:judge:queue` → `noj:judge`。
-        // 这样同一部署下的所有 worker（共享 JUDGE_QUEUE）自动落到同一命名空间，
-        // 无需额外约定；显式设置 JUDGE_USER_CLAIM_PREFIX 可覆盖。
-        let claim_prefix = judge_queue
-            .rsplit_once(':')
-            .map(|(head, _)| head.to_string())
-            .unwrap_or_else(|| judge_queue.clone());
-
         let work_dir = env_or("WORK_DIR", "/tmp/noj-judge");
         // VULN-15：实例 ID 走确定性级联回退（env → 文件 → 派生+落盘），
         // 不再使用 `{hostname}-{pid}`（PID 变化会使重启后的孤儿清扫完全失效）。
         let (instance_id, instance_id_source) = resolve_instance_id(&work_dir);
 
         Self {
-            redis_url: env_or("REDIS_URL", "redis://127.0.0.1/"),
-            judge_queue,
-            result_queue: env_or("RESULT_QUEUE", "noj:judge:results"),
-            priority_poll_timeout_secs: env_var_parse::<f64>("JUDGE_PRIORITY_POLL_TIMEOUT_MS")
-                .map(|ms| ms / 1000.0)
-                .unwrap_or(0.1),
+            server_url: env_or("JUDGE_SERVER_URL", "http://127.0.0.1:8000"),
+            node_token: env_or("JUDGE_NODE_TOKEN", ""),
+            poll_wait_ms: env_var_parse::<u64>("JUDGE_POLL_WAIT_MS")
+                .map(|v| v.clamp(1000, 25_000))
+                .unwrap_or(15_000),
+            heartbeat_interval_secs: env_var_parse::<u64>("JUDGE_HEARTBEAT_INTERVAL_SECS")
+                .map(|v| v.clamp(5, 60))
+                .unwrap_or(10),
             work_dir,
             support_package_download_timeout_secs: env_var_parse(
                 "SUPPORT_PACKAGE_DOWNLOAD_TIMEOUT",
@@ -429,11 +402,12 @@ impl Config {
                 .filter(|value| (1..=MAX_CONFIGURED_CONCURRENT_JUDGES).contains(value))
                 .unwrap_or(DEFAULT_MAX_CONCURRENT_JUDGES),
             enabled_pools: parse_enabled_pools(
-                std::env::var("JUDGE_RESOURCE_POOLS").ok().as_deref(),
+                std::env::var("JUDGE_POOLS")
+                    .ok()
+                    .filter(|v| !v.trim().is_empty())
+                    .or_else(|| std::env::var("JUDGE_RESOURCE_POOLS").ok())
+                    .as_deref(),
             ),
-            poll_legacy_queues: std::env::var("JUDGE_QUEUE_LAYOUT")
-                .ok()
-                .is_some_and(|v| v.trim().eq_ignore_ascii_case("legacy")),
             cpu_limit_millicores: env_var_parse::<u64>("JUDGE_CPU_LIMIT_MILLICORES")
                 .filter(|value| {
                     (MIN_CPU_LIMIT_MILLICORES..=MAX_CPU_LIMIT_MILLICORES).contains(value)
@@ -446,33 +420,10 @@ impl Config {
             )
             .unwrap_or(DEFAULT_MAX_SOLUTION_CALL_TIMEOUT_MS),
             docker_host: env_or("JUDGE_DOCKER_HOST", crate::docker::DEFAULT_DOCKER_HOST),
-            require_isolated_docker: env_var_parse::<bool>("JUDGE_REQUIRE_ISOLATED_DOCKER")
-                .unwrap_or(false),
-            // 缺省与队列前缀一致：同一部署下所有 worker 自然共享同一 claim 命名空间。
-            // `judge_queue` 形如 `noj:judge:queue`，取其父命名空间作为 claim 前缀。
-            user_claim_prefix: env_or("JUDGE_USER_CLAIM_PREFIX", &claim_prefix),
-            user_claim_ttl_ms: env_var_parse::<i64>("JUDGE_USER_CLAIM_TTL_MS")
-                .filter(|v| *v > 0)
-                .unwrap_or(DEFAULT_USER_CLAIM_TTL_MS),
             prediction_workspace_mb: env_var_parse::<u64>("JUDGE_PREDICTION_WORKSPACE_MB")
                 .filter(|v| (MIN_PREDICTION_WORKSPACE_MB..=MAX_PREDICTION_WORKSPACE_MB).contains(v))
                 .unwrap_or(DEFAULT_PREDICTION_WORKSPACE_MB),
         }
-    }
-
-    /// 返回三个评测任务队列名（high / medium / low）。
-    /// 用于 legacy 扁平队列布局（`JUDGE_QUEUE_LAYOUT=legacy`）与配置兼容测试。
-    pub fn judge_queues(&self) -> [String; 3] {
-        [
-            format!("{}:high", self.judge_queue),
-            format!("{}:medium", self.judge_queue),
-            format!("{}:low", self.judge_queue),
-        ]
-    }
-
-    /// 返回指定资源池的三级优先级队列名（high / medium / low）。
-    pub fn pool_queues(&self, pool: QueuePool) -> [String; 3] {
-        pool.queues(&self.judge_queue)
     }
 
     /// 优雅关闭排空超时：至少 30s，且覆盖支持包下载超时 + 结果推送余量。
@@ -489,8 +440,8 @@ impl Config {
     /// 业务容器）或 `host`（共享宿主网络栈）。
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            self.priority_poll_timeout_secs.is_finite() && self.priority_poll_timeout_secs > 0.0,
-            "配置校验失败：JUDGE_PRIORITY_POLL_TIMEOUT_MS 必须为有限正数"
+            self.server_url.starts_with("http://") || self.server_url.starts_with("https://"),
+            "配置校验失败：JUDGE_SERVER_URL 必须以 http:// 或 https:// 开头"
         );
         validate_evaluator_network_mode(&self.evaluator_network_mode)
             .map_err(|e| anyhow::anyhow!("配置校验失败：{}", e))?;
@@ -620,88 +571,65 @@ mod tests {
     fn test_config_defaults() {
         let _lock = ENV_TEST_MUTEX.lock().unwrap();
         for key in &[
-            "REDIS_URL",
-            "JUDGE_QUEUE",
-            "RESULT_QUEUE",
+            "JUDGE_SERVER_URL",
+            "JUDGE_NODE_TOKEN",
+            "JUDGE_POLL_WAIT_MS",
+            "JUDGE_HEARTBEAT_INTERVAL_SECS",
             "WORK_DIR",
             "JUDGE_MAX_CONCURRENT_JUDGES",
             "MAX_CONCURRENT_JUDGES",
             "JUDGE_CPU_LIMIT_MILLICORES",
             "JUDGE_DOCKER_HOST",
-            "JUDGE_REQUIRE_ISOLATED_DOCKER",
-            "JUDGE_PRIORITY_POLL_TIMEOUT_MS",
             "JUDGE_OI_IMAGE",
             // 实例 ID 必须由环境变量隔离，否则会读到宿主/其他测试的值
             "JUDGE_INSTANCE_ID",
             "JUDGE_EVALUATOR_NETWORK",
             "JUDGE_RESOURCE_POOLS",
-            "JUDGE_QUEUE_LAYOUT",
         ] {
             std::env::remove_var(key);
         }
         let cfg = Config::from_env();
         assert_eq!(cfg.enabled_pools, vec![QueuePool::OiNative, QueuePool::Ai]);
-        assert!(!cfg.poll_legacy_queues);
-        assert_eq!(cfg.redis_url, "redis://127.0.0.1/");
-        assert_eq!(cfg.judge_queue, "noj:judge:queue");
+        assert_eq!(cfg.server_url, "http://127.0.0.1:8000");
+        assert_eq!(cfg.node_token, "");
+        assert_eq!(cfg.poll_wait_ms, 15_000);
+        assert_eq!(cfg.heartbeat_interval_secs, 10);
         assert_eq!(
             cfg.evaluator_network_mode, DEFAULT_EVALUATOR_NETWORK,
             "VULN-20：默认网络应为专用评测网络，而非 bridge"
         );
         assert!(cfg.validate().is_ok());
-        assert_eq!(
-            cfg.judge_queues(),
-            [
-                "noj:judge:queue:high".to_string(),
-                "noj:judge:queue:medium".to_string(),
-                "noj:judge:queue:low".to_string(),
-            ]
-        );
-        assert!((cfg.priority_poll_timeout_secs - 0.1).abs() < f64::EPSILON);
         assert_eq!(cfg.work_dir, "/tmp/noj-judge");
         assert_eq!(cfg.max_concurrent_judges, DEFAULT_MAX_CONCURRENT_JUDGES);
         assert_eq!(cfg.cpu_limit_millicores, DEFAULT_CPU_LIMIT_MILLICORES);
         assert_eq!(cfg.oi_image, "noj-oi-cpp");
         assert_eq!(cfg.docker_host, crate::docker::DEFAULT_DOCKER_HOST);
-        assert!(!cfg.require_isolated_docker);
     }
 
     #[test]
     fn test_config_custom_values() {
         let _lock = ENV_TEST_MUTEX.lock().unwrap();
         let _guard = EnvGuard::set(vec![
-            ("REDIS_URL", "redis://custom:6379"),
-            ("JUDGE_QUEUE", "custom:queue"),
-            ("RESULT_QUEUE", "custom:results"),
+            ("JUDGE_SERVER_URL", "https://noj.example.com"),
+            ("JUDGE_NODE_TOKEN", "noj_jn_testtoken"),
+            ("JUDGE_POLL_WAIT_MS", "20000"),
+            ("JUDGE_HEARTBEAT_INTERVAL_SECS", "15"),
             ("WORK_DIR", "/custom/path"),
             ("JUDGE_MAX_CONCURRENT_JUDGES", "3"),
             ("JUDGE_CPU_LIMIT_MILLICORES", "2500"),
-            ("JUDGE_DOCKER_HOST", "unix:///run/noj-judge/docker.sock"),
-            ("JUDGE_REQUIRE_ISOLATED_DOCKER", "true"),
-            ("JUDGE_PRIORITY_POLL_TIMEOUT_MS", "250"),
+            ("JUDGE_DOCKER_HOST", "unix:///run/docker.sock"),
             ("JUDGE_RESOURCE_POOLS", "ai"),
-            ("JUDGE_QUEUE_LAYOUT", "legacy"),
         ]);
         let cfg = Config::from_env();
         assert_eq!(cfg.enabled_pools, vec![QueuePool::Ai]);
-        assert!(cfg.poll_legacy_queues);
-        assert_eq!(cfg.redis_url, "redis://custom:6379");
-        assert_eq!(cfg.judge_queue, "custom:queue");
-        assert_eq!(
-            cfg.judge_queues(),
-            [
-                "custom:queue:high".to_string(),
-                "custom:queue:medium".to_string(),
-                "custom:queue:low".to_string(),
-            ]
-        );
-        assert!((cfg.priority_poll_timeout_secs - 0.25).abs() < f64::EPSILON);
-        assert_eq!(cfg.result_queue, "custom:results");
+        assert_eq!(cfg.server_url, "https://noj.example.com");
+        assert_eq!(cfg.node_token, "noj_jn_testtoken");
+        assert_eq!(cfg.poll_wait_ms, 20_000);
+        assert_eq!(cfg.heartbeat_interval_secs, 15);
         assert_eq!(cfg.work_dir, "/custom/path");
         assert_eq!(cfg.max_concurrent_judges, 3);
         assert_eq!(cfg.cpu_limit_millicores, 2500);
-        assert_eq!(cfg.docker_host, "unix:///run/noj-judge/docker.sock");
-        assert!(cfg.require_isolated_docker);
+        assert_eq!(cfg.docker_host, "unix:///run/docker.sock");
     }
 
     #[test]

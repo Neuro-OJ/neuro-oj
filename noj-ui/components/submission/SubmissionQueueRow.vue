@@ -5,6 +5,8 @@ import { formatDateTime, formatScore, getLanguageLabel } from "~/utils/domain/su
 import { publicUrl } from "~/utils/publicIdentifiers"
 import { useToast } from "~/composables/useToast"
 
+import type { QueueItemJudgeNode } from '~/composables/useDomainQueue';
+
 interface QueueItemShape {
   id: string
   public_id?: string
@@ -18,6 +20,7 @@ interface QueueItemShape {
   kind?: 'submission' | 'self_test'
   resource_pool?: 'oi-native' | 'ai'
   waiting_reason?: 'pool_full' | 'user_busy' | 'memory'
+  judge_node?: QueueItemJudgeNode | null
   judge_started_at?: string | null
   judge_finished_at?: string | null
   status?: string
@@ -32,11 +35,14 @@ interface Props {
   showElapsed?: boolean
   /** 是否显示得分列（最近完成区） */
   showScore?: boolean
+  /** 是否保留固定宽度的评测机归属列（正在评测 / 最近完成区） */
+  showJudgeNode?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   showElapsed: false,
   showScore: false,
+  showJudgeNode: false,
 })
 
 const { toast } = useToast()
@@ -81,27 +87,46 @@ const problemDisplay = computed(() => {
   }
   return `${id} ${title}`
 })
+
+const judgeNodeLabel = computed(() => {
+  const node = props.item.judge_node
+  if (!node) return ''
+  const slugPart = (node.slug || node.name).trim()
+  const originPart = node.owner_type === 'platform'
+    ? 'platform'
+    : (node.owner_domain_slug?.trim() || 'domain')
+  return `${slugPart} @ ${originPart}`
+})
+
+const judgeNodeTooltip = computed(() => {
+  const node = props.item.judge_node
+  if (!node) return ''
+  const originDesc = node.owner_type === 'platform'
+    ? '平台（@platform，全站通用评测节点）'
+    : `域「${node.owner_domain_name || node.owner_domain_slug || '未知域'}」（@${node.owner_domain_slug || 'domain'}）`
+  return `如何解读「评测机 @ 来源」：此任务由评测机「${node.name}」执行，该节点原归属于${originDesc}。`
+})
 </script>
 
 <template>
   <div class="border-b border-border last:border-b-0 hover:bg-bg-page px-3 sm:px-4 py-2.5 text-13px">
     <!-- 桌面端单行呈现 (sm 及以上) -->
     <div class="hidden sm:flex items-center gap-3">
-      <div class="flex items-center gap-1 shrink-0">
+      <div class="flex items-center gap-1 w-[116px] shrink-0">
         <NuxtLink
           v-if="item.kind !== 'self_test'"
           :to="item.domain_slug ? `/d/${item.domain_slug}/submissions/${fullId}` : publicUrl('submission', fullId)"
           :title="`完整提交编号: ${fullId}`"
-          class="text-blue-700 no-underline font-mono whitespace-nowrap min-w-[70px] hover:underline"
+          class="text-blue-700 no-underline font-mono whitespace-nowrap truncate hover:underline"
         >
           #{{ shortId(fullId) }}
         </NuxtLink>
         <span
           v-else
-          class="inline-flex items-center gap-1 font-mono whitespace-nowrap min-w-[70px] text-purple-700"
+          class="inline-flex items-center gap-1 font-mono whitespace-nowrap truncate text-purple-700"
           :title="`完整自测号: ${fullId}`"
         >
-          <UIcon name="i-lucide-flask-conical" class="size-3.5" />
+          <UIcon name="i-lucide-flask-conical" class="size-3.5 shrink-0" />
           #{{ shortId(fullId) }}
         </span>
         <UButton
@@ -109,22 +134,40 @@ const problemDisplay = computed(() => {
           color="neutral"
           variant="ghost"
           icon="i-lucide-copy"
-          class="size-5 p-0 opacity-60 hover:opacity-100"
+          class="size-5 p-0 ml-auto shrink-0 opacity-60 hover:opacity-100"
           aria-label="复制完整编号"
           :title="`复制完整编号: ${fullId}`"
           @click.stop="copyId(fullId)"
         />
       </div>
-      <UBadge v-if="item.domain_slug" color="neutral" variant="subtle" size="xs">@{{ item.domain_slug }}</UBadge>
-      <span class="flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-text" :title="problemDisplay">{{ problemDisplay }}</span>
-      <UBadge v-if="item.resource_pool" color="neutral" variant="outline" size="sm">{{ item.resource_pool }}</UBadge>
-      <UBadge v-if="item.waiting_reason" color="warning" variant="subtle" size="sm">{{ waitingLabels[item.waiting_reason] }}</UBadge>
-      <span v-if="item.kind === 'self_test'" class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-100 text-purple-700">自测</span>
-      <span class="text-text-secondary min-w-[70px] text-center text-xs">{{ getLanguageLabel(item.language) }}</span>
-      <span class="text-text-secondary min-w-[60px]">{{ item.submitted_by }}</span>
-      <span class="text-text-muted text-xs min-w-[100px]">{{ formatDateTime(item.submitted_at) }}</span>
-      <span v-if="showElapsed" class="inline-flex items-center gap-[3px] text-blue-700 text-xs min-w-[70px]"><UIcon name="i-lucide-clock" class="size-3.5" /> {{ elapsed() }}</span>
-      <span v-if="showScore" :class="['font-semibold min-w-[60px] text-right', item.status === 'error' || (item.score !== null && item.score === 0) ? 'text-error-text' : '']">
+      <UBadge v-if="item.domain_slug" color="neutral" variant="subtle" size="xs" class="shrink-0">@{{ item.domain_slug }}</UBadge>
+      <div class="flex-1 min-w-0 flex items-center gap-2">
+        <span class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-text" :title="problemDisplay">{{ problemDisplay }}</span>
+        <span v-if="item.kind === 'self_test'" class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-100 text-purple-700 shrink-0">自测</span>
+      </div>
+      <UBadge v-if="item.resource_pool" color="neutral" variant="outline" size="sm" class="shrink-0">{{ item.resource_pool }}</UBadge>
+      <UBadge v-if="item.waiting_reason" color="warning" variant="subtle" size="sm" class="shrink-0">{{ waitingLabels[item.waiting_reason] }}</UBadge>
+      <div v-if="showJudgeNode || item.judge_node" class="w-[220px] shrink-0 flex items-center justify-start">
+        <UTooltip v-if="item.judge_node" :text="judgeNodeTooltip" :delay-duration="100">
+          <UBadge
+            color="primary"
+            variant="subtle"
+            size="xs"
+            tabindex="0"
+            data-testid="judge-node-badge"
+            class="inline-flex items-center gap-1 font-mono cursor-help max-w-full truncate"
+          >
+            <UIcon name="i-lucide-cpu" class="size-3 shrink-0" />
+            <span class="truncate">{{ judgeNodeLabel }}</span>
+          </UBadge>
+        </UTooltip>
+        <span v-else class="text-xs text-text-muted">--</span>
+      </div>
+      <span class="text-text-secondary w-[68px] shrink-0 text-center text-xs">{{ getLanguageLabel(item.language) }}</span>
+      <span class="text-text-secondary w-[96px] shrink-0 truncate text-xs" :title="item.submitted_by">{{ item.submitted_by }}</span>
+      <span class="text-text-muted text-xs w-[128px] shrink-0 text-right tabular-nums">{{ formatDateTime(item.submitted_at) }}</span>
+      <span v-if="showElapsed" class="inline-flex items-center justify-end gap-[3px] text-blue-700 text-xs w-[72px] shrink-0 tabular-nums"><UIcon name="i-lucide-clock" class="size-3.5" /> {{ elapsed() }}</span>
+      <span v-if="showScore" :class="['font-semibold w-[72px] shrink-0 text-right tabular-nums', item.status === 'error' || (item.score !== null && item.score === 0) ? 'text-error-text' : '']">
         {{ formatScore(item.score) }} 分
       </span>
     </div>
@@ -191,6 +234,21 @@ const problemDisplay = computed(() => {
         <template v-if="item.resource_pool">
           <span class="text-text-muted">·</span>
           <UBadge color="neutral" variant="outline" size="xs">{{ item.resource_pool }}</UBadge>
+        </template>
+        <template v-if="item.judge_node">
+          <span class="text-text-muted">·</span>
+          <UTooltip :text="judgeNodeTooltip" :delay-duration="100">
+            <UBadge
+              color="primary"
+              variant="subtle"
+              size="xs"
+              tabindex="0"
+              class="inline-flex items-center gap-1 font-mono cursor-help max-w-[200px] truncate"
+            >
+              <UIcon name="i-lucide-cpu" class="size-3 shrink-0" />
+              <span class="truncate">{{ judgeNodeLabel }}</span>
+            </UBadge>
+          </UTooltip>
         </template>
         <span class="ml-auto text-text-muted tabular-nums">{{ formatDateTime(item.submitted_at) }}</span>
       </div>

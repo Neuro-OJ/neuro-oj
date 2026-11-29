@@ -345,11 +345,11 @@ macro_rules! e2e_test {
 pub async fn ensure_sdk_images(docker: &Docker) -> Result<()> {
     for (tag, dockerfile) in [
         (
-            "noj-e2e-sdk-evaluator:latest",
+            "noj-evaluator-python:latest",
             "docker/evaluator-python/Dockerfile",
         ),
         (
-            "noj-e2e-sdk-solution:latest",
+            "noj-solution-python:latest",
             "docker/solution-python/Dockerfile",
         ),
     ] {

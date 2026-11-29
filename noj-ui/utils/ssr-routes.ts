@@ -24,6 +24,7 @@ export const CLIENT_ONLY_ROUTES = [
   '/d/*/settings',
   '/d/*/settings/announcements',
   '/d/*/settings/community',
+  '/d/*/settings/judges',
   '/d/*/solve/*',
   '/d/*/submission-jobs/**',
   '/d/*/trainings/*/edit',

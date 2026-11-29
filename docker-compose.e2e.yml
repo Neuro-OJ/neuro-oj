@@ -144,6 +144,8 @@ services:
       # seed 管理员凭证（需与 noj-core/tests/e2e/helper.ts 默认值一致）
       ADMIN_EMAIL: e2e_admin@test.com
       ADMIN_PASS: e2e_admin_pass
+      # 方案 Y：内置官方兜底评测机令牌（与下方 noj-judge 的 JUDGE_NODE_TOKEN 一致）
+      NOJ_BUILTIN_JUDGE_TOKEN: noj_jn_e2e_builtin_judge_token_0123456789abcdef
     depends_on:
       noj-migrate:
         condition: service_completed_successfully
@@ -162,13 +164,11 @@ services:
       dockerfile: Dockerfile.e2e
     image: noj-e2e-judge
     environment:
-      REDIS_URL: redis://redis:6379/1
-      JUDGE_QUEUE: noj:judge:queue
-      RESULT_QUEUE: noj:judge:results
-      # 此栈覆盖现有 AI/客观题 API 和浏览器链路，不含 WASI SDK。
-      # WASM 通过 judge-check 的真实 SDK、跨进程快照和生产镜像另行验收。
-      JUDGE_RESOURCE_POOLS: ${E2E_JUDGE_RESOURCE_POOLS:-ai}
-      JUDGE_AI_TASK_CONCURRENCY: "2"
+      # 方案 Y：纯 HTTP Agent 单通道连接 noj-core（不再直连 Redis）
+      JUDGE_SERVER_URL: http://noj-core:8000
+      JUDGE_NODE_TOKEN: noj_jn_e2e_builtin_judge_token_0123456789abcdef
+      JUDGE_POOLS: ${E2E_JUDGE_RESOURCE_POOLS:-ai}
+      JUDGE_MAX_CONCURRENT_JUDGES: "2"
       WORK_DIR: /tmp/noj-work
       JUDGE_INSTANCE_ID: noj-e2e-judge-1
       # evaluator 网络按 run 命名：会话隔离时 judge 必须用实际网络名。
@@ -177,18 +177,14 @@ services:
       JUDGE_COMMAND_WHITELIST: python3,deno,node,bash,sh
       # E2E capability-network 用例需要 evaluator 联网能力
       JUDGE_ALLOW_EVALUATOR_NETWORK: "true"
-      # E2E 模式下使用 noj-download://local 共享挂载目录直接读取支持包
+      # E2E 模式下兼容本地存储下载路径
       JUDGE_ALLOW_LOCAL_DOWNLOAD: "true"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/docker.sock:/var/run/docker.sock
       - noj-judge-work:/tmp/noj-work
-      # local 存储模式下 core 与 judge 共享文件系统，judge 直接读取 artifact/支持包
+      # local 存储模式下 core 与 judge 共享文件系统（备用）
       - noj-data-storage:/app/data/storage
-    # noj-judge 不再启动时经 Redis RPC 拉白名单；等 noj-core healthy 后再起，
-    # 避免题目数据尚未迁移完成时评测任务消费异常。
     depends_on:
-      redis:
-        condition: service_healthy
       noj-core:
         condition: service_healthy
     networks:

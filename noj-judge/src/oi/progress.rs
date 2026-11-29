@@ -1,116 +1,59 @@
-//! 每次评测独立的累计进度快照；跨副本状态通过 Core/Redis 持久化。
+//! 每次 OI 评测独立的累计进度快照；进度与取消信号均通过 HTTP Agent 通道与 Core 同步。
 use super::{OiCaseResult, OiRuntimeConfig};
+use crate::agent::HttpProgressSink;
 use crate::types::JudgeTask;
-use redis::AsyncCommands;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
 #[derive(Clone)]
 pub struct ProgressReporter {
-    client: Option<redis::Client>,
-    submission_id: String,
+    sink: Option<HttpProgressSink>,
     task_kind: String,
-    run_id: Option<String>,
-    rejudge_seq: i64,
     state: Arc<Mutex<Value>>,
-    cancelled: Arc<AtomicBool>,
-    _watcher: Option<Arc<CancelWatcher>>,
-}
-
-struct CancelWatcher(tokio::task::JoinHandle<()>, Arc<AtomicBool>);
-
-impl Drop for CancelWatcher {
-    fn drop(&mut self) {
-        self.1.store(true, Ordering::Relaxed);
-        self.0.abort();
-    }
 }
 
 impl ProgressReporter {
-    pub fn new(task: &JudgeTask, client: Option<&redis::Client>, config: &OiRuntimeConfig) -> Self {
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let watcher = if task.task_kind.as_deref() == Some("self_test") {
-            match (client, task.run_id.as_ref()) {
-                (Some(client), Some(run_id)) => {
-                    let client = client.clone();
-                    let key = format!("noj:judge:cancel:{}:{}", task.submission_id, run_id);
-                    let flag = cancelled.clone();
-                    let drop_flag = flag.clone();
-                    Some(Arc::new(CancelWatcher(
-                        tokio::spawn(async move {
-                            let mut interval =
-                                tokio::time::interval(std::time::Duration::from_millis(200));
-                            loop {
-                                interval.tick().await;
-                                let check = async {
-                                    let mut connection =
-                                        client.get_multiplexed_async_connection().await?;
-                                    connection.exists::<_, bool>(&key).await
-                                };
-                                if matches!(
-                                    tokio::time::timeout(std::time::Duration::from_secs(1), check)
-                                        .await,
-                                    Ok(Ok(true))
-                                ) {
-                                    flag.store(true, Ordering::Relaxed);
-                                    break;
-                                }
-                            }
-                        }),
-                        drop_flag,
-                    )))
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
+    pub fn new(
+        task: &JudgeTask,
+        sink: Option<&HttpProgressSink>,
+        config: &OiRuntimeConfig,
+    ) -> Self {
         Self {
-            cancelled,
-            _watcher: watcher,
-            client: client.cloned(),
-            submission_id: task.submission_id.clone(),
+            sink: sink.cloned(),
             task_kind: task.task_kind.clone().unwrap_or_default(),
-            run_id: task.run_id.clone(),
-            rejudge_seq: task.rejudge_seq.unwrap_or(0),
-            state: Arc::new(Mutex::new(
-                json!({"sequence":0,"phase":"queued","active_cases":[],"completed_cases":[],"total_cases":config.subtasks.iter().map(|item|item.cases.len()).sum::<usize>()}),
-            )),
+            state: Arc::new(Mutex::new(json!({
+                "sequence": 0,
+                "phase": "queued",
+                "active_cases": [],
+                "completed_cases": [],
+                "total_cases": config.subtasks.iter().map(|item| item.cases.len()).sum::<usize>()
+            }))),
         }
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Relaxed)
+        self.sink
+            .as_ref()
+            .is_some_and(HttpProgressSink::is_cancelled)
     }
 
     pub async fn wait_cancelled(&self) {
-        if self._watcher.is_none() {
+        if self.sink.is_none() {
             std::future::pending::<()>().await;
         }
         while !self.is_cancelled() {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
     }
 
-    /// 发送整个累计快照，使多消费者乱序时可以安全丢弃旧序号。
+    /// 发送整个累计快照，使乱序时可以安全丢弃旧序号。
     async fn publish(&self, state: &mut Value) {
         state["sequence"] = json!(state["sequence"].as_u64().unwrap_or(0) + 1);
-        let (Some(client), Some(run_id)) = (&self.client, &self.run_id) else {
+        let Some(sink) = &self.sink else {
             return;
         };
-        let message=json!({"kind":"oi_progress","task_kind":self.task_kind,"submission_id":self.submission_id,"run_id":run_id,"rejudge_seq":self.rejudge_seq,"progress":state}).to_string();
-        let sent = async {
-            let mut connection = client.get_multiplexed_async_connection().await?;
-            connection
-                .lpush::<_, _, usize>("noj:judge:results", message)
-                .await
-        }
-        .await;
-        if let Err(error) = sent {
-            tracing::warn!(error=%error,"OI 进度发送失败，最终结果继续独立投递");
-        }
+        sink.report_progress(state).await;
     }
 
     pub async fn phase(&self, phase: &str) {
@@ -125,7 +68,7 @@ impl ProgressReporter {
         state["active_cases"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"subtask_id":subtask,"case_id":case_id}));
+            .push(json!({"subtask_id": subtask, "case_id": case_id}));
         self.publish(&mut state).await;
     }
 
@@ -148,7 +91,15 @@ impl ProgressReporter {
             } else {
                 0.0
             });
-        let mut entry = json!({"subtask_id":subtask,"case_id":case_id,"status":result.status,"score":score,"max_score":maximum,"time_ms":result.time_ms,"memory_kb":result.memory_kb});
+        let mut entry = json!({
+            "subtask_id": subtask,
+            "case_id": case_id,
+            "status": result.status,
+            "score": score,
+            "max_score": maximum,
+            "time_ms": result.time_ms,
+            "memory_kb": result.memory_kb
+        });
         if self.task_kind == "self_test" {
             entry["stdout"] = json!(result.stdout);
             entry["stderr"] = json!(result.stderr);

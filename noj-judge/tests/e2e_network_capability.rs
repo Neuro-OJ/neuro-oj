@@ -903,7 +903,7 @@ else:
     let submission_id = format!("e2e-net-sdk-{}", uuid::Uuid::new_v4());
     let runtime_config = RuntimeConfig {
         evaluator: EvaluatorRuntime {
-            image: "noj-e2e-sdk-evaluator:latest".to_string(),
+            image: "noj-evaluator-python".to_string(),
             command: "python3 /workspace/evaluate.py".to_string(),
             time_limit_ms: 20000,
             memory_limit_mb: 256,
@@ -911,7 +911,7 @@ else:
             workspace_size_mb: None,
         },
         solution: Some(SolutionRuntime {
-            image: "noj-e2e-sdk-solution:latest".to_string(),
+            image: "noj-solution-python".to_string(),
             call_timeout_ms: 8000,
             memory_limit_mb: 128,
         }),

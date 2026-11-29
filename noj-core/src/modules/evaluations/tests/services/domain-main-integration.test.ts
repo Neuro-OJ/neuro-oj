@@ -210,7 +210,11 @@ Deno.test("主线融合 Domain：共享 UI 使用域别名与冻结凭据，自�
     const [row] = await f.db.select().from(submissions).where(
       eq(submissions.id, created.id),
     );
-    const task = JSON.parse(fake.getMessages("noj:judge:queue:ai:medium")[0]);
+    const { findLeaseTaskBySubmissionForTest } = await import(
+      "../_lease-helpers.ts"
+    );
+    // deno-lint-ignore no-explicit-any
+    const task = (await findLeaseTaskBySubmissionForTest(created.id)) as any;
     assertEquals(row.domain_id, f.a.id);
     assertEquals(row.code, '{"prompt":"hello"}');
     assertStringIncludes(task.code, "return prompt");
@@ -426,7 +430,11 @@ Deno.test("主线融合 Domain：共享 prediction 文件复用目标域配额�
     assertEquals(row.domain_problem_binding_id, f.bindingA.id);
     assertEquals(row.submitted_version_id, id);
     assertEquals(await storage.get(row.artifact_storage_url!), bytes);
-    const task = JSON.parse(fake.getMessages("noj:judge:queue:ai:medium")[0]);
+    const { findLeaseTaskBySubmissionForTest } = await import(
+      "../_lease-helpers.ts"
+    );
+    // deno-lint-ignore no-explicit-any
+    const task = (await findLeaseTaskBySubmissionForTest(created.id)) as any;
     assertEquals(task.submission_mode, "prediction");
     assertEquals(task.runtime_config.solution, undefined);
     await assertRejects(

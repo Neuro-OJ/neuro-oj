@@ -133,6 +133,7 @@ export const CAPABILITIES = [
   "domain:invitations",
   "domain:archive",
   "domain:limits",
+  "domain:judges",
   "domain:transfer",
 ] as const;
 /** 能力名类型。 */
@@ -195,6 +196,7 @@ const ADMIN_CAPABILITIES: readonly CapabilityName[] = [
   "domain:invitations",
   "domain:archive",
   "domain:limits",
+  "domain:judges",
   "llm:manage",
 ];
 

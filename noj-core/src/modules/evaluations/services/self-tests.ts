@@ -17,9 +17,11 @@ import {
 } from "../../../shared/base/errors.ts";
 import { consumeDomainSubmissionQuota } from "../../access/contracts/cross-module/workspace_services_submission-limit.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../shared/workspace/types.ts";
-import { getRedis } from "../../../shared/mq/connection.ts";
-import { isRetryableJudgeQueueError, pushJudgeTask } from "../mq/producer.ts";
-import { clearJudgeTaskMarker } from "../mq/task-marker.ts";
+import {
+  cancelJudgeLeaseByRunId,
+  enqueueJudgeLeaseTx,
+  notifyJudgeTaskAvailable,
+} from "../../../features/judge-nodes/index.ts";
 import { validateJudgeImageWithKind } from "../../platform/contracts/cross-module/services_judge-images.ts";
 import { getLogger } from "@logtape/logtape";
 import {
@@ -95,12 +97,8 @@ export async function cancelSelfTest(
   if (!row.judge_run_id) {
     throw new BadRequestError("此自测使用旧协议，不支持取消");
   }
-  await getRedis().set(
-    `noj:judge:cancel:${id}:${row.judge_run_id}`,
-    "1",
-    "EX",
-    3600,
-  );
+  // 方案 Y：标记评测租约已取消（在途节点将在下一次心跳获知取消信号）
+  await cancelJudgeLeaseByRunId(row.judge_run_id);
   await db.transaction(async (tx) => {
     const changed = await tx.update(selfTests).set({
       status: "cancelled",
@@ -119,13 +117,6 @@ export async function cancelSelfTest(
         taskSnapshot: row.task_snapshot,
       });
     }
-  });
-  await clearJudgeTaskMarker(row.judge_run_id).catch((err) => {
-    logger.warn("取消自测后清理派发标记失败，等待 TTL", {
-      self_test_id: id,
-      run_id: row.judge_run_id,
-      err,
-    });
   });
   await runAttemptTerminalRevocationAfterCommit(row.judge_run_id);
   await publishSseEvent(Channels.submission(id), {
@@ -226,9 +217,10 @@ export async function createSelfTest(
     input.language,
     Object.keys(LANGUAGE_EXT_MAP),
   );
-  const download_url = await versionSupportPackageDownload(
-    versionResolution.version.version_id,
-  );
+  const [download_url, supportStorageUrl] = await Promise.all([
+    versionSupportPackageDownload(versionResolution.version.version_id),
+    versionSupportPackageUrl(versionResolution.version.version_id),
+  ]);
   let selfTestVersionId: string | null = null;
   let versionRuntimeConfig: ProblemRuntimeConfig | null = null;
   if (versionResolution.kind === "known") {
@@ -337,6 +329,7 @@ export async function createSelfTest(
     file_name: fileName,
   });
 
+  let enqueuedDomainId = domainExecution?.domain.id ?? DEFAULT_DOMAIN_ID;
   try {
     await db.transaction(async (tx) => {
       const workspace = admissionPlan
@@ -356,6 +349,7 @@ export async function createSelfTest(
           tx,
         )
         : await resolveDefaultExecutionContext(problemId, userId, tx);
+      enqueuedDomainId = workspace.domain_id ?? DEFAULT_DOMAIN_ID;
       await tx.insert(selfTests).values({
         ...workspace,
         id,
@@ -364,7 +358,8 @@ export async function createSelfTest(
         language: input.language,
         code: input.code,
         file_name: fileName,
-        status: "pending",
+        status: "judging",
+        judge_started_at: now,
         judge_run_id: task.run_id,
         // 自测同样记录版本与执行快照：sweeper 据此从版本恢复（不读当前投影）
         problem_version_id: selfTestVersionId,
@@ -374,10 +369,37 @@ export async function createSelfTest(
         },
         created_at: now,
       });
+      await enqueueJudgeLeaseTx(tx, {
+        domainId: enqueuedDomainId,
+        task,
+        // OI 自测包是内联 base64，不走支持包代理下载；AI 自测走原支持包代理
+        supportStorageUrl: oiSelfTest ? null : supportStorageUrl,
+      });
     });
   } catch (dbErr) {
+    if (llmTask) {
+      try {
+        await registerAttemptTerminalRevocation(db, {
+          attemptId: runId,
+          submissionId: id,
+          taskSnapshot: executionSnapshot(
+            task,
+            llmConfig,
+            undefined,
+            enqueuedDomainId,
+          ),
+        });
+        await runAttemptTerminalRevocationAfterCommit(runId);
+      } catch (revokeErr) {
+        logger.error("自测回滚后登记 LLM token 吊销失败", {
+          self_test_id: id,
+          run_id: runId,
+          err: revokeErr,
+        });
+      }
+    }
     if (dbErr instanceof AppError) throw dbErr;
-    logger.error("自测记录插入失败", { err: dbErr });
+    logger.error("自测记录与评测租约原子写入失败", { err: dbErr });
     throw new AppError(
       "自测失败：数据库写入错误，请稍后重试",
       500,
@@ -385,51 +407,8 @@ export async function createSelfTest(
     );
   }
 
-  try {
-    await pushJudgeTask(task);
-    // 入队成功后更新状态为 judging；条件更新避免极端竞态下覆盖终态
-    await db.update(selfTests).set({
-      status: "judging",
-      judge_started_at: now,
-    }).where(
-      and(eq(selfTests.id, id), eq(selfTests.status, "pending")),
-    );
-    await publishQueueChange(id);
-  } catch (mqErr) {
-    logger.error("自测任务推送失败", { self_test_id: id, err: mqErr });
-    if (!isRetryableJudgeQueueError(mqErr)) {
-      // 永久错误（消息超限 / 队列布局需协调升级）：立刻终态，并保留**具体原因码**，
-      // 不能被泛化的 PLATFORM_ERROR 覆盖（capacity/network 仍保留 pending 等下轮）。
-      await db.transaction(async (tx) => {
-        const changed = await tx.update(selfTests).set({
-          status: "error",
-          result_status: "DISPATCH_FAILED",
-          judge_finished_at: new Date().toISOString(),
-        }).where(and(
-          eq(selfTests.id, id),
-          inArray(selfTests.status, ["pending", "judging"]),
-        )).returning({ id: selfTests.id });
-        if (changed.length && llmTask) {
-          await registerAttemptTerminalRevocation(tx, {
-            attemptId: runId,
-            submissionId: id,
-            taskSnapshot: executionSnapshot(
-              task,
-              llmConfig,
-              undefined,
-              domainExecution?.domain.id ?? DEFAULT_DOMAIN_ID,
-            ),
-          });
-        }
-      });
-      await runAttemptTerminalRevocationAfterCommit(runId);
-    }
-    throw new AppError(
-      "自测失败：评测队列暂时不可用，请稍后重试",
-      500,
-      "SELF_TEST_QUEUE_ERROR",
-    );
-  }
+  await notifyJudgeTaskAvailable(enqueuedDomainId, task.resource_pool);
+  await publishQueueChange(id);
 
   return {
     id,

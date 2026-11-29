@@ -16,12 +16,14 @@ import { ensureDefaultWorkspace } from "../../../../../tests/helpers/workspace-a
 import {
   contests,
   domainMemberships,
+  judgeTaskLeases,
   problems,
   problemVersions,
   selfTests,
   submissions,
   users,
 } from "../../../../shared/db/schema.ts";
+import { listQueuedJudgeTasksForTest } from "../_lease-helpers.ts";
 import {
   pendingContestTimes,
   seedRunningContest,
@@ -40,46 +42,18 @@ import { SELF_TEST_ID_PREFIX } from "../../types/self-tests.ts";
 import type { JudgeResult } from "../../index.ts";
 import type { Context } from "hono";
 import { recoverPendingSelfTests } from "../../mq/sweeper.ts";
-import { startFakeRedis } from "../mq/_setup.ts";
-import {
-  getRedis,
-  resetRedisForTest,
-} from "../../../../shared/mq/connection.ts";
 
 const oldNow = new Date(Date.now() - 3 * 60_000).toISOString();
 
-/** 在假 Redis 环境中跑一次自测恢复，返回主队列消息（JSON）。 */
+/** 在统一租约调度下跑一次自测恢复，返回已入队的 JudgeTask。 */
 async function recoverSelfTestsAndReadMessages(): Promise<
   Record<string, unknown>[]
 > {
-  const fake = startFakeRedis();
-  const prevUrl = Deno.env.get("REDIS_URL") ?? null;
-  try {
-    resetRedisForTest();
-    Deno.env.set("REDIS_URL", fake.url);
-    const redis = getRedis();
-    await redis.connect();
-    await recoverPendingSelfTests(Date.now());
-    const messages: Record<string, unknown>[] = [];
-    for (
-      const queue of [
-        "noj:judge:queue:ai:high",
-        "noj:judge:queue:ai:medium",
-        "noj:judge:queue:ai:low",
-        "noj:judge:queue:oi-native:medium",
-      ]
-    ) {
-      for (const raw of fake.getMessages(queue)) {
-        messages.push(JSON.parse(raw));
-      }
-    }
-    return messages;
-  } finally {
-    await fake.stop();
-    resetRedisForTest();
-    if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-    else Deno.env.delete("REDIS_URL");
-  }
+  await recoverPendingSelfTests(Date.now());
+  return (await listQueuedJudgeTasksForTest(["queued"])) as unknown as Record<
+    string,
+    unknown
+  >[];
 }
 
 const ts = Date.now();
@@ -535,8 +509,14 @@ Deno.test({
       runtime_config: v2Config,
       latest_version_id: v2,
     }).where(eq(problems.id, problemId));
-    // 让恢复窗口生效
-    await db.update(selfTests).set({ created_at: oldNow }).where(
+    // 模拟未入队且停留在 pending 的恢复窗口：清除原租约并将自测置回 pending + oldNow
+    await db.delete(judgeTaskLeases).where(
+      eq(judgeTaskLeases.submission_id, row.id),
+    );
+    await db.update(selfTests).set({
+      status: "pending",
+      created_at: oldNow,
+    }).where(
       eq(selfTests.id, row.id),
     );
 

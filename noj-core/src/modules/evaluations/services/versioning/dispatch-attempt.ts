@@ -15,7 +15,8 @@ import {
   isByokExecution,
 } from "../../../platform/contracts/cross-module/gateway_services_llm-token.ts";
 import type { FrozenLlmExecution } from "../../../platform/contracts/cross-module/gateway_services_llm-token.ts";
-import { classifyJudgeQueueError, pushJudgeTask } from "../../mq/producer.ts";
+import { classifyJudgeQueueError } from "../../mq/producer.ts";
+import { enqueueJudgeLease } from "../../../../features/judge-nodes/index.ts";
 import { prepareJudgeTask } from "../prepare-judge-task.ts";
 import { type JudgeTask, toJudgeSubmissionMode } from "../../types/index.ts";
 import {
@@ -30,6 +31,7 @@ import {
   executionSnapshot,
   scriptTemplateOf,
   versionSupportPackageDownload,
+  versionSupportPackageUrl,
 } from "./version-execution.ts";
 import {
   type ClaimedJobItem,
@@ -109,6 +111,7 @@ export async function dispatchJudgeAttempt(input: {
   let attempt!: typeof evaluationAttempts.$inferSelect;
   let destinationId!: string;
   let task!: JudgeTask;
+  let supportStorageUrl: string | null = null;
   // 预检/配置类失败（AppError < 500）必须就地写条目 `failed`：
   // 阶段 1 的任何失败都发生在创建尝试之前，不得留下尝试行；阶段 2 的失败
   // 由 `ensureJobAttempt` 的事务整体回滚（同样不留残留）。
@@ -139,6 +142,7 @@ export async function dispatchJudgeAttempt(input: {
       : source.id;
     // 支持包**存在性**（缺失抛 SUPPORT_PACKAGE_MISSING）与下载地址（重派重新签发）
     const downloadUrl = await versionSupportPackageDownload(targetVersionId);
+    supportStorageUrl = await versionSupportPackageUrl(targetVersionId);
     let artifactDownloadUrl: string | undefined;
     if (source.artifact_storage_url) {
       const storage = await getStorageProvider();
@@ -300,7 +304,12 @@ export async function dispatchJudgeAttempt(input: {
     throw err;
   }
   try {
-    await pushJudgeTask(task);
+    await enqueueJudgeLease({
+      domainId: source.domain_id ?? DEFAULT_DOMAIN_ID,
+      task,
+      supportStorageUrl,
+      artifactStorageUrl: source.artifact_storage_url,
+    });
   } catch (err) {
     // §5.7：容量不足属"稍后重试"（不计失败、不退避）；网络失败按 1/2/4/8/16
     // 秒指数退避；永久错误（消息过大、队列布局需协调升级）重试不可能成功，

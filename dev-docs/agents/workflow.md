@@ -110,7 +110,8 @@ jj config get signing.key
 | `ci.yml`               | 静态检查、测试、构建（按模块路径过滤）                                                          |
 | `e2e.yml`              | 跨模块全链路 E2E + judge 沙箱                                                                   |
 | `security.yml`         | 依赖漏洞审计（cargo-audit / osv-scanner）与 CodeQL；PR 按路径过滤，定时全量                     |
-| `release.yml`          | 预发布 Release：构建镜像、`noj-cli` 二进制与部署文件（附 `.sha256`）                            |
+| `release.yml`          | 预发布 Release：构建主站 4 服务镜像、`noj-cli` 二进制与部署文件（附 `.sha256`）                 |
+| `release-judge-runtime-images.yaml` | 手动/Agent 显式签发 4 枚官方评测运行时镜像（严格 `vX.Y.Z`，与 `release.yml` 解耦） |
 | `test-performance.yml` | 性能基准门禁：每日定时 + 候选发布固定 SHA 调用，不用来阻断普通 PR                               |
 | `lint-workflows.yml`   | actionlint                                                                                      |
 
@@ -120,3 +121,38 @@ CI 同时检查文档链接（`scripts/verify-md-links.ts`）。
 
 生产问题先用 `noj-cli status --dir <安装目录>` 拿到状态，再对照
 [常见问题](https://docs.noj.xyber-nova.space/intro/faq.html)。
+
+---
+
+## 官方评测运行时镜像独立签发与两阶段切换
+
+NOJ 全站同一时刻只允许运行**唯一一个最新正式版**官方评测运行时镜像（`noj-oi-cpp`、`noj-evaluator-python`、`noj-solution-python`、`noj-solution-ai`），严禁 `-rc` 预发布与自定义镜像。为避免主站业务发补丁时反复重打 1.6GB+ 镜像并迫使所有第三方域管理员重拉，**运行时镜像发版与主站服务发版彻底解耦，且禁止在 CI 中通过哈希自动猜测是否发布**。
+
+### 签发硬性约束（人工与 Agent 均须遵守）
+
+1. **何时需要签发新运行时版本**：仅当修改了 `noj-judge/docker/{oi-cpp,evaluator-python,solution-python,solution-ai}/` 的 Dockerfile、编译器、系统库、Python 依赖或镜像内置评测脚本时。纯 `noj-core` / `noj-ui` / `noj-judge` Rust 调度器迭代**不得**升号或重发运行时镜像。
+2. **版本唯一事实源**：先在 PR 中将 [`noj-judge/RUNTIME_IMAGE_VERSION`](../../noj-judge/RUNTIME_IMAGE_VERSION) 提升为新的严格正式版 SemVer（格式 `vX.Y.Z`，禁止 `-rc` / `latest`），合入主干后再签发。
+3. **显式签发工作流**：使用独立工作流 [`.github/workflows/release-judge-runtime-images.yaml`](../../.github/workflows/release-judge-runtime-images.yaml) 手动或由 Agent 显式触发（`release.yml` 仅发布 4 个主站服务镜像 + CLI）：
+
+```bash
+gh workflow run release-judge-runtime-images.yaml --ref main -f version=v0.12.0
+```
+
+工作流会强校验输入版本与 `noj-judge/RUNTIME_IMAGE_VERSION` 一致，执行供应链检查、Buildx 构建、Trivy 高危/严重漏洞扫描、GitHub provenance/SBOM 证明，并推送不可变 `public` 标签至 `ghcr.io/neuro-oj`。
+
+### 主站两阶段预热切换 SOP（零停机）
+
+1. **阶段一：预热过渡期（提前 3–7 天）**
+   保持主站 `.env.prod` 中的 `NOJ_OFFICIAL_IMAGE_VERSION` 为当前线上版本不变，补充配置预告变量并重启 `noj-core`：
+   ```env
+   NOJ_NEXT_OFFICIAL_IMAGE_VERSION=v0.12.0
+   NOJ_NEXT_OFFICIAL_IMAGE_DEADLINE=2026-12-05 23:59
+   ```
+   - 仅当某域存在**活跃专属/共享评测机**尚未预拉新镜像时，该域所有页面的顶部才会实时合成一条**不可关闭的 warning 虚拟系统横幅**（不污染 `announcements` 表、不挤掉域原有置顶公告；管理跳转链接仅对域管理员可见）。
+   - 外部管理员可在评测机后台一键复制 `docker pull` 命令提前拉取（无需重启 `noj-judge`，不影响在途评测），下一次心跳（约 10 秒）后即显示「已预拉就绪 ✓」且横幅自动消失。
+2. **阶段二：切换日**
+   将 `.env.prod` 中的 `NOJ_OFFICIAL_IMAGE_VERSION` 切为 `v0.12.0` 并清空 `NOJ_NEXT_OFFICIAL_IMAGE_VERSION` / `NOJ_NEXT_OFFICIAL_IMAGE_DEADLINE`，重启 `noj-core`：
+   - 已预拉完成的节点 10 秒内零停机无缝切换，并可在后台一键复制 `docker rmi` 命令安全清理旧镜像；
+   - 未及时升级的节点在途任务照常跑完、暂停接新单（`prefer_dedicated` 域自动回退平台兜底机），同时该域顶部横幅转为 **error** 醒目提示，补拉后约 10 秒免重启自动恢复。
+3. **`noj-judge` Agent 版本解耦**
+   `/api/v1/judge-agent/*` 协议保持向后兼容，日常主站升级不要求第三方节点重启升级 `noj-judge` 容器；仅在破坏性协议变更或沙箱安全修复时才配置 `NOJ_MIN_JUDGE_AGENT_VERSION` 触发升级提示。

@@ -7,8 +7,8 @@
 #
 # 平台：linux/amd64（公测阶段只支持 amd64）。
 #
-# 注意：生产 Compose 只挂载独立 rootless Docker daemon 的 Unix socket，
-# Worker 使用非 root 用户运行；禁止挂载应用宿主机的 /var/run/docker.sock。
+# 说明：noj-judge 容器进程以 root 运行以直连标准宿主 /var/run/docker.sock；
+# 所有执行不可信用户代码的评测子容器均保持非 root（USER noj）及全套沙箱加固。
 
 # ── Builder：编译 release 二进制 ────────────────────────────────────
 # 与 rust-toolchain.toml 保持同一工具链版本。
@@ -37,14 +37,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN addgroup --system --gid 10001 noj \
-    && adduser --system --uid 10001 --gid 10001 --no-create-home noj \
-    && mkdir -p /run/noj-judge \
-    && chown noj:noj /run/noj-judge
-
 COPY --from=builder /tmp/noj-judge /usr/local/bin/noj-judge
-
-USER 10001:10001
 
 # 无 HTTP 端口；健康检查直接探测 PID 1 是否存活（shell 形式）
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

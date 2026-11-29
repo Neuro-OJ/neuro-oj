@@ -59,6 +59,7 @@ const navGroups: NavGroup[] = [
   {
     label: '评测与算力',
     items: [
+      { label: '评测机节点', to: '/admin/judges', icon: 'i-lucide-cpu' },
       { label: '评测镜像', to: '/admin/judge-images', icon: 'i-lucide-container' },
       { label: '实例 LLM 上限', to: '/admin/llm/quotas', icon: 'i-lucide-gauge' },
     ],
@@ -74,7 +75,7 @@ const navGroups: NavGroup[] = [
     label: '用户与安全',
     items: [
       { label: '用户管理', to: '/admin/users', icon: 'i-lucide-users' },
-          { label: '黑名单管理', to: '/admin/blacklist', icon: 'i-lucide-ban' },
+      { label: '黑名单管理', to: '/admin/blacklist', icon: 'i-lucide-ban' },
       { label: '法律与合规', to: '/admin/legal', icon: 'i-lucide-scale' },
     ],
   },

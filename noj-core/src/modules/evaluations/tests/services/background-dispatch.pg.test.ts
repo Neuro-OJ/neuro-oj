@@ -1,19 +1,17 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@^1";
-import { eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { fixture, withQueue } from "../_domain-execution-fixture.ts";
 import { createDomainSubmission } from "../../index.ts";
 import { handleEvaluationDispatchTask } from "../../../application/dispatch-handlers.ts";
-import { claimTasks } from "../../../../shared/tasks/repository.ts";
 import {
-  getRedis,
-  resetRedisForTest,
-} from "../../../../shared/mq/connection.ts";
-import { ALL_JUDGE_QUEUES } from "../../../../shared/mq/judge-queues.ts";
-import { judgeTaskMarkerKey } from "../../mq/task-marker.ts";
-import { startFakeRedis as startMarkerAwareFakeRedis } from "../mq/_setup.ts";
+  claimTasks,
+  enqueueTaskTx,
+} from "../../../../shared/tasks/repository.ts";
+import { _setEnqueueJudgeLeaseHookForTest } from "../../../../features/judge-nodes/index.ts";
 import {
   backgroundTasks,
   evaluationAttempts,
+  judgeTaskLeases,
   problemVersionObjects,
   storageObjects,
   submissions,
@@ -24,18 +22,34 @@ import {
   setStorageProviderForTest,
 } from "../../../assets/storage/mod.ts";
 
-async function pendingFixture() {
+async function pendingFixture(options: { keepLease?: boolean } = {}) {
   const f = await fixture();
   const submission = await createDomainSubmission(f.a.slug, f.ref, f.student, {
     version_id: f.v2,
     language: "python3",
     code: "print(1)",
   });
+  const [subRow] = await f.db.select({
+    activeAttemptId: submissions.active_attempt_id,
+  }).from(submissions).where(eq(submissions.id, submission.id)).limit(1);
+  const attemptId = subRow.activeAttemptId as string;
+  if (!options.keepLease) {
+    await f.db.delete(judgeTaskLeases).where(
+      eq(judgeTaskLeases.submission_id, submission.id),
+    );
+  }
   await f.db.update(submissions).set({ status: "pending" }).where(
     eq(submissions.id, submission.id),
   );
-  await f.db.delete(backgroundTasks).where(
-    ne(backgroundTasks.target_id, submission.id),
+  await f.db.delete(backgroundTasks);
+  await f.db.transaction((tx) =>
+    enqueueTaskTx(tx, {
+      taskType: "evaluation.dispatch",
+      targetKind: "submission",
+      targetId: submission.id,
+      dedupeKey: attemptId,
+      payload: { attempt_id: attemptId },
+    })
   );
   const [task] = await claimTasks("dispatch-regression", 1, 60_000, f.db);
   assertEquals(task.targetId, submission.id);
@@ -45,27 +59,25 @@ async function pendingFixture() {
 Deno.test("dispatch[真实 PG]: 入队与终态/换 attempt 交错时不覆盖提交投影", async () => {
   await withQueue(async () => {
     const f = await pendingFixture();
-    const redis = getRedis(), original = redis.eval;
     try {
-      redis.eval = async (...args) => {
-        const result = await original.apply(redis, args);
+      _setEnqueueJudgeLeaseHookForTest(async () => {
         await f.db.update(submissions).set({ status: "finished" }).where(
           eq(submissions.id, f.submission.id),
         );
-        return result;
-      };
+      });
       await handleEvaluationDispatchTask(f.task);
       const [row] = await f.db.select().from(submissions).where(
         eq(submissions.id, f.submission.id),
       );
       assertEquals(row.status, "finished");
-      redis.eval = async (...args) => {
-        const result = await original.apply(redis, args);
+      await f.db.delete(judgeTaskLeases).where(
+        eq(judgeTaskLeases.submission_id, f.submission.id),
+      );
+      _setEnqueueJudgeLeaseHookForTest(async () => {
         await f.db.update(submissions).set({ active_attempt_id: null }).where(
           eq(submissions.id, f.submission.id),
         );
-        return result;
-      };
+      });
       await f.db.update(submissions).set({ status: "pending" }).where(
         eq(submissions.id, f.submission.id),
       );
@@ -79,7 +91,7 @@ Deno.test("dispatch[真实 PG]: 入队与终态/换 attempt 交错时不覆盖�
         "attempt_changed",
       );
     } finally {
-      redis.eval = original;
+      _setEnqueueJudgeLeaseHookForTest(null);
     }
   });
 });
@@ -147,47 +159,22 @@ Deno.test("dispatch[真实 PG]: 重签下载地址临时失败保留 pending，�
   });
 });
 
-Deno.test("dispatch[真实 PG]: 内联派发已入队时只补齐状态，不重复推送同一 run", async () => {
-  const previous = Deno.env.get("REDIS_URL");
-  const fake = startMarkerAwareFakeRedis();
-  resetRedisForTest();
-  Deno.env.set("REDIS_URL", fake.url);
-  try {
-    await getRedis().connect();
-    // pendingFixture 复现的正是崩溃窗口：受理请求已把任务入队并写下 queued
-    // 标记，提交状态却仍是 pending。
-    const f = await pendingFixture();
+Deno.test("dispatch[真实 PG]: 租约已存在时只补齐状态，不重复创建同一 run", async () => {
+  await withQueue(async () => {
+    const f = await pendingFixture({ keepLease: true });
     const attemptId = f.task.payload.attempt_id as string;
-    const queued = () =>
-      ALL_JUDGE_QUEUES.flatMap((queue) => fake.getMessages(queue)).filter(
-        (raw) => JSON.parse(raw).run_id === attemptId,
-      ).length;
-    assertEquals(queued(), 1);
+    const queuedCount = async () =>
+      (await f.db.select({ id: judgeTaskLeases.id }).from(judgeTaskLeases)
+        .where(eq(judgeTaskLeases.run_id, attemptId))).length;
+    assertEquals(await queuedCount(), 1);
     assertEquals(
       (await handleEvaluationDispatchTask(f.task)).skipped,
       "already_dispatched",
     );
-    assertEquals(queued(), 1);
+    assertEquals(await queuedCount(), 1);
     const [row] = await f.db.select().from(submissions).where(
       eq(submissions.id, f.submission.id),
     );
     assertEquals(row.status, "judging");
-
-    // 另一个副本的恢复器正在派发：本任务让路，不推送也不改状态。
-    await f.db.update(submissions).set({ status: "pending" }).where(
-      eq(submissions.id, f.submission.id),
-    );
-    await getRedis().set(judgeTaskMarkerKey(attemptId), "dispatching");
-    assertEquals(
-      (await handleEvaluationDispatchTask(f.task)).skipped,
-      "dispatch_in_progress",
-    );
-    assertEquals(queued(), 1);
-  } finally {
-    getRedis().disconnect();
-    resetRedisForTest();
-    if (previous === undefined) Deno.env.delete("REDIS_URL");
-    else Deno.env.set("REDIS_URL", previous);
-    await fake.stop();
-  }
+  });
 });

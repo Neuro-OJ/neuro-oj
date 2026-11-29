@@ -33,7 +33,8 @@ fn package_size(pkg: &DownloadedPackage) -> u64 {
 #[allow(clippy::too_many_arguments)]
 pub async fn evaluate_with_cpu_limit(
     docker: bollard::Docker,
-    progress_client: Option<redis::Client>,
+    progress_sink: Option<crate::agent::HttpProgressSink>,
+    download_auth: Option<&crate::agent::AgentDownloadAuth>,
     task: &JudgeTask,
     download_timeout_secs: u64,
     cache_dir: String,
@@ -62,6 +63,7 @@ pub async fn evaluate_with_cpu_limit(
                 url,
                 download_timeout_secs,
                 allow_http_s3,
+                download_auth,
                 &cache_dir,
                 cache_max_items,
                 cache_max_mb,
@@ -103,7 +105,14 @@ pub async fn evaluate_with_cpu_limit(
     // 下载 artifact zip（一次性，不缓存）
     let artifact_zip = if let Some(ref url) = task.artifact_download_url {
         if !url.is_empty() {
-            match fetch_artifact_package(url, download_timeout_secs, allow_http_s3, &work_dir).await
+            match fetch_artifact_package(
+                url,
+                download_timeout_secs,
+                allow_http_s3,
+                download_auth,
+                &work_dir,
+            )
+            .await
             {
                 Ok(pkg) => {
                     info!(
@@ -147,7 +156,7 @@ pub async fn evaluate_with_cpu_limit(
                 oi_image,
                 cpu_limit_millicores,
                 instance_id,
-                progress_client.as_ref(),
+                progress_sink.as_ref(),
             ),
         )
         .await
@@ -245,10 +254,12 @@ pub async fn evaluate_with_cpu_limit(
 }
 
 /// 获取支持包：缓存优先 → 按 host 分派流式下载 → SHA-256 校验 → 流式写缓存。
+#[allow(clippy::too_many_arguments)]
 async fn fetch_and_cache_support_package(
     download_url: &str,
     download_timeout_secs: u64,
     allow_http_s3: bool,
+    download_auth: Option<&crate::agent::AgentDownloadAuth>,
     cache_dir: &str,
     cache_max_items: usize,
     cache_max_mb: u64,
@@ -270,11 +281,12 @@ async fn fetch_and_cache_support_package(
         }
     }
 
-    let pkg = download::fetch_support_package_to_path(
+    let pkg = download::fetch_support_package_to_path_with_auth(
         download_url,
         work_dir,
         download_timeout_secs,
         allow_http_s3,
+        download_auth,
     )
     .await?;
 
@@ -298,13 +310,15 @@ async fn fetch_artifact_package(
     download_url: &str,
     download_timeout_secs: u64,
     allow_http_s3: bool,
+    download_auth: Option<&crate::agent::AgentDownloadAuth>,
     work_dir: &Path,
 ) -> Result<DownloadedPackage> {
-    let pkg = download::fetch_support_package_to_path(
+    let pkg = download::fetch_support_package_to_path_with_auth(
         download_url,
         work_dir,
         download_timeout_secs,
         allow_http_s3,
+        download_auth,
     )
     .await?;
     download::verify_checksum_file(&pkg.path, pkg.checksum.as_deref()).await?;
@@ -374,7 +388,8 @@ mod tests {
 
         let err = evaluate_with_cpu_limit(
             offline_docker(),
-            Some(redis::Client::open("redis://127.0.0.1/").unwrap()),
+            None,
+            None,
             &task,
             5,
             tmp.path().join("cache").to_string_lossy().to_string(),
@@ -422,7 +437,8 @@ mod tests {
 
         let err = evaluate_with_cpu_limit(
             offline_docker(),
-            Some(redis::Client::open("redis://127.0.0.1/").unwrap()),
+            None,
+            None,
             &task,
             5,
             tmp.path().join("cache").to_string_lossy().to_string(),

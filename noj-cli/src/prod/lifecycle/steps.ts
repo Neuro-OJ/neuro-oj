@@ -28,11 +28,7 @@ import {
   judgeEnabledError,
 } from "../../core/config-schema.ts";
 import { type CommandRunner } from "../../runtime/command.ts";
-import {
-  checkJudgeSocket,
-  checkPortValue,
-  checkRequiredValues,
-} from "../config.ts";
+import { checkPortValue, checkRequiredValues } from "../config.ts";
 import { type EnvValues, type RequiredValuesReport } from "../config.ts";
 import {
   composeArgs,
@@ -195,20 +191,7 @@ export async function prepareAndCheck(
     return { ok: false, error: (err as Error).message };
   }
 
-  // ---- 4. judge socket；judge 关闭即跳过 ----
-  if (report.judgeEnabled) {
-    const socket = await checkJudgeSocket(env, {
-      socketExists: opts.socketExists,
-    });
-    if (!socket.ok) {
-      return {
-        ok: false,
-        error: socket.error ?? "Judge Docker socket 校验失败",
-      };
-    }
-  }
-
-  // ---- 5. check_port_value：取值恒校验，占用探测经注入点 ----
+  // ---- 4. check_port_value：取值恒校验，占用探测经注入点 ----
   const port = await checkPortValue(env);
   if (port.error !== null) return { ok: false, error: port.error };
   if (opts.probePort !== undefined && (await opts.probePort(port.port))) {

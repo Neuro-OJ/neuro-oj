@@ -333,7 +333,7 @@ Deno.test("execution context: V1 提交使用 V1 运行配置与模板，不继�
   );
   assertEquals(row.submitted_version_id, "ec-p1-v1");
   assertEquals(row.version_origin, "known");
-  assertEquals(row.status, "pending");
+  assertEquals(row.status, "judging");
 
   const attempts = await attemptsOf(row.id);
   assertEquals(attempts.length, 1);
@@ -497,7 +497,7 @@ Deno.test("execution context: 队列不可用时产物与提交保留为可恢�
   const [row] = await getDb().select().from(submissions).where(
     eq(submissions.problem_id, "ec-p4"),
   );
-  assertEquals(row.status, "pending");
+  assertEquals(row.status, "judging");
   assertEquals(row.submitted_version_id, "ec-p4-v2");
   // 产物对象必须保留（入队失败不得删除），由 sweeper 按尝试快照恢复
   assertEquals(typeof row.artifact_storage_url, "string");
@@ -676,6 +676,11 @@ Deno.test({
           llmConfig: { max_calls: 2, max_tokens: 1000 },
         },
       );
+      const revocationsBeforeCode = new Set(
+        (await db.select({ id: llmTokenRevocations.id }).from(
+          llmTokenRevocations,
+        )).map((r) => r.id),
+      );
       await assertRejects(
         () =>
           createSubmission("0", {
@@ -685,25 +690,24 @@ Deno.test({
             version_id: `${codeProblemId}-v2`,
           }),
         Error,
-        "队列暂时不可用",
+        "超过大小限制",
       );
-      const [codeSubmission] = await db.select().from(submissions).where(
-        eq(submissions.problem_id, codeProblemId),
-      );
-      assertEquals(codeSubmission.status, "error");
-      const [codeAttempt] = await db.select().from(evaluationAttempts).where(
-        eq(evaluationAttempts.submission_id, codeSubmission.id),
-      );
+      // 方案 Y：租约与提交/尝试同事务原子写入，超限失败整体回滚，不留孤儿提交；
+      // 但已预先签发的 LLM eval_token 仍必须持久化登记并执行吊销 outbox。
       assertEquals(
-        "llm_execution" in
-          (codeAttempt.task_snapshot as Record<string, unknown>),
-        true,
+        (await db.select().from(submissions).where(
+          eq(submissions.problem_id, codeProblemId),
+        )).length,
+        0,
       );
-      const [codeRevocation] = await db.select().from(llmTokenRevocations)
-        .where(eq(llmTokenRevocations.attempt_id, codeAttempt.id));
-      assertEquals(codeRevocation.state, "done");
+      const codeRevocations = (await db.select().from(llmTokenRevocations))
+        .filter((r) => !revocationsBeforeCode.has(r.id));
+      assertEquals(codeRevocations.length, 1);
+      assertEquals(codeRevocations[0].state, "done");
       assertEquals(
-        await getRedis().get(`llm:attempt:revoked:${codeAttempt.id}`),
+        await getRedis().get(
+          `llm:attempt:revoked:${codeRevocations[0].attempt_id}`,
+        ),
         "1",
       );
 
@@ -731,6 +735,11 @@ Deno.test({
       const provider = new TrackingLocalStorageProvider(tempStorageDir);
       provider.downloadUrlOverride = "x".repeat(16 * 1024 * 1024 + 1024);
       setStorageProviderForTest(provider);
+      const revocationsBeforeArtifact = new Set(
+        (await db.select({ id: llmTokenRevocations.id }).from(
+          llmTokenRevocations,
+        )).map((r) => r.id),
+      );
       await assertRejects(
         () =>
           createArtifactSubmission("0", {
@@ -740,24 +749,22 @@ Deno.test({
             version_id: `${artifactProblemId}-v2`,
           }),
         Error,
-        "队列暂时不可用",
+        "超过大小限制",
       );
-      const [artifactSubmission] = await db.select().from(submissions).where(
-        eq(submissions.problem_id, artifactProblemId),
-      );
-      assertEquals(artifactSubmission.status, "error");
-      const [artifactAttempt] = await db.select().from(evaluationAttempts)
-        .where(eq(evaluationAttempts.submission_id, artifactSubmission.id));
       assertEquals(
-        "llm_execution" in
-          (artifactAttempt.task_snapshot as Record<string, unknown>),
-        true,
+        (await db.select().from(submissions).where(
+          eq(submissions.problem_id, artifactProblemId),
+        )).length,
+        0,
       );
-      const [artifactRevocation] = await db.select().from(llmTokenRevocations)
-        .where(eq(llmTokenRevocations.attempt_id, artifactAttempt.id));
-      assertEquals(artifactRevocation.state, "done");
+      const artifactRevocations = (await db.select().from(llmTokenRevocations))
+        .filter((r) => !revocationsBeforeArtifact.has(r.id));
+      assertEquals(artifactRevocations.length, 1);
+      assertEquals(artifactRevocations[0].state, "done");
       assertEquals(
-        await getRedis().get(`llm:attempt:revoked:${artifactAttempt.id}`),
+        await getRedis().get(
+          `llm:attempt:revoked:${artifactRevocations[0].attempt_id}`,
+        ),
         "1",
       );
       // 永久入队失败在任务未派发成功的情况下终结了尝试；不把它描述成 token 已送达 judge。
@@ -803,7 +810,7 @@ Deno.test("artifact preflight: 停用镜像与丢失支持包均在上传前拒�
         version_id: "ec-p8-image-v2",
       }),
     Error,
-    "不在允许列表",
+    "仅允许使用 NOJ 官方发布的标准评测镜像",
   );
   assertEquals(provider.putCount, 0, "镜像预检失败不得先上传产物");
 

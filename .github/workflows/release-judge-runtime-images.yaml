@@ -1,0 +1,279 @@
+# =============================================================================
+# Neuro OJ 官方评测运行时 4 镜像独立签发工作流
+#
+# 设计原则：
+# - 与主站业务发版（release.yml）彻底解耦：主站修业务 Bug 发小版本时不重打 4 个大镜像，
+#   也不在 CI 里靠文件哈希猜测是否改动；
+# - 仅在评测运行时 Dockerfile / 编译器 / Python 依赖 / 沙箱运行环境实际变更，且
+#   noj-judge/RUNTIME_IMAGE_VERSION 已升号后，由人工或 Agent 显式通过 workflow_dispatch 签发；
+# - 严格锁定正式版 SemVer（vX.Y.Z），禁止任何 -rc / alpha / beta / latest 标签；
+# - 正式发布前必须通过供应链门禁、Trivy 漏洞扫描与 GitHub 构建来源证明（provenance + SBOM）。
+#
+# 触发方式（人工 / Agent）：
+#   gh workflow run release-judge-runtime-images.yaml --ref main -f version=v0.12.0
+# =============================================================================
+
+name: Release Judge Runtime Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "官方评测运行时正式版本号（严格 SemVer，如 v0.12.0；必须与 noj-judge/RUNTIME_IMAGE_VERSION 一致，禁止 -rc）"
+        required: true
+        type: string
+      cleanup_existing:
+        description: "仅清理指定版本在 GHCR 的 4 枚评测运行时镜像标签（用于异常回滚重发），不执行构建"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAMESPACE: neuro-oj
+
+jobs:
+  validate-runtime-release:
+    name: 校验运行时版本号与供应链门禁
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: 校验正式版 SemVer 与 RUNTIME_IMAGE_VERSION 一致
+        id: check
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -Eeuo pipefail
+          version="$(printf '%s' "$INPUT_VERSION" | tr -d '[:space:]')"
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::官方评测运行时镜像只允许严格正式版 SemVer（格式 vX.Y.Z，禁止 -rc/预发布/latest）：$version"
+            exit 1
+          fi
+          if [[ ! -f noj-judge/RUNTIME_IMAGE_VERSION ]]; then
+            echo "::error::缺少 noj-judge/RUNTIME_IMAGE_VERSION 文件"
+            exit 1
+          fi
+          file_version="$(tr -d '[:space:]' < noj-judge/RUNTIME_IMAGE_VERSION)"
+          if [[ "$file_version" != "$version" ]]; then
+            echo "::error::输入版本 ($version) 与仓库 noj-judge/RUNTIME_IMAGE_VERSION ($file_version) 不一致；请先提交版本号变更 PR 后再签发。"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: 检查供应链配置
+        if: inputs.cleanup_existing != true
+        run: bash scripts/release/check-supply-chain.sh
+
+  cleanup-existing-runtime-tags:
+    name: 清理同版本评测运行时标签
+    if: inputs.cleanup_existing == true
+    needs: validate-runtime-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: 删除指定版本的 4 枚运行时镜像标签
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          VERSION: ${{ needs.validate-runtime-release.outputs.version }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for image in noj-oi-cpp noj-evaluator-python noj-solution-python noj-solution-ai; do
+            package="/orgs/$OWNER/packages/container/$image/versions"
+            ids="$(gh api --paginate "$package" \
+              --jq '.[] | select((.metadata.container.tags // []) | index(env.VERSION)) | .id')"
+            if [[ -z "$ids" ]]; then
+              echo "未发现 $image:$VERSION，跳过"
+              continue
+            fi
+            while IFS= read -r id; do
+              [[ -n "$id" ]] || continue
+              gh api -X DELETE "$package/$id" >/dev/null
+              echo "已删除 $image:$VERSION（版本 ID $id）"
+            done <<< "$ids"
+          done
+
+  build-and-publish-runtime:
+    name: 构建、扫描并发布 (${{ matrix.name }})
+    if: inputs.cleanup_existing != true
+    needs: validate-runtime-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: noj-oi-cpp
+            context: noj-judge
+            file: noj-judge/docker/oi-cpp/Dockerfile
+          - name: noj-evaluator-python
+            context: noj-judge
+            file: noj-judge/docker/evaluator-python/Dockerfile
+          - name: noj-solution-python
+            context: noj-judge
+            file: noj-judge/docker/solution-python/Dockerfile
+          - name: noj-solution-ai
+            context: noj-judge
+            file: noj-judge/docker/solution-ai/Dockerfile
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: 设置 Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: 登录 ghcr.io
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 计算候选与不可变正式标签
+        id: meta
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/${{ matrix.name }}
+          VERSION: ${{ needs.validate-runtime-release.outputs.version }}
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "version=$VERSION"
+            echo "candidate=$IMAGE:${VERSION}-build.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+            echo "release=$IMAGE:$VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 构建并推送候选镜像
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.meta.outputs.candidate }}
+          platforms: linux/amd64
+          cache-from: type=gha
+          cache-to: type=gha,mode=min
+          provenance: mode=max
+          sbom: true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: 扫描候选镜像漏洞
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.candidate }}
+          format: table
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: 绑定 GitHub 构建来源证明
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/${{ matrix.name }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: 发布不可变正式标签
+        env:
+          SOURCE: ${{ steps.meta.outputs.candidate }}
+          TARGET: ${{ steps.meta.outputs.release }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -Eeuo pipefail
+          existing="$(scripts/release/read-image-digest.sh "$TARGET" --allow-missing)"
+          if [[ -n "$existing" ]]; then
+            [[ "$existing" == "$DIGEST" ]] || {
+              echo "::error::正式标签 $TARGET 已存在且指向不同构建（$existing != $DIGEST），禁止覆盖；请提升 RUNTIME_IMAGE_VERSION。"
+              exit 1
+            }
+            echo "正式标签已存在且 digest 一致（幂等重试），跳过重新打标"
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$TARGET" "$SOURCE@$DIGEST"
+          actual="$(scripts/release/read-image-digest.sh "$TARGET")"
+          [[ "$actual" == "$DIGEST" ]] || {
+            echo "::error::正式标签 digest 不匹配：期望 $DIGEST，实际 $actual"
+            exit 1
+          }
+
+      - name: 设置 GHCR 包可见性为 public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/${{ matrix.name }}
+        run: |
+          set -Eeuo pipefail
+          owner="${{ github.repository_owner }}"
+          pkg="${IMAGE#ghcr.io/}"
+          name="${pkg#*/}"
+          if gh api -X POST "/orgs/$owner/packages/container/$name/visibility" \
+            -f visibility=public >/dev/null 2>&1; then
+            echo "已设置 $IMAGE 为 public（org 包）"
+          elif gh api -X POST "/users/$owner/packages/container/$name/visibility" \
+            -f visibility=public >/dev/null 2>&1; then
+            echo "已设置 $IMAGE 为 public（user 包）"
+          else
+            echo "::warning::无法自动设置 $IMAGE 为 public，请手动在 GHCR 包设置中改为 public"
+          fi
+
+      - name: 输出发布摘要
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/${{ matrix.name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "- \`$IMAGE:$VERSION\` (\`$DIGEST\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  summarize-rollout:
+    name: 输出两阶段预热切换指引
+    if: inputs.cleanup_existing != true
+    needs: [validate-runtime-release, build-and-publish-runtime]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 写入两阶段切换步骤
+        env:
+          VERSION: ${{ needs.validate-runtime-release.outputs.version }}
+        run: |
+          cat <<EOF >> "$GITHUB_STEP_SUMMARY"
+          ## 官方评测运行时镜像 \`$VERSION\` 已发布
+
+          请按两阶段预热流程推进主站切换（详见 \`dev-docs/agents/workflow.md\`）：
+
+          1. **阶段一：预热过渡期（提前 3–7 天）**
+             在主站 \`.env.prod\` 中保持 \`NOJ_OFFICIAL_IMAGE_VERSION\` 为当前线上版本，同时设置：
+             \`\`\`env
+             NOJ_NEXT_OFFICIAL_IMAGE_VERSION=$VERSION
+             NOJ_NEXT_OFFICIAL_IMAGE_DEADLINE=YYYY-MM-DD 23:59
+             \`\`\`
+             重启 \`noj-core\` 后，所有已接入自建评测机的域将自动在顶部展示不可关闭的升级预告横幅，并提供一键 \`docker pull\` 命令。
+
+          2. **阶段二：切换日**
+             将 \`.env.prod\` 改为：
+             \`\`\`env
+             NOJ_OFFICIAL_IMAGE_VERSION=$VERSION
+             NOJ_NEXT_OFFICIAL_IMAGE_VERSION=
+             NOJ_NEXT_OFFICIAL_IMAGE_DEADLINE=
+             \`\`\`
+             重启 \`noj-core\` 后，已预拉完成的评测机在 10 秒内零停机无缝切至 \`$VERSION\`。
+          EOF

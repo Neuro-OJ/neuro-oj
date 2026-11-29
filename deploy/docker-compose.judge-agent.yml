@@ -1,0 +1,34 @@
+# Neuro OJ 外部自建评测机部署模板（标准 Docker + 纯 HTTPS 出站）
+#
+# 使用步骤：
+#   1. 在主站「域设置 → 评测机」新建节点，复制一次性节点令牌 JUDGE_NODE_TOKEN。
+#   2. 手动拉取最新正式版官方评测镜像（禁止使用 -rc 或自定义镜像）：
+#        docker pull ghcr.io/neuro-oj/noj-oi-cpp:<NOJ_VERSION>
+#        docker pull ghcr.io/neuro-oj/noj-evaluator-python:<NOJ_VERSION>
+#        docker pull ghcr.io/neuro-oj/noj-solution-python:<NOJ_VERSION>
+#        docker pull ghcr.io/neuro-oj/noj-solution-ai:<NOJ_VERSION>
+#   3. 启动本模板：
+#        NOJ_VERSION=v0.11.0 \
+#        JUDGE_SERVER_URL=https://oj.example.com \
+#        JUDGE_NODE_TOKEN=noj_jn_xxx \
+#        docker compose -f deploy/docker-compose.judge-agent.yml up -d
+
+services:
+  noj-judge:
+    image: "${NOJ_IMAGE_REGISTRY:-ghcr.io/neuro-oj}/noj-judge:${NOJ_VERSION:?NOJ_VERSION is required}"
+    restart: unless-stopped
+    stop_grace_period: "${JUDGE_STOP_GRACE_PERIOD:-120s}"
+    environment:
+      JUDGE_SERVER_URL: "${JUDGE_SERVER_URL:?JUDGE_SERVER_URL is required}"
+      JUDGE_NODE_TOKEN: "${JUDGE_NODE_TOKEN:?JUDGE_NODE_TOKEN is required}"
+      JUDGE_POOLS: "${JUDGE_POOLS:-oi-native,ai}"
+      JUDGE_MAX_CONCURRENT_JUDGES: "${JUDGE_MAX_CONCURRENT_JUDGES:-2}"
+      JUDGE_IMAGE_REGISTRY: "${NOJ_IMAGE_REGISTRY:-ghcr.io/neuro-oj}"
+      JUDGE_DOCKER_HOST: "unix:///var/run/docker.sock"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - judge-cache:/tmp/noj-judge
+
+volumes:
+  judge-cache:

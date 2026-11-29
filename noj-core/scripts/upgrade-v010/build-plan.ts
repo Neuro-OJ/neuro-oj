@@ -980,7 +980,10 @@ export async function buildUpgradePlan(
       training_problems: rawTrainingProblems,
       submissions: submissionsRows,
       objective_submissions: objectiveSubmissionsRows,
-      evaluation_attempts: rawEvaluationAttempts,
+      evaluation_attempts: rawEvaluationAttempts.map((row) => ({
+        ...row,
+        judge_node_id: row.judge_node_id ?? null,
+      })),
       submission_jobs: submissionJobsRows,
       submission_job_items: submissionJobItemsRows,
       submission_version_results: rawSubmissionVersionResults,

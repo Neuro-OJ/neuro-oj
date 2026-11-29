@@ -11,14 +11,76 @@ use crate::sandbox::container::{
 };
 use crate::types::{PublicJudgeError, RuntimeConfig};
 
-/// 校验镜像名最后一段是否匹配受信前缀。
+/// 官方允许的 4 个标准评测运行时镜像基础名（禁止任何非官方镜像）。
+pub const OFFICIAL_JUDGE_IMAGE_NAMES: &[&str] = &[
+    "noj-oi-cpp",
+    "noj-evaluator-python",
+    "noj-solution-python",
+    "noj-solution-ai",
+];
+
+/// 判断镜像标签是否为严格正式版 SemVer（`vX.Y.Z` 或 `X.Y.Z`，拒绝 `-rc` 等预发布后缀）。
+pub(crate) fn is_stable_release_tag(tag: &str) -> bool {
+    let stripped = tag.strip_prefix('v').unwrap_or(tag);
+    let mut parts = stripped.split('.');
+    let Some(major) = parts.next() else {
+        return false;
+    };
+    let Some(minor) = parts.next() else {
+        return false;
+    };
+    let Some(patch) = parts.next() else {
+        return false;
+    };
+    parts.next().is_none()
+        && !major.is_empty()
+        && !minor.is_empty()
+        && !patch.is_empty()
+        && major.bytes().all(|b| b.is_ascii_digit())
+        && minor.bytes().all(|b| b.is_ascii_digit())
+        && patch.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// 校验镜像是否属于 NOJ 官方 4 个标准镜像且非预发布/RC 标签。
+///
+/// `prefix` 参数兼容旧签名（默认 `"noj-"`）；即使传入自定义前缀，也额外强校验
+/// 基础名必须位于 `OFFICIAL_JUDGE_IMAGE_NAMES` 且禁止 `-rc` / 预发布标签。
 pub(crate) fn image_allowed(image: &str, prefix: &str) -> bool {
     if image.is_empty() || image.contains("..") || image.contains('\0') {
         return false;
     }
-    let basename = image.rsplit('/').next().unwrap_or(image);
-    let name = basename.split(':').next().unwrap_or(basename);
-    name.starts_with(prefix)
+    let without_digest = image.split('@').next().unwrap_or(image);
+    let (registry, basename) = match without_digest.rsplit_once('/') {
+        Some((reg, base)) => (Some(reg), base),
+        None => (None, without_digest),
+    };
+    let (name, tag) = match basename.split_once(':') {
+        Some((n, t)) => (n, Some(t)),
+        None => (basename, None),
+    };
+    if !name.starts_with(prefix) || !OFFICIAL_JUDGE_IMAGE_NAMES.contains(&name) {
+        return false;
+    }
+    if let Some(reg) = registry {
+        let allowed_reg = std::env::var("JUDGE_IMAGE_REGISTRY")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| {
+                std::env::var("NOJ_IMAGE_REGISTRY")
+                    .ok()
+                    .filter(|v| !v.trim().is_empty())
+            })
+            .unwrap_or_else(|| "ghcr.io/neuro-oj".to_string());
+        if reg.trim_end_matches('/') != allowed_reg.trim_end_matches('/') {
+            return false;
+        }
+    }
+    if let Some(tag) = tag {
+        if tag.contains('-') || !is_stable_release_tag(tag) {
+            return false;
+        }
+    }
+    true
 }
 
 /// 白名单复验失败时回传给提交详情页的公开文案（不含镜像名/命令等动态内容）。

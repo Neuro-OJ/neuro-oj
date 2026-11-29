@@ -47,12 +47,8 @@ import {
 import { dispatchJobItem } from "../../services/versioning/dispatch-job-item.ts";
 import { refreshJobStatus } from "../../services/versioning/rejudge-jobs.ts";
 import { acceptUpgradeJob } from "../../services/versioning/upgrade-jobs.ts";
-import { JUDGE_QUEUE_CAPACITY } from "../../mq/producer.ts";
-import {
-  getRedis,
-  resetRedisForTest,
-} from "../../../../shared/mq/connection.ts";
-import { startFakeRedis } from "../mq/_setup.ts";
+import { JudgeQueueError } from "../../mq/producer.ts";
+import { _setEnqueueJudgeLeaseHookForTest } from "../../../../features/judge-nodes/index.ts";
 
 const now = new Date().toISOString();
 
@@ -437,17 +433,11 @@ Deno.test({
 
     const itemId = (await loadItem(jobId)).id;
 
-    const fake = startFakeRedis();
-    const prevUrl = Deno.env.get("REDIS_URL") ?? null;
     try {
-      resetRedisForTest();
-      Deno.env.set("REDIS_URL", fake.url);
-      await getRedis().connect();
       // 队列容量占满：派发只能等待下轮
-      fake.seedQueue(
-        "noj:judge:queue:ai:low",
-        JUDGE_QUEUE_CAPACITY.low,
-      );
+      _setEnqueueJudgeLeaseHookForTest(() => {
+        throw new JudgeQueueError("capacity", "队列已满");
+      });
 
       const first = await claimOwnItem("requeue-worker", jobId);
       assertEquals(first.id, itemId);
@@ -495,13 +485,7 @@ Deno.test({
         1,
       );
     } finally {
-      // 先恢复全局 env / 单例，再停止 fake：避免"env 仍指向已停止服务器"的窗口
-      // 被并行测试文件的 Redis 调用读到（额度调用会 fail-closed → 正常的升级派发
-      // 被误判为延期）。
-      resetRedisForTest();
-      if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-      else Deno.env.delete("REDIS_URL");
-      await fake.stop();
+      _setEnqueueJudgeLeaseHookForTest(null);
     }
   },
 });
@@ -527,17 +511,11 @@ Deno.test({
 
     const itemId = (await loadItem(jobId)).id;
 
-    const fake = startFakeRedis();
-    const prevUrl = Deno.env.get("REDIS_URL") ?? null;
     try {
-      resetRedisForTest();
-      Deno.env.set("REDIS_URL", fake.url);
-      await getRedis().connect();
       // 队列满：每次派发都只能重新排队（模拟连续容量不足）
-      fake.seedQueue(
-        "noj:judge:queue:ai:medium",
-        JUDGE_QUEUE_CAPACITY.medium,
-      );
+      _setEnqueueJudgeLeaseHookForTest(() => {
+        throw new JudgeQueueError("capacity", "队列已满");
+      });
 
       let reusedAttemptId: string | null = null;
       let reusedSubmissionId: string | null = null;
@@ -574,7 +552,7 @@ Deno.test({
       }
 
       // 队列恢复容量 → 成功派发，提交数仍为 1
-      fake.clear();
+      _setEnqueueJudgeLeaseHookForTest(null);
       await db.update(submissionJobItems).set({ next_dispatch_at: null }).where(
         eq(submissionJobItems.id, itemId),
       );
@@ -610,13 +588,7 @@ Deno.test({
       assertEquals(original.submitted_version_id, v1);
       assertEquals(original.upgraded_from_id, null);
     } finally {
-      // 先恢复全局 env / 单例，再停止 fake：避免"env 仍指向已停止服务器"的窗口
-      // 被并行测试文件的 Redis 调用读到（额度调用会 fail-closed → 正常的升级派发
-      // 被误判为延期）。
-      resetRedisForTest();
-      if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-      else Deno.env.delete("REDIS_URL");
-      await fake.stop();
+      _setEnqueueJudgeLeaseHookForTest(null);
     }
   },
 });
@@ -646,11 +618,11 @@ Deno.test({
 
     const itemId = (await loadItem(jobId)).id;
 
-    const prevUrl = Deno.env.get("REDIS_URL") ?? null;
     try {
-      // 指向拒绝连接的端口且不建立连接：pushJudgeTask 抛 network 类错误
-      resetRedisForTest();
-      Deno.env.set("REDIS_URL", "redis://127.0.0.1:1/");
+      // 模拟租约入队网络/存储瞬时不可用：抛出 network 类错误触发 1/2/4/8/16 退避
+      _setEnqueueJudgeLeaseHookForTest(() => {
+        throw new JudgeQueueError("network", "lease store unavailable");
+      });
 
       let attemptId: string | null = null;
       const outcomes: string[] = [];
@@ -715,9 +687,7 @@ Deno.test({
         1,
       );
     } finally {
-      resetRedisForTest();
-      if (prevUrl !== null) Deno.env.set("REDIS_URL", prevUrl);
-      else Deno.env.delete("REDIS_URL");
+      _setEnqueueJudgeLeaseHookForTest(null);
     }
   },
 });

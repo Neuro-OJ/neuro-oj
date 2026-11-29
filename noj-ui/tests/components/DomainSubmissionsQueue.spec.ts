@@ -69,6 +69,11 @@ const stubs = {
     name: 'UBadge',
     template: '<span><slot /></span>',
   },
+  UTooltip: {
+    name: 'UTooltip',
+    props: ['text', 'delayDuration'],
+    template: '<span data-testid="tooltip" :data-tooltip="text"><slot /></span>',
+  },
   UCard: {
     name: 'UCard',
     template: '<div><slot /></div>',
@@ -610,6 +615,75 @@ describe('评测队列页面', () => {
     expect(view.text()).toContain('排队中 5');
     expect(view.text()).not.toContain('全局实例任务');
     expect(view.text()).not.toContain('旧校区域任务');
+  });
+});
+
+describe('评测队列节点归属标签', () => {
+  it('展示域归属与平台归属的「[评测机] @ [来源]」标签与悬浮解读提示', () => {
+    const domainRow = mount(QueueRow, {
+      props: {
+        now: Date.now(),
+        showElapsed: true,
+        item: {
+          id: 'sub-node-1',
+          problem_id: 'p1',
+          problem_title: 'A + B Problem',
+          language: 'cc',
+          submitted_by: 'lab_admin',
+          submitted_at: '2026-11-28T15:00:00.000Z',
+          domain_slug: 'demo-lab',
+          kind: 'submission',
+          judge_started_at: '2026-11-28T15:00:01.000Z',
+          judge_node: {
+            id: 'node-1',
+            slug: 'local-oi-1',
+            name: '我的本地 OI 评测机',
+            owner_type: 'domain',
+            owner_domain_slug: 'demo-lab',
+            owner_domain_name: '自建评测机体验域',
+          },
+        },
+      },
+      global: { stubs },
+    });
+    expect(domainRow.text()).toContain('local-oi-1 @ demo-lab');
+    const domainTooltip = domainRow.find('[data-testid="tooltip"]').attributes('data-tooltip');
+    expect(domainTooltip).toContain('如何解读「评测机 @ 来源」');
+    expect(domainTooltip).toContain('我的本地 OI 评测机');
+    expect(domainTooltip).toContain('自建评测机体验域');
+    expect(domainTooltip).toContain('@demo-lab');
+
+    const platformRow = mount(QueueRow, {
+      props: {
+        now: Date.now(),
+        showScore: true,
+        item: {
+          id: 'sub-node-2',
+          problem_id: 'p1',
+          problem_title: 'A + B Problem',
+          language: 'cc',
+          submitted_by: 'lab_admin',
+          submitted_at: '2026-11-28T15:00:00.000Z',
+          domain_slug: 'demo-lab',
+          kind: 'submission',
+          status: 'finished',
+          score: 10000,
+          judge_node: {
+            id: 'builtin-official-judge',
+            slug: 'official-builtin',
+            name: '官方兜底评测机',
+            owner_type: 'platform',
+            owner_domain_slug: null,
+            owner_domain_name: null,
+          },
+        },
+      },
+      global: { stubs },
+    });
+    expect(platformRow.text()).toContain('official-builtin @ platform');
+    const platformTooltip = platformRow.find('[data-testid="tooltip"]').attributes('data-tooltip');
+    expect(platformTooltip).toContain('如何解读「评测机 @ 来源」');
+    expect(platformTooltip).toContain('@platform');
   });
 });
 

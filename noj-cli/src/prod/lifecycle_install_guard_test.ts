@@ -64,8 +64,7 @@ Deno.test("install：judge 未设置 = 启用（要求 socket 且带 --profile j
     // 去掉 JUDGE_ENABLED 行（=未设置=启用），并按"启用"补上 judge 条件键；
     // 否则缺失的是 JUDGE_* 而非 JUDGE_ENABLED，测不到"未设置=启用"。
     const lines = completeEnv({
-      JUDGE_DOCKER_SOCKET: "/run/noj-judge/docker.sock",
-      JUDGE_DOCKER_SOCKET_GID: "10001",
+      NOJ_BUILTIN_JUDGE_TOKEN: "noj_jn_" + "e".repeat(48),
     })
       .split("\n")
       .filter((l) => !l.startsWith("JUDGE_ENABLED="));
@@ -416,20 +415,12 @@ Deno.test("install 空目录：仍由模板 seed .env.prod（正常路径回归�
   }
 });
 
-Deno.test("install 非交互首装报错清单按 judge 状态条件化（Minor 2）", () => {
-  // 未设置 JUDGE_ENABLED = 启用 → 报错清单含 JUDGE_KEYS。
+Deno.test("install 非交互首装报错清单包含核心键且不再要求 rootless 键", () => {
   const enabled = missingConfigError({}).message;
-  assertStringIncludes(enabled, "JUDGE_DOCKER_SOCKET");
-  assertStringIncludes(enabled, "JUDGE_DOCKER_SOCKET_GID");
-  // 显式关闭 → 不得再列 JUDGE_KEYS（否则误导用户填非必需键）。
-  const disabled = missingConfigError({ JUDGE_ENABLED: "false" }).message;
-  assert(
-    !disabled.includes("JUDGE_DOCKER_SOCKET"),
-    "judge 关闭时不得列出 JUDGE_KEYS",
-  );
-  // 核心键仍在。
-  assertStringIncludes(disabled, "DOMAIN");
-  assertStringIncludes(disabled, "JWT_SECRET");
+  assert(!enabled.includes("JUDGE_DOCKER_SOCKET"));
+  assert(!enabled.includes("JUDGE_DOCKER_SOCKET_GID"));
+  assertStringIncludes(enabled, "DOMAIN");
+  assertStringIncludes(enabled, "JWT_SECRET");
 });
 
 Deno.test("install 升级路径：既有配置完整时不再进入向导（Minor 3 的步骤诚实性）", async () => {

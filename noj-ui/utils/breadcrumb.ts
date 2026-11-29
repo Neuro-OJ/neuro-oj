@@ -105,6 +105,10 @@ const ROUTES: BreadcrumbRoute[] = [
     trail: [{ param: 'slug' }, { key: 'breadcrumb.settings', to: '/d/:slug/settings' }, { key: 'breadcrumb.limits' }],
   },
   {
+    pattern: '/d/:slug/settings/judges',
+    trail: [{ param: 'slug' }, { key: 'breadcrumb.settings', to: '/d/:slug/settings' }, { key: 'breadcrumb.judges' }],
+  },
+  {
     pattern: '/d/:slug/settings/llm/quotas',
     trail: [{ param: 'slug' }, { key: 'breadcrumb.settings', to: '/d/:slug/settings' }, {
       key: 'breadcrumb.llm',

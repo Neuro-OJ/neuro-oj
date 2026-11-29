@@ -10,8 +10,14 @@ import {
   registerJudgeHeartbeatProvider,
 } from "../platform/observability/services/judge-heartbeat.ts";
 import { renderPrometheusMetrics } from "../platform/observability/services/snapshot.ts";
-import { getQueueHealth } from "../evaluations/services/queue.ts";
+import {
+  getQueueHealth,
+  publishQueueChange,
+} from "../evaluations/services/queue.ts";
+import { handleResultMessage } from "../evaluations/mq/consumer.ts";
+import { saveOiProgress } from "../evaluations/services/oi-progress.ts";
 import { registerSubmissionObservability } from "../evaluations/observability.ts";
+import { registerJudgeLeaseCallbacks } from "../../features/judge-nodes/index.ts";
 import { registerDbHealthProbe } from "../../shared/db/connection.ts";
 import { registerRedisHealthProbe } from "../../shared/mq/connection.ts";
 import { normalizeMetricRoute } from "../../shared/observability/registry.ts";
@@ -77,6 +83,11 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   registerDbHealthProbe(observabilityRegistry);
   registerRedisHealthProbe(observabilityRegistry);
   registerSubmissionObservability(observabilityRegistry);
+  registerJudgeLeaseCallbacks({
+    handleResultMessage,
+    saveOiProgress,
+    publishQueueChange,
+  });
   registerJudgeHeartbeatProvider(observabilityRegistry);
   registerRuntimeObservability(observabilityRegistry);
   registerEducationObservability(observabilityRegistry);

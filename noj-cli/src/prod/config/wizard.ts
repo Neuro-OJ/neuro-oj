@@ -11,6 +11,7 @@ import {
   TENCENT_EMAIL_KEYS,
 } from "../../core/config-schema.ts";
 import { writeEnvFileAtomic } from "../../core/env-file.ts";
+import { randomKey } from "../../util/random.ts";
 import { nonInteractiveAdvice } from "../advice.ts";
 import { createTheme, type Theme } from "../../output/theme.ts";
 import type { PromptIO } from "../../tui/io.ts";
@@ -116,16 +117,6 @@ export function emailProviderPromptLabel(current: string): string {
       return "邮件服务（当前已配置腾讯云；回车继续使用，输入 skip 暂不配置）";
     default:
       return "邮件服务（可选阿里云/腾讯云；直接回车暂不配置）";
-  }
-}
-
-/** 取 socket 的 gid；不可得时返回 null。 */
-export async function socketGid(path: string): Promise<string | null> {
-  try {
-    const st = await Deno.stat(path);
-    return String(st.gid ?? "");
-  } catch {
-    return null;
   }
 }
 
@@ -329,31 +320,15 @@ export async function runConfigWizard(
   const judgeDefault = judgeEnabledFrom({ JUDGE_ENABLED: currentJudge });
   const judgeInstall = await confirm(
     io,
-    "是否安装评测服务 Judge（没有评测 Docker 服务也可以跳过）",
+    "是否安装评测服务 Judge（使用宿主机标准 Docker，无评测需求可跳过）",
     judgeDefault,
   );
   values["JUDGE_ENABLED"] = String(judgeInstall);
 
   if (judgeInstall) {
-    const socket = await promptText(
-      io,
-      "评测服务连接位置（一般直接回车）",
-      currentConfigValue(values, "JUDGE_DOCKER_SOCKET") ||
-        "/run/noj-judge/docker.sock",
-    );
-    values["JUDGE_DOCKER_SOCKET"] = socket;
-
-    const gidFallback = currentConfigValue(values, "JUDGE_DOCKER_SOCKET_GID") ||
-      (await socketGid(socket)) || "10001";
-    const gid = await promptText(
-      io,
-      "评测服务连接编号（一般直接回车）",
-      gidFallback,
-    );
-    if (!/^[0-9]+$/.test(gid)) {
-      throw new Error("Judge Docker socket GID 必须是数字");
+    if (currentConfigValue(values, "NOJ_BUILTIN_JUDGE_TOKEN") === "") {
+      values["NOJ_BUILTIN_JUDGE_TOKEN"] = "noj_jn_" + randomKey(24);
     }
-    values["JUDGE_DOCKER_SOCKET_GID"] = gid;
   } else {
     io.write("已跳过 Judge 配置\n");
   }

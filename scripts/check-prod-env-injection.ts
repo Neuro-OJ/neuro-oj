@@ -24,8 +24,6 @@ export const NOT_INJECTED: Readonly<Record<string, string>> = {
   NO_COLOR: "noj-cli 终端输出读取；容器内着色由 LOG_COLOR 固定为 never",
   RUNTIME_LLM_GATEWAY_URL:
     "compose 固定为 http://llm-gateway:8001（仅手工部署需设置）",
-  JUDGE_REQUIRE_ISOLATED_DOCKER:
-    "compose 固定为 true（生产强护栏，不允许关闭）",
 };
 
 const EXAMPLE_KEY_RE = /^#?\s*([A-Z][A-Z0-9_]*)=/gm;

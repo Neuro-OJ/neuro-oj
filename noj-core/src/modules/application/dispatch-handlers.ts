@@ -20,14 +20,9 @@ import {
   loadSubmissionRecoveryRow,
   rebuildPendingTask,
 } from "../evaluations/mq/pending-recovery.ts";
-import {
-  isRetryableJudgeQueueError,
-  pushJudgeTask,
-} from "../evaluations/mq/producer.ts";
-import {
-  claimJudgeTaskDispatch,
-  releaseJudgeTaskDispatch,
-} from "../evaluations/mq/task-marker.ts";
+import { isRetryableJudgeQueueError } from "../evaluations/mq/producer.ts";
+import { enqueueJudgeLease } from "../../features/judge-nodes/index.ts";
+import { versionSupportPackageUrl } from "../evaluations/services/versioning/version-execution.ts";
 import { publishQueueChange } from "../evaluations/services/queue.ts";
 import { applyAttemptResultTx } from "../evaluations/services/versioning/result-write.ts";
 import { runAttemptTerminalRevocationAfterCommit } from "../evaluations/services/versioning/attempts.ts";
@@ -90,13 +85,21 @@ export async function handleEvaluationDispatchTask(
   };
 
   let judgeTask;
+  let recoveryDomainId: string | undefined;
+  let supportStorageUrl: string | null = null;
+  let artifactStorageUrl: string | null = null;
   try {
     const recoveryRow = await loadSubmissionRecoveryRow(submissionId);
     if (!recoveryRow) return { skipped: "submission_deleted" };
     if (recoveryRow.active_attempt_id !== attemptId) {
       return { skipped: "attempt_changed" };
     }
+    recoveryDomainId = recoveryRow.domain_id;
+    artifactStorageUrl = recoveryRow.artifact_storage_url ?? null;
     judgeTask = await rebuildPendingTask(recoveryRow, "submission");
+    supportStorageUrl = judgeTask.problem_version_id
+      ? await versionSupportPackageUrl(judgeTask.problem_version_id)
+      : null;
   } catch (error) {
     // 缺少活动尝试/版本属于永久错误：标记平台错误，避免无限重试。
     logger.error("评测派发任务无法重建 JudgeTask", {
@@ -122,22 +125,20 @@ export async function handleEvaluationDispatchTask(
   };
 
   signal?.throwIfAborted();
-  // 受理请求的内联派发可能已经入队、却死在状态更新之前：此时提交仍是 pending，
-  // 直接重推会让同一 run 被评测两次。派发标记能区分这种情况。
-  const claim = await claimJudgeTaskDispatch(attemptId);
-  if (claim.status === "already") {
-    if (claim.marker === "queued") {
-      await markJudging();
-      return { skipped: "already_dispatched" };
-    }
-    // 另一个副本的恢复器正在派发；它失败时会释放标记，由 pending 恢复接手。
-    return { skipped: "dispatch_in_progress" };
-  }
+  let alreadyEnqueued = false;
   try {
-    await pushJudgeTask(judgeTask);
+    const enqueued = await enqueueJudgeLease({
+      domainId: recoveryDomainId,
+      task: judgeTask,
+      supportStorageUrl,
+      artifactStorageUrl,
+    });
+    alreadyEnqueued = enqueued.alreadyEnqueued;
   } catch (error) {
-    await releaseJudgeTaskDispatch(attemptId).catch(() => {});
-    if (!isRetryableJudgeQueueError(error)) {
+    if (
+      (error instanceof AppError && error.statusCode < 500) ||
+      !isRetryableJudgeQueueError(error)
+    ) {
       logger.error("评测派发永久失败，标记平台错误", {
         submission_id: submissionId,
         err: error,
@@ -148,5 +149,7 @@ export async function handleEvaluationDispatchTask(
   }
 
   await markJudging();
-  return { dispatched: true };
+  return alreadyEnqueued
+    ? { skipped: "already_dispatched" }
+    : { dispatched: true };
 }

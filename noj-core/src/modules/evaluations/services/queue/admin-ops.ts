@@ -1,18 +1,17 @@
 // 队列管理操作：移除待处理提交、发布队列变更信号与查询提交队列状态。
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../../../../shared/db/connection.ts";
-import { selfTests, submissions } from "../../../../shared/db/schema.ts";
-import { getRedis } from "../../../../shared/mq/connection.ts";
+import {
+  judgeTaskLeases,
+  selfTests,
+  submissions,
+} from "../../../../shared/db/schema.ts";
 import { NotFoundError } from "../../../../shared/base/errors.ts";
 import { Channels, publishSseEvent } from "../../../../shared/sse/event-bus.ts";
 import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
 import { SELF_TEST_ID_PREFIX } from "../../types/self-tests.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
-import { getPendingQueuePosition, JUDGE_QUEUE_LIST } from "./pending.ts";
-import { clearJudgeTaskMarker } from "../../mq/task-marker.ts";
-import { getLogger } from "@logtape/logtape";
-
-const logger = getLogger(["noj", "submission"]);
+import { getPendingQueuePosition } from "./pending.ts";
 import type { SubmissionStatusResponse } from "./overview.ts";
 
 /** 普通队列通知只发到提交的使用域；共享池健康信息另走平台治理接口。 */
@@ -41,16 +40,7 @@ export async function publishQueueChange(submissionId: string) {
   }
 }
 
-function parseQueuedRunId(raw: string): string | null {
-  try {
-    const runId = JSON.parse(raw).run_id;
-    return typeof runId === "string" && runId ? runId : null;
-  } catch {
-    return null;
-  }
-}
-
-/** 管理员移除尚未被 worker 领取的评测任务。 */
+/** 管理员移除尚未被评测机领取的排队任务（方案 Y：取消 queued 租约）。 */
 export async function removePendingSubmission(id: string): Promise<void> {
   const db = getDb();
   const [submission] = await db
@@ -62,48 +52,26 @@ export async function removePendingSubmission(id: string): Promise<void> {
     throw new NotFoundError("提交不存在");
   }
 
-  const redis = getRedis();
-  if (redis.status !== "ready") await redis.connect();
-  let raw: string | undefined;
-  let targetQueue: string | undefined;
-  for (const queue of JUDGE_QUEUE_LIST) {
-    const rawItems = await redis.lrange(queue, 0, -1);
-    const found = rawItems.find((item) => {
-      try {
-        return JSON.parse(item).submission_id === id;
-      } catch {
-        return false;
-      }
-    });
-    if (found) {
-      raw = found;
-      targetQueue = queue;
-      break;
-    }
-  }
-  if (!raw || !targetQueue) {
-    throw new NotFoundError("待处理队列中不存在该提交");
-  }
-  const removed = await redis.lrem(targetQueue, 1, raw);
-  if (removed !== 1) throw new NotFoundError("待处理队列中不存在该提交");
+  const nowIso = new Date().toISOString();
+  const cancelled = await db
+    .update(judgeTaskLeases)
+    .set({ status: "cancelled", finished_at: nowIso })
+    .where(
+      and(
+        eq(judgeTaskLeases.submission_id, id),
+        eq(judgeTaskLeases.status, "queued"),
+      ),
+    )
+    .returning({ id: judgeTaskLeases.id });
 
-  // 任务已离开队列：清理派发标记，否则 pending 恢复会把它当成“已入队”补成
-  // judging，留下没有任务的提交直到标记 TTL 过期。
-  const runId = parseQueuedRunId(raw);
-  if (runId) {
-    await clearJudgeTaskMarker(runId).catch((err) => {
-      logger.warn("移出队列后清理派发标记失败，等待 TTL", {
-        submission_id: id,
-        run_id: runId,
-        err,
-      });
-    });
+  if (cancelled.length === 0) {
+    throw new NotFoundError("待处理队列中不存在该提交");
   }
 
   if (submission.status === "judging") {
     await db.update(submissions).set({
       status: "error",
-      judge_finished_at: new Date().toISOString(),
+      judge_finished_at: nowIso,
     })
       .where(and(eq(submissions.id, id), eq(submissions.status, "judging")));
   }

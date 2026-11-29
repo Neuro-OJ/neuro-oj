@@ -2,6 +2,7 @@ import {
   isOiRuntimeConfig,
   normalizeOiRuntimeConfig,
 } from "../../problems/types/runtime-config.ts";
+import { canonicalizeRuntimeConfigImages } from "../../../shared/judge/official-images.ts";
 import {
   buildJudgeTask,
   type BuildJudgeTaskInput,
@@ -54,6 +55,8 @@ export function prepareJudgeTask(
         ...normalizeOiRuntimeConfig(input.runtime_config),
         scoring_version: 2,
       }
-      : input.runtime_config,
+      : canonicalizeRuntimeConfigImages(
+        input.runtime_config as unknown as Record<string, unknown>,
+      ) as unknown as typeof input.runtime_config,
   });
 }
