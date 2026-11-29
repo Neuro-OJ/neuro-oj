@@ -7,7 +7,20 @@
  * - 回传：严格校验 `node_id` + `lease_token` + `submission_id`/`run_id`，防外部节点伪造他人成绩；
  * - 回收：定期回收失联节点的过期租约，重新置回 `queued` 或超限转 `platform_error`。
  */
-import { and, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { getLogger } from "@logtape/logtape";
 import { getDb } from "../../shared/db/connection.ts";
 import type { DbRoot, DbTx } from "../../shared/db/executor.ts";
@@ -61,6 +74,7 @@ const LEASE_TTL_MS = 90_000;
 const MAX_LEASE_ATTEMPTS = 3;
 const RECLAIM_INTERVAL_MS = 15_000;
 const MAX_TASK_PAYLOAD_BYTES = 16 * 1024 * 1024;
+const POLL_CANDIDATE_BATCH_SIZE = 20;
 
 type Executor = DbRoot | DbTx;
 
@@ -146,6 +160,19 @@ export function _setEnqueueJudgeLeaseHookForTest(
   _enqueueHookForTest = hook;
 }
 
+type BeforeReclaimUpdateHook = (
+  row: typeof judgeTaskLeases.$inferSelect,
+) => Promise<void> | void;
+
+let _beforeReclaimUpdateHookForTest: BeforeReclaimUpdateHook | null = null;
+
+/** 测试专用：在 `reclaimExpiredJudgeLeases` 执行原子回收更新前注入钩子（模拟心跳续租或跨节点重投竞态）。 */
+export function _setBeforeReclaimUpdateHookForTest(
+  hook: BeforeReclaimUpdateHook | null,
+): void {
+  _beforeReclaimUpdateHookForTest = hook;
+}
+
 /**
  * 将评测任务原子写入 `judge_task_leases`（可参与提交受理事务）。
  */
@@ -217,6 +244,63 @@ export async function enqueueJudgeLeaseTx(
     fallbackAfterAt = new Date(now.getTime() + delaySec * 1000).toISOString();
   }
 
+  // 依赖部分唯一索引 `idx_judge_task_leases_active_run_id_unique` 实现跨副本原子去重：
+  // 仅当本调用真正插入成功时才回写初始进度，避免并发恢复产生重复租约或覆盖进行中进度。
+  const [insertedLease] = await executor
+    .insert(judgeTaskLeases)
+    .values({
+      id: leaseId,
+      domain_id: domainId,
+      task_kind: task.task_kind,
+      submission_id: task.submission_id,
+      run_id: runId,
+      user_id: task.user_id,
+      resource_pool: task.resource_pool,
+      required_images: requiredImages,
+      requires_llm_network: requiresLlmNetwork,
+      priority_rank: priorityToRank(task.priority),
+      routing_mode: policy.routing_mode,
+      allow_global_external_nodes: policy.allow_global_external_nodes,
+      fallback_after_at: fallbackAfterAt,
+      status: "queued",
+      support_storage_url: input.supportStorageUrl ?? null,
+      artifact_storage_url: input.artifactStorageUrl ?? null,
+      task_payload: task as unknown as Record<string, unknown>,
+      created_at: nowIso,
+    })
+    .onConflictDoNothing({
+      target: judgeTaskLeases.run_id,
+      where: sql`${judgeTaskLeases.status} IN ('queued', 'leased')`,
+    })
+    .returning({
+      id: judgeTaskLeases.id,
+      domain_id: judgeTaskLeases.domain_id,
+      resource_pool: judgeTaskLeases.resource_pool,
+    });
+
+  if (!insertedLease) {
+    const [conflictLease] = await executor
+      .select({
+        id: judgeTaskLeases.id,
+        domain_id: judgeTaskLeases.domain_id,
+        resource_pool: judgeTaskLeases.resource_pool,
+      })
+      .from(judgeTaskLeases)
+      .where(
+        and(
+          eq(judgeTaskLeases.run_id, runId),
+          inArray(judgeTaskLeases.status, ["queued", "leased"]),
+        ),
+      )
+      .limit(1);
+    return {
+      leaseId: conflictLease?.id ?? leaseId,
+      domainId: conflictLease?.domain_id ?? domainId,
+      pool: conflictLease?.resource_pool ?? task.resource_pool,
+      alreadyEnqueued: true,
+    };
+  }
+
   // 初始 OI 进度投影同步更新（保持与旧 pushJudgeTask 相同语义）
   const initialProgress = {
     sequence: 0,
@@ -259,31 +343,10 @@ export async function enqueueJudgeLeaseTx(
       );
   }
 
-  await executor.insert(judgeTaskLeases).values({
-    id: leaseId,
-    domain_id: domainId,
-    task_kind: task.task_kind,
-    submission_id: task.submission_id,
-    run_id: runId,
-    user_id: task.user_id,
-    resource_pool: task.resource_pool,
-    required_images: requiredImages,
-    requires_llm_network: requiresLlmNetwork,
-    priority_rank: priorityToRank(task.priority),
-    routing_mode: policy.routing_mode,
-    allow_global_external_nodes: policy.allow_global_external_nodes,
-    fallback_after_at: fallbackAfterAt,
-    status: "queued",
-    support_storage_url: input.supportStorageUrl ?? null,
-    artifact_storage_url: input.artifactStorageUrl ?? null,
-    task_payload: task as unknown as Record<string, unknown>,
-    created_at: nowIso,
-  });
-
   return {
-    leaseId,
-    domainId,
-    pool: task.resource_pool,
+    leaseId: insertedLease.id,
+    domainId: insertedLease.domain_id,
+    pool: insertedLease.resource_pool,
     alreadyEnqueued: false,
   };
 }
@@ -417,135 +480,238 @@ export async function pollNextLeaseForNode(
     LEASE_TOKEN_PREFIX,
   );
 
+  // 将节点域授权、路由模式、镜像合规、LLM 准入与每用户并发限制全部下推至 SQL WHERE，
+  // 避免前 N 条不可服务任务（如 dedicated_only 离线域或单用户积压）造成全局队头阻塞。
+  const grantDomainsByPoolKey = new Map<
+    string,
+    { pools: ("oi-native" | "ai")[]; domainIds: string[] }
+  >();
+  for (const grant of activeGrants) {
+    const pools = grant.allowed_pools.filter((p) => nodePools.includes(p));
+    if (pools.length === 0) continue;
+    const sortedPools = [...new Set(pools)].sort();
+    const key = sortedPools.join(",");
+    const entry = grantDomainsByPoolKey.get(key) ?? {
+      pools: sortedPools,
+      domainIds: [],
+    };
+    entry.domainIds.push(grant.domain_id);
+    grantDomainsByPoolKey.set(key, entry);
+  }
+
+  const routingConditions: SQL[] = [];
+  for (const { pools, domainIds } of grantDomainsByPoolKey.values()) {
+    routingConditions.push(
+      and(
+        inArray(judgeTaskLeases.domain_id, domainIds),
+        inArray(judgeTaskLeases.resource_pool, pools),
+        ne(judgeTaskLeases.routing_mode, "platform_only"),
+      )!,
+    );
+  }
+  if (node.scope === "global") {
+    const globalChecks: SQL[] = [
+      ne(judgeTaskLeases.routing_mode, "dedicated_only"),
+      or(
+        eq(judgeTaskLeases.routing_mode, "platform_only"),
+        isNull(judgeTaskLeases.fallback_after_at),
+        lte(judgeTaskLeases.fallback_after_at, nowIso),
+      )!,
+    ];
+    if (node.owner_type !== "platform") {
+      globalChecks.push(eq(judgeTaskLeases.allow_global_external_nodes, true));
+    }
+    routingConditions.push(and(...globalChecks)!);
+  }
+  if (routingConditions.length === 0) {
+    return null;
+  }
+  const routingEligibility = routingConditions.length === 1
+    ? routingConditions[0]
+    : or(...routingConditions)!;
+
+  const requiredVersion = requiredOfficialImageVersion();
+  const shouldCheckImages = requiredVersion !== null ||
+    Object.keys(capabilities.official_images ?? {}).length > 0;
+  const readyImagesJson = JSON.stringify([...readyImageNames]);
+
+  const baseEligibilityClauses: SQL[] = [
+    eq(judgeTaskLeases.status, "queued"),
+    inArray(judgeTaskLeases.resource_pool, nodePools),
+    routingEligibility,
+    sql`NOT EXISTS (
+      SELECT 1
+      FROM ${judgeTaskLeases} active_lease
+      WHERE active_lease.user_id = ${judgeTaskLeases.user_id}
+        AND active_lease.resource_pool = ${judgeTaskLeases.resource_pool}
+        AND active_lease.task_kind = ${judgeTaskLeases.task_kind}
+        AND active_lease.status = 'leased'
+    )`,
+  ];
+  if (shouldCheckImages) {
+    baseEligibilityClauses.push(
+      sql`${judgeTaskLeases.required_images} <@ ${readyImagesJson}::jsonb`,
+    );
+  }
+  if (!allowLlmForNode) {
+    baseEligibilityClauses.push(
+      eq(judgeTaskLeases.requires_llm_network, false),
+    );
+  }
+
   const claimed = await db.transaction(async (tx) => {
-    // 读取候选 queued 租约并加 SKIP LOCKED，保证多节点并发不冲突
-    const candidates = await tx
-      .select()
-      .from(judgeTaskLeases)
-      .where(
-        and(
-          eq(judgeTaskLeases.status, "queued"),
-          inArray(judgeTaskLeases.resource_pool, nodePools),
-        ),
-      )
-      .orderBy(
-        judgeTaskLeases.priority_rank,
-        judgeTaskLeases.created_at,
-      )
-      .limit(50)
-      .for("update", { skipLocked: true });
+    let cursor: {
+      priorityRank: number;
+      createdAt: string;
+      id: string;
+    } | null = null;
 
-    for (const candidate of candidates) {
-      // 1. 域授权与路由模式判定
-      const directGrant = grantByDomain.get(candidate.domain_id);
-      const canServeByGrant = Boolean(
-        directGrant &&
-          directGrant.allowed_pools.includes(candidate.resource_pool) &&
-          candidate.routing_mode !== "platform_only",
-      );
-      const canServeByGlobal = node.scope === "global" &&
-        candidate.routing_mode !== "dedicated_only" &&
-        (node.owner_type === "platform" ||
-          candidate.allow_global_external_nodes) &&
-        (candidate.routing_mode === "platform_only" ||
-          candidate.fallback_after_at === null ||
-          candidate.fallback_after_at <= nowIso);
-
-      if (!canServeByGrant && !canServeByGlobal) continue;
-
-      // 2. 官方镜像合规校验（非内置开发环境且有上报或锁定正式版时强制校验）
-      const requiredVersion = requiredOfficialImageVersion();
-      const shouldCheckImages = requiredVersion !== null ||
-        Object.keys(capabilities.official_images ?? {}).length > 0;
-      if (shouldCheckImages && candidate.required_images.length > 0) {
-        const allReady = candidate.required_images.every((imgName) =>
-          readyImageNames.has(
-            imgName as
-              | "noj-oi-cpp"
-              | "noj-evaluator-python"
-              | "noj-solution-python"
-              | "noj-solution-ai",
-          )
+    while (true) {
+      const whereClauses: SQL[] = [...baseEligibilityClauses];
+      if (cursor) {
+        whereClauses.push(
+          or(
+            gt(judgeTaskLeases.priority_rank, cursor.priorityRank),
+            and(
+              eq(judgeTaskLeases.priority_rank, cursor.priorityRank),
+              gt(judgeTaskLeases.created_at, cursor.createdAt),
+            ),
+            and(
+              eq(judgeTaskLeases.priority_rank, cursor.priorityRank),
+              eq(judgeTaskLeases.created_at, cursor.createdAt),
+              gt(judgeTaskLeases.id, cursor.id),
+            ),
+          )!,
         );
-        if (!allReady) continue;
       }
 
-      // 3. LLM 联网任务准入
-      if (candidate.requires_llm_network && !allowLlmForNode) continue;
-
-      // 4. 每用户公平调度：同一 (user_id, resource_pool, task_kind) 已有在途 leased 租约时跳过
-      const [activeForUser] = await tx
-        .select({ id: judgeTaskLeases.id })
+      // 读取候选 queued 租约并加 SKIP LOCKED，保证多节点并发不冲突；若整批在并发下被跳过则按游标续扫
+      const candidates = await tx
+        .select()
         .from(judgeTaskLeases)
-        .where(
-          and(
-            eq(judgeTaskLeases.user_id, candidate.user_id),
-            eq(judgeTaskLeases.resource_pool, candidate.resource_pool),
-            eq(judgeTaskLeases.task_kind, candidate.task_kind),
-            eq(judgeTaskLeases.status, "leased"),
-          ),
+        .where(and(...whereClauses))
+        .orderBy(
+          judgeTaskLeases.priority_rank,
+          judgeTaskLeases.created_at,
+          judgeTaskLeases.id,
         )
-        .limit(1);
-      if (activeForUser) continue;
+        .limit(POLL_CANDIDATE_BATCH_SIZE)
+        .for("update", { skipLocked: true });
 
-      // 原子认领
-      const [updated] = await tx
-        .update(judgeTaskLeases)
-        .set({
-          status: "leased",
-          node_id: node.id,
-          lease_token_hash: leaseTokenHash,
-          lease_expires_at: expiresAt,
-          leased_at: nowIso,
-          attempt_count: sql`${judgeTaskLeases.attempt_count} + 1`,
-        })
-        .where(
-          and(
-            eq(judgeTaskLeases.id, candidate.id),
-            eq(judgeTaskLeases.status, "queued"),
-          ),
-        )
-        .returning();
-      if (!updated) continue;
+      if (candidates.length === 0) return null;
 
-      // 同步将尝试与提交状态推进为 judging 并记录执行节点（审计溯源）
-      if (updated.task_kind === "submission") {
-        await tx
-          .update(evaluationAttempts)
+      for (const candidate of candidates) {
+        // 纵深防御：在持有行锁后再次校验域授权、镜像、LLM 与每用户并发约束
+        const directGrant = grantByDomain.get(candidate.domain_id);
+        const canServeByGrant = Boolean(
+          directGrant &&
+            directGrant.allowed_pools.includes(candidate.resource_pool) &&
+            candidate.routing_mode !== "platform_only",
+        );
+        const canServeByGlobal = node.scope === "global" &&
+          candidate.routing_mode !== "dedicated_only" &&
+          (node.owner_type === "platform" ||
+            candidate.allow_global_external_nodes) &&
+          (candidate.routing_mode === "platform_only" ||
+            candidate.fallback_after_at === null ||
+            candidate.fallback_after_at <= nowIso);
+        if (!canServeByGrant && !canServeByGlobal) continue;
+
+        if (shouldCheckImages && candidate.required_images.length > 0) {
+          const allReady = candidate.required_images.every((imgName) =>
+            readyImageNames.has(
+              imgName as
+                | "noj-oi-cpp"
+                | "noj-evaluator-python"
+                | "noj-solution-python"
+                | "noj-solution-ai",
+            )
+          );
+          if (!allReady) continue;
+        }
+
+        if (candidate.requires_llm_network && !allowLlmForNode) continue;
+
+        const [activeForUser] = await tx
+          .select({ id: judgeTaskLeases.id })
+          .from(judgeTaskLeases)
+          .where(
+            and(
+              eq(judgeTaskLeases.user_id, candidate.user_id),
+              eq(judgeTaskLeases.resource_pool, candidate.resource_pool),
+              eq(judgeTaskLeases.task_kind, candidate.task_kind),
+              eq(judgeTaskLeases.status, "leased"),
+            ),
+          )
+          .limit(1);
+        if (activeForUser) continue;
+
+        // 原子认领
+        const [updated] = await tx
+          .update(judgeTaskLeases)
           .set({
-            judge_node_id: node.id,
-            state: "judging",
-            started_at: nowIso,
+            status: "leased",
+            node_id: node.id,
+            lease_token_hash: leaseTokenHash,
+            lease_expires_at: expiresAt,
+            leased_at: nowIso,
+            attempt_count: sql`${judgeTaskLeases.attempt_count} + 1`,
           })
           .where(
             and(
-              eq(evaluationAttempts.id, updated.run_id),
-              inArray(evaluationAttempts.state, ["queued", "judging"]),
+              eq(judgeTaskLeases.id, candidate.id),
+              eq(judgeTaskLeases.status, "queued"),
             ),
-          );
-        await tx
-          .update(submissions)
-          .set({ status: "judging" })
-          .where(
-            and(
-              eq(submissions.id, updated.submission_id),
-              eq(submissions.status, "pending"),
-            ),
-          );
-      } else {
-        await tx
-          .update(selfTests)
-          .set({ status: "judging" })
-          .where(
-            and(
-              eq(selfTests.id, updated.submission_id),
-              eq(selfTests.status, "pending"),
-            ),
-          );
+          )
+          .returning();
+        if (!updated) continue;
+
+        // 同步将尝试与提交状态推进为 judging 并记录执行节点（审计溯源）
+        if (updated.task_kind === "submission") {
+          await tx
+            .update(evaluationAttempts)
+            .set({
+              judge_node_id: node.id,
+              state: "judging",
+              started_at: nowIso,
+            })
+            .where(
+              and(
+                eq(evaluationAttempts.id, updated.run_id),
+                inArray(evaluationAttempts.state, ["queued", "judging"]),
+              ),
+            );
+          await tx
+            .update(submissions)
+            .set({ status: "judging" })
+            .where(
+              and(
+                eq(submissions.id, updated.submission_id),
+                eq(submissions.status, "pending"),
+              ),
+            );
+        } else {
+          await tx
+            .update(selfTests)
+            .set({ status: "judging" })
+            .where(
+              and(
+                eq(selfTests.id, updated.submission_id),
+                eq(selfTests.status, "pending"),
+              ),
+            );
+        }
+        return updated;
       }
-      return updated;
+
+      if (candidates.length < POLL_CANDIDATE_BATCH_SIZE) return null;
+      const last = candidates[candidates.length - 1];
+      cursor = {
+        priorityRank: last.priority_rank,
+        createdAt: last.created_at,
+        id: last.id,
+      };
     }
-    return null;
   });
 
   if (!claimed) return null;
@@ -787,6 +953,27 @@ export async function reclaimExpiredJudgeLeases(): Promise<{
   let expired = 0;
 
   for (const row of stale) {
+    if (_beforeReclaimUpdateHookForTest) {
+      await _beforeReclaimUpdateHookForTest(row);
+    }
+    // 原子 CAS 守卫：在两个回收分支都复验过期时间与租约代际/令牌哈希，
+    // 防止在 SELECT 与 UPDATE 之间被心跳续租或被另一回收进程重投并重新领单后遭到旧快照误回收。
+    const staleLeaseGuard = and(
+      eq(judgeTaskLeases.id, row.id),
+      eq(judgeTaskLeases.status, "leased"),
+      eq(judgeTaskLeases.attempt_count, row.attempt_count),
+      row.lease_token_hash !== null
+        ? eq(judgeTaskLeases.lease_token_hash, row.lease_token_hash)
+        : isNull(judgeTaskLeases.lease_token_hash),
+      row.node_id !== null
+        ? eq(judgeTaskLeases.node_id, row.node_id)
+        : isNull(judgeTaskLeases.node_id),
+      row.lease_expires_at !== null
+        ? eq(judgeTaskLeases.lease_expires_at, row.lease_expires_at)
+        : isNull(judgeTaskLeases.lease_expires_at),
+      lte(judgeTaskLeases.lease_expires_at, nowIso),
+    );
+
     if (row.attempt_count < MAX_LEASE_ATTEMPTS) {
       const updated = await db
         .update(judgeTaskLeases)
@@ -801,12 +988,7 @@ export async function reclaimExpiredJudgeLeases(): Promise<{
             ? { fallback_after_at: nowIso }
             : {}),
         })
-        .where(
-          and(
-            eq(judgeTaskLeases.id, row.id),
-            eq(judgeTaskLeases.status, "leased"),
-          ),
-        )
+        .where(staleLeaseGuard)
         .returning({ id: judgeTaskLeases.id });
       if (updated.length > 0) {
         requeued++;
@@ -819,12 +1001,7 @@ export async function reclaimExpiredJudgeLeases(): Promise<{
           status: "expired",
           finished_at: nowIso,
         })
-        .where(
-          and(
-            eq(judgeTaskLeases.id, row.id),
-            eq(judgeTaskLeases.status, "leased"),
-          ),
-        )
+        .where(staleLeaseGuard)
         .returning({ id: judgeTaskLeases.id });
       if (updated.length > 0) {
         expired++;

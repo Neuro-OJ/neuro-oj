@@ -328,12 +328,17 @@ async function recoverPendingRows<T extends PendingRecoveryRow>(
       const supportStorageUrl = !isOiSelfTest && task.problem_version_id
         ? await versionSupportPackageUrl(task.problem_version_id)
         : null;
-      await enqueueJudgeLease({
+      const enqueued = await enqueueJudgeLease({
         domainId: row.domain_id,
         task,
         supportStorageUrl,
         artifactStorageUrl: row.artifact_storage_url ?? null,
       });
+      if (enqueued.alreadyEnqueued) {
+        await actions.onAlreadyEnqueued?.(row);
+        count("already_dispatched");
+        continue;
+      }
       await actions.onEnqueued(row);
       count("requeued");
       logger.info("已恢复 pending {label}入队", {

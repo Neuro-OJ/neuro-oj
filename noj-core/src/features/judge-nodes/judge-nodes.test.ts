@@ -13,6 +13,8 @@ import { initRedisForTest, jsonRequest } from "../../../tests/helper.ts";
 import { resetDbForTest } from "../../../tests/helpers/db.ts";
 import { requiredOfficialImageVersion } from "../../shared/judge/official-images.ts";
 import {
+  _setBeforeReclaimUpdateHookForTest,
+  _setEnqueueJudgeLeaseHookForTest,
   cancelJudgeLeaseByRunId,
   enqueueJudgeLease,
   reclaimExpiredJudgeLeases,
@@ -773,6 +775,354 @@ Deno.test({
       if (prevDeadline === undefined) {
         Deno.env.delete("NOJ_NEXT_OFFICIAL_IMAGE_DEADLINE");
       } else Deno.env.set("NOJ_NEXT_OFFICIAL_IMAGE_DEADLINE", prevDeadline);
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "judge-nodes: 队列准入过滤前置，离线 dedicated_only 与单用户积压不造成队头阻塞",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const f = await seedDomainsAndUsers();
+    const app = createApp();
+    const requiredVer = requiredOfficialImageVersion() ?? "v0.11.0";
+    const goodOiImage = `ghcr.io/neuro-oj/noj-oi-cpp:${requiredVer}`;
+
+    // 域 A 设为 dedicated_only 且暂无在线节点
+    const policyResp = await jsonRequest(
+      app,
+      "/api/v1/domains/alpha-lab/judge-policy",
+      {
+        method: "PUT",
+        token: f.ownerAToken,
+        body: { routing_mode: "dedicated_only" },
+      },
+    );
+    assertEquals(policyResp.status, 200);
+
+    // 平台全局节点上线并持合规镜像
+    const globalResp = await jsonRequest(app, "/api/v1/admin/judge-nodes", {
+      method: "POST",
+      token: f.adminToken,
+      body: { name: "Platform Global", scope: "global" },
+    });
+    const { node_token: tokenGlobal } = (await globalResp.json()).data;
+    const hsGlobal = await jsonRequest(app, "/api/v1/judge-agent/handshake", {
+      method: "POST",
+      token: tokenGlobal,
+      body: {
+        judge_version: "0.11.0",
+        pools: ["oi-native"],
+        max_concurrent: 4,
+        official_images: { "noj-oi-cpp": [goodOiImage] },
+      },
+    });
+    assertEquals(hsGlobal.status, 200);
+
+    // 先在域 A 入队 60 条平台节点无权执行的 dedicated_only 任务，随后在域 B 入队 1 条可回退平台任务
+    for (let i = 0; i < 60; i++) {
+      await enqueueJudgeLease({
+        domainId: f.domainAId,
+        task: makeOiTask({ user_id: crypto.randomUUID() }),
+      });
+    }
+    const domainBTask = makeOiTask({ user_id: f.ownerBId });
+    await enqueueJudgeLease({ domainId: f.domainBId, task: domainBTask });
+
+    // 平台全局节点必须绕过前 60 条不可服务任务，立即领到域 B 的第 61 条任务
+    const pollGlobal = await jsonRequest(app, "/api/v1/judge-agent/poll", {
+      method: "POST",
+      token: tokenGlobal,
+      body: { wait_ms: 0 },
+    });
+    assertEquals(pollGlobal.status, 200);
+    const leasedB = (await pollGlobal.json()).data;
+    assertEquals(leasedB.task.submission_id, domainBTask.submission_id);
+
+    // 场景 2：域 A 专属节点上线后，同一用户已有 1 条在途 + 55 条排队，不得阻塞其他用户排在第 56 位的任务
+    await getDb().delete(judgeTaskLeases);
+    const nodeAResp = await jsonRequest(
+      app,
+      "/api/v1/domains/alpha-lab/judge-nodes",
+      {
+        method: "POST",
+        token: f.ownerAToken,
+        body: { name: "Alpha Dedicated", allowed_pools: ["oi-native"] },
+      },
+    );
+    const { node_token: tokenA } = (await nodeAResp.json()).data;
+    await jsonRequest(app, "/api/v1/judge-agent/handshake", {
+      method: "POST",
+      token: tokenA,
+      body: {
+        judge_version: "0.11.0",
+        pools: ["oi-native"],
+        max_concurrent: 4,
+        official_images: { "noj-oi-cpp": [goodOiImage] },
+      },
+    });
+
+    const floodedUserId = f.memberAId;
+    const otherUserId = f.ownerAId;
+    const firstFloodTask = makeOiTask({ user_id: floodedUserId });
+    await enqueueJudgeLease({ domainId: f.domainAId, task: firstFloodTask });
+
+    const pollFirst = await jsonRequest(app, "/api/v1/judge-agent/poll", {
+      method: "POST",
+      token: tokenA,
+      body: { wait_ms: 0 },
+    });
+    assertEquals(pollFirst.status, 200);
+    assertEquals(
+      (await pollFirst.json()).data.task.submission_id,
+      firstFloodTask.submission_id,
+    );
+
+    for (let i = 0; i < 55; i++) {
+      await enqueueJudgeLease({
+        domainId: f.domainAId,
+        task: makeOiTask({ user_id: floodedUserId }),
+      });
+    }
+    const otherUserTask = makeOiTask({ user_id: otherUserId });
+    await enqueueJudgeLease({ domainId: f.domainAId, task: otherUserTask });
+
+    const pollOther = await jsonRequest(app, "/api/v1/judge-agent/poll", {
+      method: "POST",
+      token: tokenA,
+      body: { wait_ms: 0 },
+    });
+    assertEquals(pollOther.status, 200);
+    assertEquals(
+      (await pollOther.json()).data.task.submission_id,
+      otherUserTask.submission_id,
+    );
+  },
+});
+
+Deno.test({
+  name: "judge-nodes: 并发入队同一 run_id 原子去重（跨副本恢复不产生重复租约）",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const f = await seedDomainsAndUsers();
+    const sharedRunId = crypto.randomUUID();
+    const sharedTask = makeOiTask({
+      run_id: sharedRunId,
+      attempt_id: sharedRunId,
+      user_id: f.memberAId,
+    });
+
+    // 通过屏障让 6 个并发调用同时越过前置入口并竞争落库
+    const concurrency = 6;
+    let arrived = 0;
+    let releaseBarrier!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      releaseBarrier = resolve;
+    });
+
+    _setEnqueueJudgeLeaseHookForTest(async () => {
+      arrived++;
+      if (arrived === concurrency) releaseBarrier();
+      await barrier;
+    });
+
+    try {
+      const results = await Promise.all(
+        Array.from({ length: concurrency }, () =>
+          enqueueJudgeLease({
+            domainId: f.domainAId,
+            task: sharedTask,
+          })),
+      );
+      const createdCount = results.filter((r) => !r.alreadyEnqueued).length;
+      const dedupedCount = results.filter((r) => r.alreadyEnqueued).length;
+      assertEquals(createdCount, 1);
+      assertEquals(dedupedCount, concurrency - 1);
+
+      const distinctLeaseIds = new Set(results.map((r) => r.leaseId));
+      assertEquals(distinctLeaseIds.size, 1);
+
+      const rows = await getDb()
+        .select()
+        .from(judgeTaskLeases)
+        .where(eq(judgeTaskLeases.run_id, sharedRunId));
+      assertEquals(rows.length, 1);
+      assertEquals(rows[0].id, results[0].leaseId);
+    } finally {
+      _setEnqueueJudgeLeaseHookForTest(null);
+    }
+
+    // 取消活动租约后，部分唯一索引不再阻塞同 run_id 后续合法重建
+    await cancelJudgeLeaseByRunId(sharedRunId);
+    const reEnqueued = await enqueueJudgeLease({
+      domainId: f.domainAId,
+      task: sharedTask,
+    });
+    assertEquals(reEnqueued.alreadyEnqueued, false);
+  },
+});
+
+Deno.test({
+  name:
+    "judge-nodes: 过期租约回收复验过期时间与租约代际（防心跳续租与重投领单误回收）",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const f = await seedDomainsAndUsers();
+    const app = createApp();
+    const requiredVer = requiredOfficialImageVersion() ?? "v0.11.0";
+    const goodOiImage = `ghcr.io/neuro-oj/noj-oi-cpp:${requiredVer}`;
+
+    const createNode = async (name: string) => {
+      const resp = await jsonRequest(
+        app,
+        "/api/v1/domains/alpha-lab/judge-nodes",
+        {
+          method: "POST",
+          token: f.ownerAToken,
+          body: { name, allowed_pools: ["oi-native"] },
+        },
+      );
+      const data = (await resp.json()).data;
+      await jsonRequest(app, "/api/v1/judge-agent/handshake", {
+        method: "POST",
+        token: data.node_token,
+        body: {
+          judge_version: "0.11.0",
+          pools: ["oi-native"],
+          max_concurrent: 2,
+          official_images: { "noj-oi-cpp": [goodOiImage] },
+        },
+      });
+      return { node: data.node, token: data.node_token as string };
+    };
+
+    const node1 = await createNode("Alpha Reclaim 1");
+    const node2 = await createNode("Alpha Reclaim 2");
+
+    const task = makeOiTask({ user_id: f.memberAId });
+    await enqueueJudgeLease({ domainId: f.domainAId, task });
+    const poll1 = await jsonRequest(app, "/api/v1/judge-agent/poll", {
+      method: "POST",
+      token: node1.token,
+      body: { wait_ms: 0 },
+    });
+    assertEquals(poll1.status, 200);
+    const leased1 = (await poll1.json()).data;
+
+    try {
+      // 场景 1：SELECT 到过期行后、UPDATE 前节点心跳完成续租 → 不得误回收健康租约
+      await getDb()
+        .update(judgeTaskLeases)
+        .set({ lease_expires_at: new Date(Date.now() - 5_000).toISOString() })
+        .where(eq(judgeTaskLeases.id, leased1.lease_id));
+
+      _setBeforeReclaimUpdateHookForTest(async (row) => {
+        if (row.id !== leased1.lease_id) return;
+        const hb = await jsonRequest(app, "/api/v1/judge-agent/heartbeat", {
+          method: "POST",
+          token: node1.token,
+          body: {
+            judge_version: "0.11.0",
+            pools: ["oi-native"],
+            max_concurrent: 2,
+            official_images: { "noj-oi-cpp": [goodOiImage] },
+            active_lease_ids: [leased1.lease_id],
+          },
+        });
+        assertEquals(hb.status, 200);
+      });
+
+      const afterHeartbeatReclaim = await reclaimExpiredJudgeLeases();
+      assertEquals(afterHeartbeatReclaim, { requeued: 0, expired: 0 });
+
+      const [stillHealthy] = await getDb()
+        .select()
+        .from(judgeTaskLeases)
+        .where(eq(judgeTaskLeases.id, leased1.lease_id));
+      assertEquals(stillHealthy.status, "leased");
+      assertEquals(stillHealthy.node_id, node1.node.id);
+      assertEquals(stillHealthy.attempt_count, 1);
+
+      // 场景 2：双回收进程竞态——另一回收器重投并被节点 2 领走后，旧快照回收器不得清空新租约
+      await getDb()
+        .update(judgeTaskLeases)
+        .set({ lease_expires_at: new Date(Date.now() - 5_000).toISOString() })
+        .where(eq(judgeTaskLeases.id, leased1.lease_id));
+
+      let reassignedTokenHash: string | null = null;
+      _setBeforeReclaimUpdateHookForTest(async (row) => {
+        if (row.id !== leased1.lease_id) return;
+        // 卸载钩子，让另一回收器完成重投并由节点 2 领走新代际租约
+        _setBeforeReclaimUpdateHookForTest(null);
+        const innerReclaim = await reclaimExpiredJudgeLeases();
+        assertEquals(innerReclaim, { requeued: 1, expired: 0 });
+
+        const poll2 = await jsonRequest(app, "/api/v1/judge-agent/poll", {
+          method: "POST",
+          token: node2.token,
+          body: { wait_ms: 0 },
+        });
+        assertEquals(poll2.status, 200);
+        const [reassigned] = await getDb()
+          .select()
+          .from(judgeTaskLeases)
+          .where(eq(judgeTaskLeases.id, leased1.lease_id));
+        reassignedTokenHash = reassigned.lease_token_hash;
+      });
+
+      const staleReclaimerResult = await reclaimExpiredJudgeLeases();
+      assertEquals(staleReclaimerResult, { requeued: 0, expired: 0 });
+
+      const [afterStaleReclaim] = await getDb()
+        .select()
+        .from(judgeTaskLeases)
+        .where(eq(judgeTaskLeases.id, leased1.lease_id));
+      assertEquals(afterStaleReclaim.status, "leased");
+      assertEquals(afterStaleReclaim.node_id, node2.node.id);
+      assertEquals(afterStaleReclaim.attempt_count, 2);
+      assertEquals(afterStaleReclaim.lease_token_hash, reassignedTokenHash);
+
+      // 场景 3：达到重试上限的 expired 分支同样复验过期时间，心跳续租后不得误标 expired 或写入平台错误
+      await getDb()
+        .update(judgeTaskLeases)
+        .set({
+          attempt_count: 3,
+          lease_expires_at: new Date(Date.now() - 5_000).toISOString(),
+        })
+        .where(eq(judgeTaskLeases.id, leased1.lease_id));
+
+      _setBeforeReclaimUpdateHookForTest(async (row) => {
+        if (row.id !== leased1.lease_id) return;
+        const hb = await jsonRequest(app, "/api/v1/judge-agent/heartbeat", {
+          method: "POST",
+          token: node2.token,
+          body: {
+            judge_version: "0.11.0",
+            pools: ["oi-native"],
+            max_concurrent: 2,
+            official_images: { "noj-oi-cpp": [goodOiImage] },
+            active_lease_ids: [leased1.lease_id],
+          },
+        });
+        assertEquals(hb.status, 200);
+      });
+
+      const afterFinalAttemptHeartbeat = await reclaimExpiredJudgeLeases();
+      assertEquals(afterFinalAttemptHeartbeat, { requeued: 0, expired: 0 });
+
+      const [stillRunningFinal] = await getDb()
+        .select()
+        .from(judgeTaskLeases)
+        .where(eq(judgeTaskLeases.id, leased1.lease_id));
+      assertEquals(stillRunningFinal.status, "leased");
+      assertEquals(stillRunningFinal.node_id, node2.node.id);
+      assertEquals(stillRunningFinal.attempt_count, 3);
+    } finally {
+      _setBeforeReclaimUpdateHookForTest(null);
     }
   },
 });

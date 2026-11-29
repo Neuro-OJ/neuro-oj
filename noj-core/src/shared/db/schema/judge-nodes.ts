@@ -10,6 +10,7 @@ import {
   pgTable,
   text,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { domains } from "./workspace.ts";
@@ -280,5 +281,8 @@ export const judgeTaskLeases = pgTable(
       t.status,
     ),
     runIdIdx: index("idx_judge_task_leases_run_id").on(t.run_id),
+    activeRunIdUnique: uniqueIndex("idx_judge_task_leases_active_run_id_unique")
+      .on(t.run_id)
+      .where(sql`${t.status} IN ('queued', 'leased')`),
   }),
 );
