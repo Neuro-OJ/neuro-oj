@@ -11,6 +11,8 @@ import {
   computeNodeAbility,
   computeNodeMastery,
   computeScoreRatio,
+  computeSiteRatingPercentile,
+  computeUserAbilityRating,
   DECAY_FLOOR_RATIO,
   DECAY_GRACE_DAYS,
   deduplicateObservations,
@@ -665,4 +667,71 @@ Deno.test("ability: 边界值（空观测、极端分值夹紧、时间顺序确
 
   assertEquals(upperThirdThreshold([60, 10, 50, 20, 40, 30]), 50);
   assertEquals(upperThirdThreshold([]), Number.POSITIVE_INFINITY);
+});
+
+Deno.test("ability: 综合 Elo Rating 与站内真实排名百分位计算", () => {
+  const now = new Date("2026-11-29T00:00:00.000Z");
+  // 无有效能力分节点 → 未定级
+  assertEquals(
+    computeUserAbilityRating(
+      [{ ability_score: 0, state: "none", evidence_weight: 0 }],
+      now,
+    ),
+    { rating: null, ability_index: 0, assessed_nodes: 0 },
+  );
+
+  // 8 节点满分能力 80 且未超 60 天 → 满广度置信，Rating = 800 + 16 * 80 = 2080
+  const recentNodes = Array.from({ length: 8 }, () => ({
+    ability_score: 80,
+    state: "mastered" as const,
+    evidence_weight: 3,
+    last_passed_at: "2026-11-15T00:00:00.000Z",
+  }));
+  const full = computeUserAbilityRating(recentNodes, now);
+  assertEquals(full, { rating: 2080, ability_index: 80, assessed_nodes: 8 });
+
+  // 1 节点（广度置信 0.55 + 0.45/8 = 0.60625）不会虚高拉满
+  const single = computeUserAbilityRating([recentNodes[0]!], now);
+  assert(single.rating !== null && single.rating < full.rating!);
+
+  // 站内真实排名与并列处理（20 人中排第 2 → TOP 10%）
+  const pool = [
+    2100,
+    1936,
+    1936,
+    1800,
+    1720,
+    1650,
+    1600,
+    1550,
+    1500,
+    1450,
+    1400,
+    1350,
+    1300,
+    1250,
+    1200,
+    1150,
+    1100,
+    1050,
+    1000,
+    950,
+  ];
+  assertEquals(computeSiteRatingPercentile(1936, pool), {
+    rank: 2,
+    rated_users: 20,
+    top_percent: 10,
+  });
+  // 千人榜第 1 名保留 1 位小数 TOP 0.1%
+  const bigPool = [2300, ...Array.from({ length: 999 }, () => 1200)];
+  assertEquals(computeSiteRatingPercentile(2300, bigPool), {
+    rank: 1,
+    rated_users: 1000,
+    top_percent: 0.1,
+  });
+  assertEquals(computeSiteRatingPercentile(null, pool), {
+    rank: null,
+    rated_users: 20,
+    top_percent: null,
+  });
 });

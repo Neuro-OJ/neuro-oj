@@ -4,7 +4,9 @@ import { assert, assertEquals } from 'jsr:@std/assert@^1';
 import type { KnowledgeGraph, MasteryItem } from '../../../utils/domain/education/knowledge.ts';
 import {
   buildGlobalSkillTreeLayout,
+  buildMacroAreaGraphLayout,
   buildSkillTreeLayout,
+  collectAreaDependencyChain,
   collectDependencyChain,
   summarizeSkillTreeAreas,
 } from '../../../utils/domain/education/knowledgeTree.ts';
@@ -224,4 +226,26 @@ Deno.test('knowledgeTree: 全图总览布局（跨领域阶段分层、跨领域
   assertEquals(summaries[0]!.reviewCount, 1);
   assertEquals(summaries[0]!.avgAbility, 64);
   assertEquals(summaries[1]!.avgAbility, 50);
+});
+
+Deno.test('knowledgeTree: 宏观领域总览 DAG（聚合卡片、折线管道与领域依赖链）', () => {
+  const macro = buildMacroAreaGraphLayout(sampleGraph);
+  assertEquals(macro.cards.length, 2);
+  assertEquals(macro.stageCount, 2);
+  assertEquals(macro.edges.length, 1);
+
+  const prog = macro.cards.find((c) => c.areaId === 'prog')!;
+  const ml = macro.cards.find((c) => c.areaId === 'ml')!;
+  assertEquals(prog.stage, 0);
+  assertEquals(ml.stage, 1);
+  assert(ml.x > prog.x + prog.width);
+  assertEquals(prog.hasOutgoing, true);
+  assertEquals(ml.hasIncoming, true);
+  // 节点数 ≤ 4 自动内联展开
+  assertEquals(prog.autoExpanded, true);
+  assertEquals(prog.expanded, true);
+
+  const areaChain = collectAreaDependencyChain(macro.edges, 'ml');
+  assertEquals([...areaChain.ancestors], ['prog']);
+  assertEquals([...areaChain.descendants], []);
 });

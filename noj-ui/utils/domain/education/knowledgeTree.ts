@@ -8,53 +8,47 @@ import {
   type MasteryItem,
   type MasteryState,
 } from './knowledge.ts';
+import {
+  computeAreaStages,
+  isNodeCompleted,
+  type SkillTreeMasterySnapshot,
+  type SkillTreeNodeLayout,
+  type SkillTreeNodeStatus,
+} from './knowledgeTreeShared.ts';
 
-/** 技能树节点在学习视图中的展示状态。 */
-export type SkillTreeNodeStatus =
-  | 'mastered'
-  | 'placed'
-  | 'learning'
-  | 'recommended'
-  | 'available'
-  | 'locked';
+export {
+  buildOrthogonalPipelinePath,
+  type SkillTreeNodeLayout,
+  type SkillTreeNodeStatus,
+} from './knowledgeTreeShared.ts';
+export {
+  buildMacroAreaGraphLayout,
+  collectAreaDependencyChain,
+  MACRO_AUTO_EXPAND_MAX_NODES,
+  MACRO_CANVAS_PAD_BOTTOM,
+  MACRO_CANVAS_PAD_TOP,
+  MACRO_CANVAS_PAD_X,
+  MACRO_CARD_COLLAPSED_HEIGHT,
+  MACRO_CARD_FOOTER_HEIGHT,
+  MACRO_CARD_HEADER_HEIGHT,
+  MACRO_CARD_MAX_INLINE_ROWS,
+  MACRO_CARD_ROW_HEIGHT,
+  MACRO_CARD_WIDTH,
+  MACRO_ROW_GAP,
+  MACRO_STAGE_GAP,
+  type MacroAreaCardLayout,
+  type MacroAreaEdgeLayout,
+  type MacroAreaGraphOptions,
+  type MacroAreaGraphResult,
+} from './knowledgeMacroTree.ts';
 
 export interface SkillTreeLayoutOptions {
   areaId: string;
   syllabus?: string;
   onlyWithProblems?: boolean;
-  masteryByNode?: ReadonlyMap<
-    string,
-    Pick<
-      MasteryItem,
-      | 'state'
-      | 'solved_count'
-      | 'problem_count'
-      | 'ability_score'
-      | 'effective_ability'
-      | 'needs_review'
-    >
-  >;
+  masteryByNode?: ReadonlyMap<string, SkillTreeMasterySnapshot>;
   placedNodeIds?: ReadonlySet<string>;
   recommendedIds?: ReadonlySet<string>;
-}
-
-export interface SkillTreeNodeLayout {
-  node: KnowledgeNode;
-  column: number;
-  row: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  status: SkillTreeNodeStatus;
-  solvedCount: number;
-  problemCount: number;
-  abilityScore: number | null;
-  needsReview: boolean;
-  hasDoc: boolean;
-  requiresInArea: string[];
-  externalRequires: Array<{ id: string; name: string; area: string; completed: boolean }>;
-  dependentsInArea: string[];
 }
 
 export interface SkillTreeEdgeLayout {
@@ -156,13 +150,7 @@ export const OVERVIEW_STAGE_GAP = 36;
 export const OVERVIEW_CLUSTER_ROW_GAP = 16;
 export const OVERVIEW_CANVAS_PAD = 20;
 
-function isCompleted(
-  nodeId: string,
-  masteryByNode: ReadonlyMap<string, Pick<MasteryItem, 'state'>>,
-  placedNodeIds: ReadonlySet<string>,
-): boolean {
-  return masteryByNode.get(nodeId)?.state === 'mastered' || placedNodeIds.has(nodeId);
-}
+const isCompleted = isNodeCompleted;
 
 /**
  * 汇总各领域技能树进度、能力均分、待复习数与题目/讲解覆盖数。
@@ -469,66 +457,6 @@ export function collectDependencyChain(
   }
 
   return { ancestors, descendants };
-}
-
-/**
- * 按领域间跨区依赖推导领域宏观阶段（0 = 底座基础领域，数字越大越进阶）。
- *
- * 若存在领域间双向互引（如 A 中某节点依赖 B，B 中另节点依赖 A），按较强方向
- * （边数多的一侧作为前置方向，相等时按领域 sort）破环，确保确定性分层。
- */
-function computeAreaStages(
-  areas: readonly { id: string; sort: number }[],
-  nodes: readonly KnowledgeNode[],
-): Map<string, number> {
-  const areaSet = new Set(areas.map((a) => a.id));
-  const areaSort = new Map(areas.map((a) => [a.id, a.sort]));
-  const nodeArea = new Map(nodes.map((n) => [n.id, n.area]));
-
-  // 统计每对领域之间的有向依赖边数：fromArea -> toArea
-  const pairWeight = new Map<string, number>();
-  for (const node of nodes) {
-    if (!areaSet.has(node.area)) continue;
-    for (const req of node.requires) {
-      const fromArea = nodeArea.get(req);
-      if (!fromArea || fromArea === node.area || !areaSet.has(fromArea)) continue;
-      const key = `${fromArea}->${node.area}`;
-      pairWeight.set(key, (pairWeight.get(key) ?? 0) + 1);
-    }
-  }
-
-  // 构建去双向互引后的领域前置表
-  const reqAreas = new Map<string, string[]>();
-  for (const area of areas) reqAreas.set(area.id, []);
-  for (const [key, count] of pairWeight) {
-    const [fromArea, toArea] = key.split('->') as [string, string];
-    const reverse = pairWeight.get(`${toArea}->${fromArea}`) ?? 0;
-    const keep = count > reverse ||
-      (count === reverse && (areaSort.get(fromArea) ?? 0) < (areaSort.get(toArea) ?? 0));
-    if (keep) {
-      reqAreas.get(toArea)!.push(fromArea);
-    }
-  }
-
-  const memo = new Map<string, number>();
-  const visiting = new Set<string>();
-  function stageOf(id: string): number {
-    const cached = memo.get(id);
-    if (cached !== undefined) return cached;
-    if (visiting.has(id)) return 0;
-    visiting.add(id);
-    let maxParent = -1;
-    for (const parent of reqAreas.get(id) ?? []) {
-      maxParent = Math.max(maxParent, stageOf(parent));
-    }
-    visiting.delete(id);
-    const stage = maxParent + 1;
-    memo.set(id, stage);
-    return stage;
-  }
-
-  for (const area of areas) stageOf(area.id);
-  return memo;
 }
 
 /**

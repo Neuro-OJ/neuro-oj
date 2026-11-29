@@ -40,6 +40,7 @@ import {
   applyForgettingDecay,
   computeNodeMastery,
   computeScoreRatio,
+  computeUserAbilityRating,
   DEFAULT_MASTERY_MIN_SOLVED,
   type KnowledgeMappingRole,
   type MasteryState,
@@ -48,6 +49,11 @@ import {
   type ProblemAbilityObservation,
   upperThirdThreshold,
 } from "./ability.ts";
+import {
+  computeUserRatingPercentileFromDistribution,
+  readSiteRatingDistribution,
+  type UserRatingSummary,
+} from "./rating.ts";
 import {
   isPassingScore,
   type LadderItem,
@@ -716,6 +722,8 @@ export interface MyMasteryView {
   total: number;
   /** 通过摸底诊断/自评解锁的知识点 ID。 */
   placed_nodes: string[];
+  /** 综合 Elo Rating 与站内真实排名百分位。 */
+  rating_summary: UserRatingSummary;
   items: MasteryItem[];
 }
 
@@ -728,15 +736,30 @@ export interface MyMasteryView {
 export async function readMyMastery(
   userId: string,
   domain: { id: string; slug: string } | null,
-  db: DbRoot = getDb(),
-  now: Date = new Date(),
+  db?: DbRoot,
+  now?: Date,
 ): Promise<MyMasteryView> {
+  const resolvedDb = db ?? getDb();
+  const effectiveNow = now ?? new Date();
   const graph = await readKnowledgeGraph();
-  const [mastery, placedIds, rows] = await Promise.all([
-    loadUserMastery(userId, db),
-    loadUserPlacementIds(userId, db),
-    loadNodeProblems(db),
+  const [mastery, placedIds, rows, siteDistribution] = await Promise.all([
+    loadUserMastery(userId, resolvedDb),
+    loadUserPlacementIds(userId, resolvedDb),
+    loadNodeProblems(resolvedDb),
+    readSiteRatingDistribution(db, now),
   ]);
+  const myRatingCore = computeUserAbilityRating(
+    [...mastery.values()],
+    effectiveNow,
+  );
+  const ratingSummary: UserRatingSummary = {
+    ...myRatingCore,
+    ...computeUserRatingPercentileFromDistribution(
+      userId,
+      myRatingCore.rating,
+      siteDistribution,
+    ),
+  };
   const counts = new Map<string, number>();
   for (const row of rows) {
     if (domain && row.domain_id !== domain.id) continue;
@@ -752,7 +775,7 @@ export async function readMyMastery(
     const lastPassedAt = record?.last_passed_at ?? null;
     const decayed = applyForgettingDecay(
       { ability_score: abilityScore, state, last_passed_at: lastPassedAt },
-      now,
+      effectiveNow,
     );
     items.push({
       node_id: node.id,
@@ -783,6 +806,7 @@ export async function readMyMastery(
     learning,
     total: items.length,
     placed_nodes: [...placedIds].sort(),
+    rating_summary: ratingSummary,
     items,
   };
 }
