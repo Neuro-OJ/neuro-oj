@@ -40,6 +40,7 @@ import {
   applyForgettingDecay,
   computeNodeMastery,
   computeScoreRatio,
+  computeUserAbilityRating,
   DEFAULT_MASTERY_MIN_SOLVED,
   type KnowledgeMappingRole,
   type MasteryState,
@@ -48,7 +49,11 @@ import {
   type ProblemAbilityObservation,
   upperThirdThreshold,
 } from "./ability.ts";
-import { readUserRatingSummary, type UserRatingSummary } from "./rating.ts";
+import {
+  computeUserRatingPercentileFromDistribution,
+  readSiteRatingDistribution,
+  type UserRatingSummary,
+} from "./rating.ts";
 import {
   isPassingScore,
   type LadderItem,
@@ -731,16 +736,30 @@ export interface MyMasteryView {
 export async function readMyMastery(
   userId: string,
   domain: { id: string; slug: string } | null,
-  db: DbRoot = getDb(),
-  now: Date = new Date(),
+  db?: DbRoot,
+  now?: Date,
 ): Promise<MyMasteryView> {
+  const resolvedDb = db ?? getDb();
+  const effectiveNow = now ?? new Date();
   const graph = await readKnowledgeGraph();
-  const [mastery, placedIds, rows, ratingSummary] = await Promise.all([
-    loadUserMastery(userId, db),
-    loadUserPlacementIds(userId, db),
-    loadNodeProblems(db),
-    readUserRatingSummary(userId, db, now),
+  const [mastery, placedIds, rows, siteDistribution] = await Promise.all([
+    loadUserMastery(userId, resolvedDb),
+    loadUserPlacementIds(userId, resolvedDb),
+    loadNodeProblems(resolvedDb),
+    readSiteRatingDistribution(db, now),
   ]);
+  const myRatingCore = computeUserAbilityRating(
+    [...mastery.values()],
+    effectiveNow,
+  );
+  const ratingSummary: UserRatingSummary = {
+    ...myRatingCore,
+    ...computeUserRatingPercentileFromDistribution(
+      userId,
+      myRatingCore.rating,
+      siteDistribution,
+    ),
+  };
   const counts = new Map<string, number>();
   for (const row of rows) {
     if (domain && row.domain_id !== domain.id) continue;
@@ -756,7 +775,7 @@ export async function readMyMastery(
     const lastPassedAt = record?.last_passed_at ?? null;
     const decayed = applyForgettingDecay(
       { ability_score: abilityScore, state, last_passed_at: lastPassedAt },
-      now,
+      effectiveNow,
     );
     items.push({
       node_id: node.id,

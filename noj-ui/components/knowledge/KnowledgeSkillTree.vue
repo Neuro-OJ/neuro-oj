@@ -492,15 +492,20 @@ function badgeClass(status: SkillTreeNodeStatus): string {
           >
             <div class="px-2.5 py-2">
               <div class="flex items-center gap-1.5">
-                <button
+                <UButton
                   type="button"
-                  class="inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] text-[10px] text-text-muted hover:bg-bg-sunken hover:text-text"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  square
+                  class="size-4 shrink-0 justify-center p-0 text-[10px] text-text-muted hover:bg-bg-sunken hover:text-text"
                   :aria-expanded="expandedSidebarAreas.has(area.id)"
+                  :aria-label="expandedSidebarAreas.has(area.id) ? '收起知识点' : '展开知识点'"
                   :title="expandedSidebarAreas.has(area.id) ? '收起知识点' : '展开知识点'"
                   @click="toggleSidebarArea(area.id)"
                 >
                   {{ expandedSidebarAreas.has(area.id) ? '▾' : '▸' }}
-                </button>
+                </UButton>
                 <UButton
                   type="button"
                   :color="(viewMode === 'area' && selectedAreaId === area.id) ||
@@ -567,14 +572,18 @@ function badgeClass(status: SkillTreeNodeStatus): string {
                 v-for="child in nodesByArea.get(area.id) ?? []"
                 :key="child.id"
               >
-                <button
+                <UButton
                   type="button"
-                  class="flex w-full items-center gap-1.5 rounded-[4px] px-1.5 py-1 text-left text-[11px] text-text-secondary hover:bg-bg-panel hover:text-text"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  block
+                  class="justify-start gap-1.5 rounded-[4px] px-1.5 py-1 text-left text-[11px] font-normal text-text-secondary hover:bg-bg-panel hover:text-text"
                   @click="jumpToSearchHit(child.id, area.id)"
                 >
                   <span class="size-1.5 shrink-0 rounded-full" :class="statusDotClass(child.status)" />
                   <span class="truncate">{{ child.name }}</span>
-                </button>
+                </UButton>
               </li>
             </ul>
           </div>

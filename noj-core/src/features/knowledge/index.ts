@@ -111,6 +111,16 @@ export {
   type UserRatingSummary,
 } from "./ability.ts";
 export {
+  computeUserRatingPercentileFromDistribution,
+  invalidateSiteRatingDistributionCache,
+  readSiteRatingDistribution,
+  readUserRatingSummary,
+  SITE_RATING_DISTRIBUTION_REDIS_KEY,
+  SITE_RATING_DISTRIBUTION_TTL_SECONDS,
+  SITE_RATING_LOCAL_CACHE_TTL_MS,
+  type SiteRatingDistribution,
+} from "./rating.ts";
+export {
   type CoverageNodeItem,
   type CoverageView,
   readCoverage,
