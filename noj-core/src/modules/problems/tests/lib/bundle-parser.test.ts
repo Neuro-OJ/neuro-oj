@@ -437,3 +437,60 @@ Deno.test("parseBundleZip: v1 P 转换为格式 3 并提示，v1 U 拒绝", () =
     "请先转换",
   );
 });
+
+Deno.test("parseBundleZip: 拒绝包含 submission* 或 submissions/ 的题包（服务端防泄题门禁）", () => {
+  for (
+    const leakedPath of [
+      "submission.py",
+      "submission_good.py",
+      "submissions/good.py",
+      "submissions/expect.json",
+    ]
+  ) {
+    const zip = makeZip({
+      "problem.json": MANIFEST,
+      "evaluate.py": "print('ok')",
+      [leakedPath]: "SECRET_SOLUTION",
+    });
+    const err = assertThrows(() => parseBundleZip(zip), BadRequestError);
+    assertMatch(err.message, /参考解答/);
+  }
+});
+
+Deno.test("parseBundleZip & stripMetadataEntries: 极简 README.md frontmatter 3 文件题包端到端解析与剥离", () => {
+  const minimalZip = makeZip({
+    "my-prob/README.md": [
+      "---",
+      "title: 极简测试题",
+      "difficulty: easy",
+      "call_timeout_ms: 2000",
+      "memory_limit_mb: 256",
+      "samples:",
+      '  - input: \'{"a": 1, "b": 2}\'',
+      "    output: '{\"sum\": 3}'",
+      "---",
+      "",
+      "# 极简测试题",
+      "",
+      "实现 solve。",
+    ].join("\n"),
+    "my-prob/template.py": "def solve(s):\n    raise NotImplementedError\n",
+    "my-prob/hidden.jsonl":
+      '{"id":"h1","input":"{\\"a\\":2,\\"b\\":3}","expected":{"sum":5}}\n',
+  });
+
+  const parsed = parseBundleZip(minimalZip);
+  assertEquals(parsed.manifest.kind, "ai");
+  assertEquals(parsed.manifest.title, "极简测试题");
+  assertEquals(parsed.statement, "# 极简测试题\n\n实现 solve。");
+  assertEquals(parsed.entries["evaluate.py"] !== undefined, true);
+  assertEquals(parsed.entries["visible.jsonl"] !== undefined, true);
+
+  const support = unzipSync(stripMetadataEntries(minimalZip));
+  assertEquals(Object.keys(support).sort(), [
+    "evaluate.py",
+    "hidden.jsonl",
+    "template.py",
+    "visible.jsonl",
+  ]);
+});

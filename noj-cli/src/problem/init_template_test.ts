@@ -12,7 +12,7 @@ import {
   assertStringIncludes,
 } from "@std/assert";
 import { join } from "@std/path";
-import { validateBundleManifest } from "../../../noj-core/src/modules/problems/types/problem-bundle.ts";
+import { compileProblemBundle } from "../../../noj-core/src/modules/problems/types/problem-compiler.ts";
 import { renderProblemTemplate } from "../../../noj-core/scripts/problem-templates.ts";
 import { UsageError } from "../util/args.ts";
 import { lintBundle } from "./lint.ts";
@@ -47,29 +47,52 @@ for (const name of PROBLEM_TEMPLATE_NAMES) {
       const report = lintBundle(await readBundleFiles(result.dir));
       assertEquals(report.findings, []);
 
-      const manifest = JSON.parse(
-        await Deno.readTextFile(join(result.dir, "problem.json")),
-      );
+      const enc = new TextEncoder();
+      const rawEntries: Record<string, Uint8Array> = {};
+      for (const rel of result.files) {
+        if (rel.startsWith("submission")) continue;
+        rawEntries[rel] = enc.encode(
+          await Deno.readTextFile(join(result.dir, rel)),
+        );
+      }
+      const compiled = compileProblemBundle({
+        entries: rawEntries,
+        forbidSubmissions: true,
+        validateManifest: true,
+      });
+      const manifest = compiled.manifest!;
       assertEquals(manifest.title, `我的${name}题`);
       assertEquals(manifest.difficulty, "hard");
-      validateBundleManifest(manifest);
 
       const readme = await Deno.readTextFile(join(result.dir, "README.md"));
-      assert(readme.startsWith(`# 我的${name}题\n`));
-
-      const expect = JSON.parse(
-        await Deno.readTextFile(join(result.dir, "submissions/expect.json")),
-      ) as Record<string, string>;
-      assertEquals(Object.keys(expect).sort(), ["empty", "good", "wrong"]);
-      assertEquals(expect.good, "=100");
+      if (name === "code") {
+        assertEquals(result.files, [
+          "README.md",
+          "hidden.jsonl",
+          "submission.py",
+          "template.py",
+        ]);
+        assertStringIncludes(readme, `# 我的${name}题\n`);
+      } else {
+        assert(readme.startsWith(`# 我的${name}题\n`));
+        const expect = JSON.parse(
+          await Deno.readTextFile(join(result.dir, "submissions/expect.json")),
+        ) as Record<string, string>;
+        assertEquals(Object.keys(expect).sort(), ["empty", "good", "wrong"]);
+        assertEquals(expect.good, "=100");
+      }
 
       if (name !== "objective") {
         const support = unzipSync(await buildSupportPackage(result.dir));
         assert(
-          Object.keys(support).every((p) => !p.startsWith("submissions")),
+          Object.keys(support).every((p) => !p.startsWith("submission")),
           "参考解答不得进入支持包",
         );
         assert("evaluate.py" in support);
+        if (name === "code") {
+          assert("visible.jsonl" in support);
+          assert(!("README.md" in support));
+        }
       }
     } finally {
       await Deno.remove(root, { recursive: true });
@@ -85,15 +108,18 @@ Deno.test("init --template：未给标题时用 slug，难度缺省 medium", asy
       template: "code",
       root,
     });
-    const manifest = JSON.parse(
-      await Deno.readTextFile(join(result.dir, "problem.json")),
-    );
-    assertEquals(manifest.title, "plain-code");
-    assertEquals(manifest.difficulty, "medium");
-    const statement = await Deno.readTextFile(
-      join(result.dir, "statement.md"),
-    );
-    assert(statement.startsWith("# plain-code\n"));
+    const readme = await Deno.readTextFile(join(result.dir, "README.md"));
+    const enc = new TextEncoder();
+    const compiled = compileProblemBundle({
+      entries: {
+        "README.md": enc.encode(readme),
+        "hidden.jsonl": await Deno.readFile(join(result.dir, "hidden.jsonl")),
+        "template.py": await Deno.readFile(join(result.dir, "template.py")),
+      },
+    });
+    assertEquals(compiled.manifest?.title, "plain-code");
+    assertEquals(compiled.manifest?.difficulty, "medium");
+    assert(compiled.statement?.startsWith("# plain-code\n"));
   } finally {
     await Deno.remove(root, { recursive: true });
   }

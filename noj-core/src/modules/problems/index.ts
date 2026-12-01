@@ -151,6 +151,25 @@ export type {
   ObjectiveQuestionBundleInput,
   ProblemBundleManifest,
 } from "./types/problem-bundle.ts";
+export {
+  assertNoSubmissionEntries,
+  compileProblemBundle,
+  deriveSamplesFromVisibleJsonl,
+  hasFrontmatter,
+  isForbiddenSubmissionEntry,
+  parseMarkdownFrontmatter,
+  samplesToVisibleJsonl,
+  synthesizeCodeEvaluator,
+  synthesizePredictionEvaluator,
+  validateSynthesizedHiddenJsonl,
+} from "./types/problem-compiler.ts";
+export type {
+  CodeJudgeSpec,
+  CompileBundleInput,
+  CompiledProblemBundle,
+  NormalizedJudgeSpec,
+  PredictionJudgeSpec,
+} from "./types/problem-compiler.ts";
 export type { OiSubtask, OiTestCase } from "./types/runtime-config.ts";
 export {
   buildOiSelfTestPackage,

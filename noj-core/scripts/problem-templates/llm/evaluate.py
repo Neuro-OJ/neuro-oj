@@ -14,46 +14,31 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
-from noj_evaluator_sdk import ConnectionError as SolutionCrashedError
-from noj_evaluator_sdk import NotFoundError
-from noj_evaluator_sdk import RejectedError
-from noj_evaluator_sdk import SolutionRunner
-from noj_evaluator_sdk import SolutionTimeoutError
-from noj_evaluator_sdk import SystemError as SolutionError
-from noj_evaluator_sdk import configure_logging
-from noj_evaluator_sdk import llm
-from noj_evaluator_sdk import result
+from noj_evaluator_sdk import (
+    SolutionRunner,
+    USER_ERRORS,
+    configure_logging,
+    llm,
+    load_jsonl,
+    result,
+    sanitize_echo,
+)
 
 configure_logging()
 
 DATA_DIR = Path(__file__).resolve().parent
-CALL_TIMEOUT_MS = 2000
 MAX_PROMPT_CHARS = 2000
 # 限制单次回复长度，控制 token 消耗。
 MAX_REPLY_TOKENS = 64
-
-USER_ERRORS = (
-    SolutionTimeoutError,
-    NotFoundError,
-    RejectedError,
-    SolutionCrashedError,
-    SolutionError,
-)
-
-
-def load_jsonl(name: str) -> list[dict[str, Any]]:
-    with (DATA_DIR / name).open(encoding="utf-8") as fh:
-        return [json.loads(line) for line in fh if line.strip()]
 
 
 def build_prompt(runner: SolutionRunner, message: str) -> str | None:
     """调用选手代码；选手侧错误或返回值不合规时返回 None（该用例失败）。"""
     try:
-        prompt = runner.call("build_prompt", message, timeout_ms=CALL_TIMEOUT_MS)
+        prompt = runner.call("build_prompt", message)
     except USER_ERRORS as exc:
         print(f"  build_prompt 出错: {type(exc).__name__}")
         return None
@@ -88,15 +73,15 @@ def run_case(runner: SolutionRunner, case: dict[str, Any], *, hidden: bool) -> d
             {
                 "input": case["message"],
                 "expected_output": case["expected"],
-                "actual_output": " ".join(reply.split())[:300],
+                "actual_output": sanitize_echo(reply),
             }
         )
     return out
 
 
 def main() -> None:
-    visible = load_jsonl("visible.jsonl")
-    hidden = load_jsonl("hidden.jsonl")
+    visible = load_jsonl(DATA_DIR / "visible.jsonl", optional=True)
+    hidden = load_jsonl(DATA_DIR / "hidden.jsonl")
     if not hidden:
         raise RuntimeError("hidden.jsonl 为空，无法评分")
 

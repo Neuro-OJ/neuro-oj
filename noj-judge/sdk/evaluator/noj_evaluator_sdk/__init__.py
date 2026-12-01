@@ -34,6 +34,15 @@ from .result import Result
 from .runner import SolutionRunner
 from .logging_config import configure_logging
 from .capability import register_capability
+from .suite import (
+    DEFAULT_MAX_ECHO_CHARS,
+    USER_ERRORS,
+    compare_values,
+    load_jsonl,
+    parse_output,
+    run_case_suite,
+    sanitize_echo,
+)
 from . import llm
 
 # 公开 result 单例（`from noj_evaluator_sdk import result; result.accept(...)`）
@@ -60,4 +69,11 @@ __all__ = [
     "RejectedError",
     "SolutionTimeoutError",
     "SystemError",
+    "USER_ERRORS",
+    "DEFAULT_MAX_ECHO_CHARS",
+    "sanitize_echo",
+    "load_jsonl",
+    "parse_output",
+    "compare_values",
+    "run_case_suite",
 ]

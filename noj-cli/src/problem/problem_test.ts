@@ -505,3 +505,90 @@ Deno.test("lintBundle: 旧格式给出升级告警但不报错", () => {
     true,
   );
 });
+
+Deno.test("lintBundle & packBundle: 极简 3+1 目录零警告通过并打成 3 文件有效题包", () => {
+  const readme = [
+    "---",
+    "title: 极简两数之和",
+    "difficulty: easy",
+    "call_timeout_ms: 2000",
+    "memory_limit_mb: 256",
+    "samples:",
+    '  - input: \'{"a": 1, "b": 2}\'',
+    "    output: '{\"sum\": 3}'",
+    "judge:",
+    "  fn: solve",
+    "  parse: json",
+    "  compare: json",
+    "---",
+    "",
+    "# 极简两数之和",
+    "",
+    "实现 `solve(input_str)`。",
+  ].join("\n");
+  const templatePy = "def solve(s):\n    raise NotImplementedError\n";
+  const hiddenJsonl =
+    '{"id":"h1","input":"{\\"a\\":2,\\"b\\":3}","expected":{"sum":5}}\n';
+  const submissionPy =
+    "import json\ndef solve(s):\n    d = json.loads(s)\n    return json.dumps({'sum': d['a'] + d['b']})\n";
+
+  const report = lintBundle({
+    texts: {
+      "README.md": readme,
+      "template.py": templatePy,
+      "hidden.jsonl": hiddenJsonl,
+      "submission.py": submissionPy,
+    },
+    names: ["README.md", "hidden.jsonl", "submission.py", "template.py"],
+  });
+  assertEquals(report.findings, []);
+
+  const enc = new TextEncoder();
+  const packed = packBundle({
+    entries: {
+      "README.md": enc.encode(readme),
+      "template.py": enc.encode(templatePy),
+      "hidden.jsonl": enc.encode(hiddenJsonl),
+      "submission.py": enc.encode(submissionPy),
+    },
+  });
+  assertEquals(packed.excluded, ["submission.py"]);
+  assertEquals(packed.included, ["README.md", "hidden.jsonl", "template.py"]);
+
+  // 打包产物直接可被服务端 parseBundleZip 解析并合成 evaluate.py / visible.jsonl
+  const parsed = parseBundleZip(packed.data);
+  assertEquals(parsed.manifest.kind, "ai");
+  assertEquals(parsed.manifest.title, "极简两数之和");
+  assertEquals("evaluate.py" in parsed.entries, true);
+  assertEquals("visible.jsonl" in parsed.entries, true);
+});
+
+Deno.test("lintBundle: README.md frontmatter 缺正文 / judge 被自定义 evaluate.py 覆盖", () => {
+  const noBody = lintBundle({
+    texts: {
+      "README.md": "---\ntitle: 无正文\n---\n",
+      "hidden.jsonl": '{"id":"h1","input":"1","expected":1}\n',
+    },
+    names: ["README.md", "hidden.jsonl"],
+  });
+  assertEquals(noBody.hasError, true);
+  assertEquals(
+    noBody.findings.some((f) => f.rule === "must/missing-statement"),
+    true,
+  );
+
+  const overridden = lintBundle({
+    texts: {
+      "README.md":
+        "---\ntitle: 覆盖测试\njudge:\n  fn: solve\n---\n# 覆盖测试\n",
+      "evaluate.py": "print('custom')\n",
+      "hidden.jsonl": '{"id":"h1","input":"1","expected":1}\n',
+    },
+    names: ["README.md", "evaluate.py", "hidden.jsonl"],
+  });
+  assertEquals(overridden.hasError, false);
+  assertEquals(
+    overridden.findings.some((f) => f.rule === "judge/overridden-by-script"),
+    true,
+  );
+});
