@@ -242,7 +242,7 @@ Deno.test("limits: 跨日后可继续使用月额度且不能超过月上限", a
   Date.now = () => now;
   const db = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = strings.join("?");
-    // P5：预占边界内读取实例政策（无额外上限），其余查询返回域配额行。
+    // P5：预占边界内读取实例政策（无额外上限），其余查询返回批量域配额行。
     if (sql.includes("llm_policy")) {
       return Promise.resolve(
         sql.includes("INSERT") ? [] : [{
@@ -257,11 +257,38 @@ Deno.test("limits: 跨日后可继续使用月额度且不能超过月上限", a
         }],
       );
     }
-    return Promise.resolve([{
-      max_calls: values[3] === "day" ? 2 : 3,
-      max_tokens: 10000,
-      max_cost: 100,
-    }]);
+    const [domainId, userId, problemId, userProblemScopeId] = values.map(
+      String,
+    );
+    const scopes: Array<[string, string, string]> = [
+      ["", "global", ""],
+      [domainId, "domain", ""],
+      [domainId, "user", userId],
+      [domainId, "problem", problemId],
+      [domainId, "user_problem", userProblemScopeId],
+    ];
+    return Promise.resolve(
+      scopes.flatMap(([d, scope_type, scope_id]) => [
+        {
+          domain_id: d,
+          scope_type,
+          scope_id,
+          window_type: "day",
+          max_calls: 2,
+          max_tokens: 10000,
+          max_cost: 100,
+        },
+        {
+          domain_id: d,
+          scope_type,
+          scope_id,
+          window_type: "month",
+          max_calls: 3,
+          max_tokens: 10000,
+          max_cost: 100,
+        },
+      ]),
+    );
   }) as unknown as Db;
   const redis = new FakeRedis();
   try {
@@ -312,17 +339,48 @@ Deno.test("limits: ipRatePrefix 无真实 IP 时按 submission 隔离（F-10）"
 /**
  * 构造只对满足 `match(scope_type, scope_id)` 的配额查询返回该行的假 Db。
  *
- * `getQuota` 的模板参数顺序为 `(scope_type, scope_id, window_type)`，故直接按
- * 这两个值判定即可模拟真实 DB 的精确匹配语义。
+ * `loadQuotaBundle` 的模板参数顺序为 `(domainId, userId, problemId, userProblemScopeId)`，
+ * 返回满足精确匹配条件的 `(domain_id, scope_type, scope_id, window_type)` 行集合。
  */
 function dbWithQuota(
   match: (scopeType: string, scopeId: string) => boolean,
   row: { max_calls: number; max_tokens: number; max_cost: number },
 ): Db {
-  return ((_strings: TemplateStringsArray, ...values: unknown[]) =>
-    Promise.resolve(
-      match(String(values[1]), String(values[2])) ? [row] : [],
-    )) as unknown as Db;
+  return ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    if (!strings.join("?").includes("FROM llm_quotas")) {
+      return Promise.resolve([]);
+    }
+    const [domainId, userId, problemId, userProblemScopeId] = values.map(
+      String,
+    );
+    const candidates: Array<[string, string, string]> = [
+      ["", "global", ""],
+      [domainId, "domain", ""],
+      [domainId, "user", userId],
+      [domainId, "problem", problemId],
+      [domainId, "user_problem", userProblemScopeId],
+    ];
+    return Promise.resolve(
+      candidates
+        .filter(([, scopeType, scopeId]) => match(scopeType, scopeId))
+        .flatMap(([d, scope_type, scope_id]) => [
+          {
+            domain_id: d,
+            scope_type,
+            scope_id,
+            window_type: "day",
+            ...row,
+          },
+          {
+            domain_id: d,
+            scope_type,
+            scope_id,
+            window_type: "month",
+            ...row,
+          },
+        ]),
+    );
+  }) as unknown as Db;
 }
 
 /** 取 PROM 计量表里 user_problem（day+month）6 个计数器的上限。 */
@@ -469,13 +527,32 @@ Deno.test("limits: 配额 max_calls=0 禁止调用、-1 不设限（产品决策
 
 Deno.test("域配额：最后一个名额并发只受理一次，另一学校同源题不共用域预算", async () => {
   const redis = new FakeRedis();
-  const db =
-    ((_strings: TemplateStringsArray, ...values: unknown[]) =>
-      Promise.resolve(
-        values[0] === "school-a" && values[1] === "domain"
-          ? [{ max_calls: 1, max_tokens: null, max_cost: null }]
-          : [],
-      )) as unknown as Db;
+  const db = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    if (!strings.join("?").includes("FROM llm_quotas")) {
+      return Promise.resolve([]);
+    }
+    if (values[0] !== "school-a") return Promise.resolve([]);
+    return Promise.resolve([
+      {
+        domain_id: "school-a",
+        scope_type: "domain",
+        scope_id: "",
+        window_type: "day",
+        max_calls: 1,
+        max_tokens: null,
+        max_cost: null,
+      },
+      {
+        domain_id: "school-a",
+        scope_type: "domain",
+        scope_id: "",
+        window_type: "month",
+        max_calls: 1,
+        max_tokens: null,
+        max_cost: null,
+      },
+    ]);
+  }) as unknown as Db;
   const schoolA = { ...payload, domain_id: "school-a", max_calls: 100 };
   const results = await Promise.allSettled(
     Array.from({ length: 20 }, (_, i) =>
@@ -505,13 +582,31 @@ Deno.test("域配额：最后一个名额并发只受理一次，另一学校同
 
 Deno.test("域配额：实例总量同时约束两个学校，null与零额度含义不同", async () => {
   const redis = new FakeRedis();
-  const db =
-    ((_strings: TemplateStringsArray, ...values: unknown[]) =>
-      Promise.resolve(
-        values[1] === "global"
-          ? [{ max_calls: 1, max_tokens: null, max_cost: null }]
-          : [],
-      )) as unknown as Db;
+  const db = ((strings: TemplateStringsArray) => {
+    if (!strings.join("?").includes("FROM llm_quotas")) {
+      return Promise.resolve([]);
+    }
+    return Promise.resolve([
+      {
+        domain_id: "",
+        scope_type: "global",
+        scope_id: "",
+        window_type: "day",
+        max_calls: 1,
+        max_tokens: null,
+        max_cost: null,
+      },
+      {
+        domain_id: "",
+        scope_type: "global",
+        scope_id: "",
+        window_type: "month",
+        max_calls: 1,
+        max_tokens: null,
+        max_cost: null,
+      },
+    ]);
+  }) as unknown as Db;
   await enforceAndCount(
     db,
     redis,
@@ -529,13 +624,32 @@ Deno.test("域配额：实例总量同时约束两个学校，null与零额度�
     Error,
     "limit_exceeded",
   );
-  const zeroDb =
-    ((_strings: TemplateStringsArray, ...values: unknown[]) =>
-      Promise.resolve(
-        values[0] === "school-b" && values[1] === "domain"
-          ? [{ max_calls: 0, max_tokens: null, max_cost: null }]
-          : [],
-      )) as unknown as Db;
+  const zeroDb = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    if (!strings.join("?").includes("FROM llm_quotas")) {
+      return Promise.resolve([]);
+    }
+    if (values[0] !== "school-b") return Promise.resolve([]);
+    return Promise.resolve([
+      {
+        domain_id: "school-b",
+        scope_type: "domain",
+        scope_id: "",
+        window_type: "day",
+        max_calls: 0,
+        max_tokens: null,
+        max_cost: null,
+      },
+      {
+        domain_id: "school-b",
+        scope_type: "domain",
+        scope_id: "",
+        window_type: "month",
+        max_calls: 0,
+        max_tokens: null,
+        max_cost: null,
+      },
+    ]);
+  }) as unknown as Db;
   await assertRejects(
     () =>
       enforceAndCount(zeroDb, new FakeRedis(), {
@@ -545,4 +659,24 @@ Deno.test("域配额：实例总量同时约束两个学校，null与零额度�
     Error,
     "limit_exceeded",
   );
+});
+
+Deno.test("limits: 共享配额合并为单次 SQL 查询，BYOK 跳过共享配额查询", async () => {
+  let quotaQueries = 0;
+  let policyQueries = 0;
+  const countingDb = ((strings: TemplateStringsArray) => {
+    const sql = strings.join("?");
+    if (sql.includes("FROM llm_quotas")) quotaQueries++;
+    if (sql.includes("llm_policy")) policyQueries++;
+    return Promise.resolve([]);
+  }) as unknown as Db;
+  await enforceAndCount(countingDb, new FakeRedis(), payload, reserveOptions);
+  assertEquals(quotaQueries, 1);
+  assertEquals(policyQueries, 1);
+  await enforceAndCount(countingDb, new FakeRedis(), payload, {
+    ...reserveOptions,
+    sharedQuotas: false,
+  });
+  assertEquals(quotaQueries, 1);
+  assertEquals(policyQueries, 1);
 });

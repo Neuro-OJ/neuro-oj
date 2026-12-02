@@ -18,7 +18,7 @@ use super::docker_exec::{
 use crate::oi::{score_submission, OiCase, OiCaseResult, OiCheckerType, OiRuntimeConfig, OiStatus};
 use crate::sandbox::cleanup::remove_container_force;
 use crate::sandbox::container::{
-    extract_zip_entries_from_file, inject_file_to_container, ZipEntry,
+    extract_zip_entries_from_file, inject_files_with_modes_to_container, ZipEntry,
 };
 use crate::types::{JudgeResult, JudgeTask};
 
@@ -29,18 +29,18 @@ const COMPILE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// 自测文本比较只忽略行末空白与末尾空行；行内空格仍参与比较。
 pub(crate) fn check_self_test_output(expected: &[u8], actual: &[u8]) -> bool {
-    fn normalized(bytes: &[u8]) -> Vec<Vec<u8>> {
-        let mut lines: Vec<Vec<u8>> = bytes
+    fn normalized(bytes: &[u8]) -> Vec<&[u8]> {
+        let mut lines: Vec<&[u8]> = bytes
             .split(|byte| *byte == b'\n')
             .map(|line| {
                 let mut end = line.len();
                 while end > 0 && matches!(line[end - 1], b' ' | b'\t' | b'\r') {
                     end -= 1;
                 }
-                line[..end].to_vec()
+                &line[..end]
             })
             .collect();
-        while lines.last().is_some_and(Vec::is_empty) {
+        while lines.last().is_some_and(|line| line.is_empty()) {
             lines.pop();
         }
         lines
@@ -108,7 +108,12 @@ pub async fn evaluate_native(
     }
     let progress = super::progress::ProgressReporter::new(task, progress_sink, runtime_config);
     progress.phase("compiling").await;
-    let entries = extract_zip_entries_from_file(support_package).context("读取 OI 支持包失败")?;
+    let support_package_path = support_package.to_path_buf();
+    let entries =
+        tokio::task::spawn_blocking(move || extract_zip_entries_from_file(&support_package_path))
+            .await
+            .context("OI 支持包解压后台任务失败")?
+            .context("读取 OI 支持包失败")?;
     let files = index_files(entries)?;
     validate_references(runtime_config, &files)?;
     let checker_source = if runtime_config.checker.kind == OiCheckerType::Testlib {
@@ -450,10 +455,13 @@ async fn compile_in_container(
 ) -> Result<Result<Vec<u8>, String>> {
     let container = create_container(docker, image, 512, cpu_limit, instance).await?;
     let compile = async {
-        for (path, bytes) in extra_files {
-            inject_file_to_container(docker, &container, &path, &bytes).await?;
+        // 将所有编译辅助文件与源码合并为单次 tar 注入，避免 N+1 次串行 docker exec。
+        let mut batch: Vec<(&str, &[u8], u32)> = Vec::with_capacity(extra_files.len() + 1);
+        for (path, bytes) in &extra_files {
+            batch.push((path.as_str(), bytes.as_slice(), 0o644));
         }
-        inject_file_to_container(docker, &container, source_name, source_bytes).await?;
+        batch.push((source_name, source_bytes, 0o644));
+        inject_files_with_modes_to_container(docker, &container, &batch).await?;
         let response = exec_without_stdin(docker, &container, compile_cmd, COMPILE_TIMEOUT).await?;
         if response.exit_code != 0 || response.output.output_limited {
             let mut diagnostics = response.output.stderr;
@@ -675,25 +683,20 @@ async fn run_case_in_container(
     executable: &[u8],
 ) -> Result<CaseOutcome> {
     let file_io = file_io_names(config.filename.as_deref())?;
-    for (path, data) in selected_user_runtime_files(config, files) {
-        inject_file_to_container(docker, container_id, &path, &data).await?;
+    let runtime_files = selected_user_runtime_files(config, files);
+    // 将辅助文件、可选文件输入与可执行二进制（直接以 0o700 模式打包）合并为单次 tar 注入，
+    // 消除 N+1 次串行注入与额外的 `chmod 700` docker exec。
+    let mut batch: Vec<(&str, &[u8], u32)> = Vec::with_capacity(runtime_files.len() + 2);
+    for (path, data) in &runtime_files {
+        batch.push((path.as_str(), data.as_slice(), 0o644));
     }
     if let Some((input_name, _)) = &file_io {
-        inject_file_to_container(docker, container_id, input_name, input)
-            .await
-            .context("注入 OI 文件输入失败")?;
+        batch.push((input_name.as_str(), input, 0o644));
     }
-    inject_file_to_container(docker, container_id, "main", executable).await?;
-    let chmod = exec_without_stdin(
-        docker,
-        container_id,
-        vec!["chmod".into(), "700".into(), "/workspace/main".into()],
-        Duration::from_secs(5),
-    )
-    .await?;
-    if chmod.exit_code != 0 {
-        bail!("设置 OI 编译产物执行权限失败");
-    }
+    batch.push(("main", executable, 0o700));
+    inject_files_with_modes_to_container(docker, container_id, &batch)
+        .await
+        .context("批量注入 OI 运行时文件与可执行产物失败")?;
     let started = Instant::now();
     let execution = exec_with_stdin(
         docker,
@@ -829,35 +832,20 @@ async fn run_checker(
     )
     .await?;
     let result = async {
-        // 先注入 checker 辅助文件，再注入已编译的 checker 二进制与输入/答案/输出，
-        // 既保障运行期可读 checker_extra_files，又防止辅助文件覆盖核心评测文件。
+        // 先追加 checker 辅助文件，再追加已编译的 checker（0o700）与输入/答案/输出到同一个 tar 流：
+        // 既保障运行期可读 checker_extra_files、防止辅助文件覆盖核心评测文件，
+        // 又把 N+4 次串行注入 + chmod 700 exec 压缩为 1 次 docker exec。
+        let mut batch: Vec<(&str, &[u8], u32)> = Vec::with_capacity(checker_extra_files.len() + 4);
         for (path, data) in checker_extra_files {
-            inject_file_to_container(docker, &container_id, path, data)
-                .await
-                .context("注入 checker extra file 失败")?;
+            batch.push((path.as_str(), data.as_slice(), 0o644));
         }
-        inject_file_to_container(docker, &container_id, "checker", checker_executable)
+        batch.push(("checker", checker_executable, 0o700));
+        batch.push(("checker.in", input, 0o644));
+        batch.push(("checker.ans", expected, 0o644));
+        batch.push(("checker.out", actual, 0o644));
+        inject_files_with_modes_to_container(docker, &container_id, &batch)
             .await
-            .context("注入已编译 testlib checker 失败")?;
-        let chmod = exec_without_stdin(
-            docker,
-            &container_id,
-            vec!["chmod".into(), "700".into(), "/workspace/checker".into()],
-            Duration::from_secs(5),
-        )
-        .await?;
-        if chmod.exit_code != 0 {
-            bail!("设置 OI checker 执行权限失败");
-        }
-        inject_file_to_container(docker, &container_id, "checker.in", input)
-            .await
-            .context("注入 testlib 输入失败")?;
-        inject_file_to_container(docker, &container_id, "checker.ans", expected)
-            .await
-            .context("注入 testlib 标准答案失败")?;
-        inject_file_to_container(docker, &container_id, "checker.out", actual)
-            .await
-            .context("注入 testlib 用户输出失败")?;
+            .context("批量注入 testlib checker 与评测文件失败")?;
         let checker = exec_without_stdin(
             docker,
             &container_id,

@@ -24,9 +24,13 @@ import {
 } from "../../../../shared/db/schema.ts";
 import { listQueuedJudgeTasksForTest } from "../_lease-helpers.ts";
 import {
+  _getSweeperTrackedSizeForTest,
+  _resetSweeperStateForTest,
+  _sweepProcessingQueueForTest,
   reconcileStaleJudgingSubmissions,
   recoverPendingSubmissions,
 } from "../../mq/sweeper.ts";
+import { getRedis } from "../../../../shared/mq/connection.ts";
 import {
   getStorageProvider,
   LocalStorageProvider,
@@ -675,5 +679,34 @@ Deno.test({
       eq(submissions.id, submissionId),
     );
     assertEquals(row.status, "judging");
+  },
+});
+
+Deno.test({
+  name: "sweeper: processing 队列消息消费完成后自动清理 _firstSeen 追踪表",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    _resetSweeperStateForTest();
+    const redis = getRedis();
+    if (redis.status !== "ready") {
+      await redis.connect();
+    }
+    const suffix = crypto.randomUUID();
+    const mainQueue = `noj:test:sweeper:${suffix}`;
+    const processingQueue = `${mainQueue}:processing`;
+    try {
+      await redis.lpush(processingQueue, "job-1", "job-2");
+      await _sweepProcessingQueueForTest(processingQueue, mainQueue, 600_000);
+      assertEquals(_getSweeperTrackedSizeForTest(), 2);
+
+      // 模拟两条消息均已正常 ACK 移出 processing 队列
+      await redis.del(processingQueue);
+      await _sweepProcessingQueueForTest(processingQueue, mainQueue, 600_000);
+      assertEquals(_getSweeperTrackedSizeForTest(), 0);
+    } finally {
+      await redis.del(processingQueue, mainQueue);
+      _resetSweeperStateForTest();
+    }
   },
 });

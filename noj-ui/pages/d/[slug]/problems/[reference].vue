@@ -44,26 +44,31 @@ watch(error, (failure) => {
   const contests = contestProtectionFromError(failure);
   if (contests) showError({ statusCode: 403, statusMessage: '赛题正在保护中', data: { slug: slug.value, contests } });
 });
-// 知识点：非关键数据，404/功能关闭时静默隐藏（不影响做题页）。
+// 知识点：非关键数据，仅客户端读取并带序号防竞态，404/功能关闭时静默隐藏（不影响做题页）。
 const knowledge = useKnowledge();
 const knowledgeView = ref<ProblemKnowledgeView | null>(null);
 /** 校准难度档位（P2）：有 `difficulty` 时优先于出题人自报难度显示。 */
 const calibratedTier = computed(() => knowledgeView.value?.difficulty?.tier ?? null);
-watch(
-  () => [slug.value, data.value?.reference.problem_id] as const,
-  async ([currentSlug, problemId]) => {
-    if (!currentSlug || !problemId || knowledge.disabled.value) {
-      knowledgeView.value = null;
-      return;
-    }
-    try {
-      knowledgeView.value = await knowledge.loadProblem(problemId);
-    } catch {
-      knowledgeView.value = null;
-    }
-  },
-  { immediate: true },
-);
+let knowledgeSeq = 0;
+if (import.meta.client) {
+  watch(
+    () => [slug.value, data.value?.reference.problem_id] as const,
+    async ([currentSlug, problemId]) => {
+      const seq = ++knowledgeSeq;
+      if (!currentSlug || !problemId || knowledge.disabled.value) {
+        knowledgeView.value = null;
+        return;
+      }
+      try {
+        const loaded = await knowledge.loadProblem(problemId);
+        if (seq === knowledgeSeq) knowledgeView.value = loaded;
+      } catch {
+        if (seq === knowledgeSeq) knowledgeView.value = null;
+      }
+    },
+    { immediate: true },
+  );
+}
 const router = useRouter();
 function selectVersion(version_id: string) {
   void router.push({ query: { ...route.query, version_id } });

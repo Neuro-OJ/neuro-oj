@@ -35,14 +35,24 @@ RUN pip install --no-cache-dir \
 COPY sdk/common/noj_sdk_common/ /usr/local/lib/python3.12/site-packages/noj_sdk_common/
 COPY sdk/solution/noj_solution_sdk/ /usr/local/lib/python3.12/site-packages/noj_solution_sdk/
 
+# 权限归一化（与 evaluator-python / solution-python 对齐）：防止宿主机 0600 文件导致 USER noj 无法导入
+RUN chmod -R a+rX /usr/local/lib/python3.12/site-packages/noj_sdk_common \
+    /usr/local/lib/python3.12/site-packages/noj_solution_sdk
+
 # 验证 SDK 可导入（构建期 sanity check）
 RUN python3 -c "import noj_solution_sdk; from noj_solution_sdk.host import main; from noj_solution_sdk.registry import register; import torch, torchvision; print('noj_solution_sdk OK', torch.__version__)"
 
 # NOJ-168/NOJ-171/NOJ-187：固定 base digest、非 root 运行、禁止 pycache 写 rootfs。
+# 限制 OpenMP/BLAS/MKL/PyTorch 线程数为 1，防止单核受限容器内按宿主机核数创建过多线程导致抖动与 RSS 膨胀。
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    OMP_NUM_THREADS=1
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1 \
+    VECLIB_MAXIMUM_THREADS=1 \
+    TORCH_NUM_THREADS=1
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin noj \
     && mkdir -p /workspace \
     && chown noj:noj /workspace

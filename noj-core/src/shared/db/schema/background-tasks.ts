@@ -105,6 +105,15 @@ export const backgroundTasks = pgTable(
       table.status,
       table.lease_expiry,
     ),
+    /** 仅覆盖待领取任务的轻量部分索引，避免终态历史行膨胀扫描范围。 */
+    pendingClaimIdx: index("idx_background_tasks_pending_claim").on(
+      table.available_at,
+      table.id,
+    ).where(sql`${table.status} = 'pending'`),
+    /** 仅覆盖在途租约的轻量部分索引。 */
+    leasedExpiryIdx: index("idx_background_tasks_leased_expiry").on(
+      table.lease_expiry,
+    ).where(sql`${table.status} = 'leased'`),
   }),
 );
 

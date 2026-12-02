@@ -146,12 +146,35 @@ export class S3StorageProvider implements StorageProvider {
     }
 
     const PART_SIZE = 5 * 1024 * 1024;
+    const MAX_CONCURRENT_PARTS = 3;
     let partNumber = 1;
     let total = 0;
     let buffer = new Uint8Array(PART_SIZE);
     let bufferLen = 0;
     const uploadedParts: { PartNumber: number; ETag: string }[] = [];
+    const inFlightParts = new Set<Promise<void>>();
     const reader = stream.getReader();
+
+    const enqueuePart = async (partNo: number, body: Uint8Array) => {
+      const uploadTask = this.client.send(
+        new UploadPartCommand({
+          Bucket: this.bucket,
+          Key: key,
+          UploadId: uploadId,
+          PartNumber: partNo,
+          Body: body,
+        }),
+      ).then((part) => {
+        uploadedParts.push({ PartNumber: partNo, ETag: part.ETag! });
+      });
+      inFlightParts.add(uploadTask);
+      void uploadTask.finally(() => inFlightParts.delete(uploadTask)).catch(
+        () => {},
+      );
+      if (inFlightParts.size >= MAX_CONCURRENT_PARTS) {
+        await Promise.race(inFlightParts);
+      }
+    };
 
     try {
       while (true) {
@@ -170,40 +193,26 @@ export class S3StorageProvider implements StorageProvider {
             bufferLen += copy;
             offset += copy;
             if (bufferLen === PART_SIZE) {
-              const part = await this.client.send(
-                new UploadPartCommand({
-                  Bucket: this.bucket,
-                  Key: key,
-                  UploadId: uploadId,
-                  PartNumber: partNumber,
-                  Body: buffer,
-                }),
-              );
-              uploadedParts.push({ PartNumber: partNumber, ETag: part.ETag! });
-              partNumber++;
+              const partBody = buffer;
+              const currentPart = partNumber++;
               bufferLen = 0;
               buffer = new Uint8Array(PART_SIZE);
+              await enqueuePart(currentPart, partBody);
             }
           }
         }
       }
 
       // 空文件或最后不足 5MB 的部分
-      if (bufferLen > 0 || uploadedParts.length === 0) {
+      if (bufferLen > 0 || partNumber === 1) {
         const partBody = bufferLen === buffer.length
           ? buffer
           : buffer.slice(0, bufferLen);
-        const part = await this.client.send(
-          new UploadPartCommand({
-            Bucket: this.bucket,
-            Key: key,
-            UploadId: uploadId,
-            PartNumber: partNumber,
-            Body: partBody,
-          }),
-        );
-        uploadedParts.push({ PartNumber: partNumber, ETag: part.ETag! });
+        await enqueuePart(partNumber++, partBody);
       }
+
+      await Promise.all(inFlightParts);
+      uploadedParts.sort((a, b) => a.PartNumber - b.PartNumber);
 
       await this.client.send(
         new CompleteMultipartUploadCommand({
@@ -214,6 +223,7 @@ export class S3StorageProvider implements StorageProvider {
         }),
       );
     } catch (err) {
+      await Promise.allSettled(inFlightParts);
       await this.client.send(
         new AbortMultipartUploadCommand({
           Bucket: this.bucket,

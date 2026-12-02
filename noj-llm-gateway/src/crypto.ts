@@ -7,19 +7,38 @@
 import { decodeBase64, encodeBase64 } from "@std/encoding/base64";
 
 const IV_LENGTH = 12;
+const MAX_DERIVED_KEY_CACHE = 16;
+const derivedKeyCache = new Map<string, Promise<CryptoKey>>();
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
-async function deriveKey(secret: string): Promise<CryptoKey> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(secret),
-  );
-  return crypto.subtle.importKey(
-    "raw",
-    digest,
-    { name: "AES-GCM" },
-    false,
-    ["encrypt", "decrypt"],
-  );
+function deriveKey(secret: string): Promise<CryptoKey> {
+  const cached = derivedKeyCache.get(secret);
+  if (cached) return cached;
+  const promise = (async () => {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      textEncoder.encode(secret),
+    );
+    return crypto.subtle.importKey(
+      "raw",
+      digest,
+      { name: "AES-GCM" },
+      false,
+      ["encrypt", "decrypt"],
+    );
+  })();
+  if (derivedKeyCache.size >= MAX_DERIVED_KEY_CACHE) {
+    const oldest = derivedKeyCache.keys().next().value;
+    if (oldest !== undefined) derivedKeyCache.delete(oldest);
+  }
+  derivedKeyCache.set(secret, promise);
+  promise.catch(() => {
+    if (derivedKeyCache.get(secret) === promise) {
+      derivedKeyCache.delete(secret);
+    }
+  });
+  return promise;
 }
 
 /** 使用 AES-256-GCM 加密字符串，返回 base64(iv || ciphertext || tag) */
@@ -32,7 +51,7 @@ export async function encryptSecret(
   const ciphertext = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     key,
-    new TextEncoder().encode(plaintext),
+    textEncoder.encode(plaintext),
   );
   const data = new Uint8Array(IV_LENGTH + ciphertext.byteLength);
   data.set(iv);
@@ -57,7 +76,7 @@ export async function decryptSecret(
     key,
     ciphertext,
   );
-  return new TextDecoder().decode(plaintext);
+  return textDecoder.decode(plaintext);
 }
 
 export interface EvalTokenPayload {
@@ -100,7 +119,7 @@ export async function mintEvalToken(
 ): Promise<string> {
   const key = await deriveKey(serviceToken);
   const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
-  const plaintext = new TextEncoder().encode(JSON.stringify(payload));
+  const plaintext = textEncoder.encode(JSON.stringify(payload));
   const ciphertext = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     key,
@@ -135,7 +154,7 @@ export async function verifyEvalToken(
     throw new Error("eval_token 校验失败");
   }
   const payload = JSON.parse(
-    new TextDecoder().decode(plaintext),
+    textDecoder.decode(plaintext),
   ) as EvalTokenPayload;
   if (
     payload.protocol_version !== 3 || typeof payload.domain_id !== "string" ||

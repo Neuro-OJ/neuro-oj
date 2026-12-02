@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { shallowRef } from 'vue';
 import { workspaceCacheKey } from '~/utils/domain/workspace/workspace';
 import { contestPenaltyText } from '~/utils/domain/contest/domain-contests';
 import { extractApiError } from '~/utils/server/apiError';
 import { contestCountdown, contestPhase } from '~/utils/domain/contest/contestWindow';
 import type { DomainContestRanking, DomainContestRankingRow } from '~/composables/useDomainContests';
-import { useDomainContestStream, type DomainContestRankingEvent } from '~/composables/useDomainContestStream';
+import { type DomainContestRankingEvent, useDomainContestStream } from '~/composables/useDomainContestStream';
 
 /**
  * 域比赛成绩榜。
@@ -27,14 +28,19 @@ const api = useDomainContests();
 const id = computed(() => String(route.params.contestId));
 const official = ref(false), group = ref<'classroom' | 'other' | 'all'>('classroom'), classroomId = ref('');
 const key = computed(() => workspaceCacheKey(slug.value!, user.value?.id ?? null, 'contest-ranking', id.value));
-const { data: contest, refresh: refreshContest } = await useAsyncData(
-  computed(() => `${key.value}:contest`),
-  () => api.detail(slug.value!, id.value),
-);
-const { data: snapshot, error, status: loadStatus, refresh } = await useAsyncData(
-  computed(() => `${key.value}:${official.value}:${classroomId.value}`),
-  () => api.ranking(slug.value!, id.value, official.value, classroomId.value || undefined),
-);
+const [
+  { data: contest, refresh: refreshContest },
+  { data: snapshot, error, status: loadStatus, refresh },
+] = await Promise.all([
+  useAsyncData(
+    computed(() => `${key.value}:contest`),
+    () => api.detail(slug.value!, id.value),
+  ),
+  useAsyncData(
+    computed(() => `${key.value}:${official.value}:${classroomId.value}`),
+    () => api.ranking(slug.value!, id.value, official.value, classroomId.value || undefined),
+  ),
+]);
 // 班级筛选只对「关联班级学生」有意义；切到其他分组时清空，避免带着旧筛选取数。
 watch(group, (next) => {
   if (next !== 'classroom') classroomId.value = '';
@@ -44,15 +50,32 @@ useSeoMeta({ title: '比赛成绩榜' });
 // ── 本地阶段计算 ─────────────────────────────────────────────
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | null = null;
+let clockMounted = false;
+/** 赛前 / 赛中 / 赛后：只依赖赛程时间，本地即可判定。 */
+const phase = computed(() => contestPhase(contest.value?.data, now.value));
+function syncClock() {
+  const shouldTick = clockMounted && phase.value !== 'ended' &&
+    !(typeof document !== 'undefined' && document.hidden);
+  if (shouldTick && !clock) {
+    now.value = Date.now();
+    clock = setInterval(() => {
+      now.value = Date.now();
+    }, 1000);
+  } else if (!shouldTick && clock) {
+    clearInterval(clock);
+    clock = null;
+  }
+}
+watch(phase, syncClock);
 onMounted(() => {
-  clock = setInterval(() => { now.value = Date.now(); }, 1000);
+  clockMounted = true;
+  syncClock();
 });
 onUnmounted(() => {
+  clockMounted = false;
   if (clock) clearInterval(clock);
   clock = null;
 });
-/** 赛前 / 赛中 / 赛后：只依赖赛程时间，本地即可判定。 */
-const phase = computed(() => contestPhase(contest.value?.data, now.value));
 const countdown = computed(() => {
   const row = contest.value?.data;
   if (!row) return null;
@@ -74,7 +97,8 @@ watch(
 );
 
 // ── 实时榜数据 ───────────────────────────────────────────────
-const liveRanking = ref<DomainContestRankingEvent | null>(null);
+// 榜单行阵可能包含数百名选手×多题单元格，使用 shallowRef 避免每次 SSE 推送深层代理整张表。
+const liveRanking = shallowRef<DomainContestRankingEvent | null>(null);
 /** 当前展示的榜单视图：正式成绩只认快照，实时榜优先用事件。 */
 const view = computed<DomainContestRanking | null>(() => {
   if (official.value) return snapshot.value ?? null;
@@ -122,9 +146,9 @@ const stream = useDomainContestStream({
     }
     liveRanking.value = payload;
   },
-  // 降级兜底必须是静默刷新：不能把表格打回骨架屏。
+  // 降级轮询统一由下方 usePolling(5000) 管控，关闭 useEventSource 内部重复定时避免双倍轮询。
   fetchFn: () => refresh().then(() => undefined),
-  fallbackIntervalMs: 5000,
+  fallbackIntervalMs: 0,
 });
 
 /**
@@ -144,8 +168,9 @@ usePolling({
   immediate: false,
   fetcher: () => refreshContest(),
 });
-// 页面重新可见时补一次：后台 tab 期间可能错过事件。
+// 页面重新可见时补一次：后台 tab 期间可能错过事件，并同步本地倒计时时钟。
 const onVisible = () => {
+  syncClock();
   if (document.hidden) return;
   void refreshContest();
   if (!stream.connected.value) void refresh();
@@ -167,8 +192,12 @@ onUnmounted(() => document.removeEventListener('visibilitychange', onVisible));
       </div>
     </div>
     <div v-if="(view?.classrooms?.length ?? 0) > 0" class="flex flex-wrap items-center gap-3">
-      <USelect v-model="group" :items="[{ label: '关联班级学生', value: 'classroom' }, { label: '其他选手', value: 'other' }, { label: '全部参赛者', value: 'all' }]" aria-label="榜单分组" />
-      <USelect v-if="group === 'classroom'" v-model="classroomId" :items="[{ label: '全部关联班级', value: '' }, ...(view?.classrooms ?? []).map(room => ({ label: room.name, value: room.id }))]" aria-label="班级筛选" />
+      <USelect v-model="group"
+        :items="[{ label: '关联班级学生', value: 'classroom' }, { label: '其他选手', value: 'other' }, { label: '全部参赛者', value: 'all' }]"
+        aria-label="榜单分组" />
+      <USelect v-if="group === 'classroom'" v-model="classroomId"
+        :items="[{ label: '全部关联班级', value: '' }, ...(view?.classrooms ?? []).map(room => ({ label: room.name, value: room.id }))]"
+        aria-label="班级筛选" />
       <p class="text-xs text-text-muted">按当前学生名单分组，赛后练习不计入比赛成绩。</p>
     </div>
     <UAlert v-if="view?.view === 'frozen' || view?.frozen" color="warning"

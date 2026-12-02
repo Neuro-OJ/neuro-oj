@@ -127,10 +127,10 @@ export async function renderPrometheusMetrics(
   set("noj_judge_result_push_failures_total", judge.result_push_failures_total);
   set("noj_database_health_latency_ms", database?.latency_ms);
   set("noj_redis_health_latency_ms", redis?.latency_ms);
-  const poolMax = Number(Deno.env.get("DATABASE_POOL_MAX") || 10);
+  const poolMax = Number(Deno.env.get("DATABASE_POOL_MAX") || 20);
   set(
     "noj_database_pool_configured_max",
-    Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 10,
+    Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 20,
   );
   set("noj_background_tasks_ready", backgroundTasks?.ready);
   set("noj_background_tasks_leased", backgroundTasks?.leased);

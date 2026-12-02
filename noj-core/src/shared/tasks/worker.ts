@@ -48,8 +48,11 @@ export interface StartTaskWorkerOptions {
   readonly db?: DbRoot;
 }
 
-/** 默认轮询间隔：1 秒。 */
+/** 默认轮询间隔：1 秒；空闲时自适应退避至最高 4 秒，领取到任务后立即复位。 */
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
+const MAX_IDLE_POLL_INTERVAL_MS = 4_000;
+/** 过期租约回收最小间隔（毫秒）；避免每次空闲轮询都执行 UPDATE。 */
+const DEFAULT_RECLAIM_INTERVAL_MS = 30_000;
 
 /**
  * 启动后台任务 worker。
@@ -104,7 +107,10 @@ export function startTaskWorker(
   };
 
   /** 执行单条任务；handler 抛错即记失败。 */
-  const runTask = async (task: ClaimedTask): Promise<void> => {
+  const runTask = async (
+    task: ClaimedTask,
+    claimStarted: number,
+  ): Promise<void> => {
     const handler = options.handlers[task.taskType];
     if (!handler) {
       // 类型未知：直接失败并保留错误，不无限重试（注册表是启动期约定）。
@@ -130,7 +136,7 @@ export function startTaskWorker(
     };
     const armDeadline = (renewalStarted: number) => {
       if (leaseDeadline !== undefined) clearTimeout(leaseDeadline);
-      // 从续租请求开始计时，保守扣除查询耗时；DB 卡住也必须及时取消副作用。
+      // 从领取/续租开始计时，保守扣除查询耗时；DB 卡住也必须及时取消副作用。
       const remaining = leaseDurationMs - (performance.now() - renewalStarted);
       if (remaining <= 0) loseLease();
       else leaseDeadline = setTimeout(loseLease, remaining);
@@ -150,20 +156,9 @@ export function startTaskWorker(
         if (controller.signal.aborted) finish();
       });
     try {
-      // 长任务在开始前续租一次，避免刚领取就接近过期。
-      const renewalStarted = performance.now();
-      const renewed = await renewTaskLease(
-        task.id,
-        task.leaseToken,
-        leaseDurationMs,
-        db,
-      );
-      if (renewed === null) {
-        logger.warn("任务租约已失效，跳过执行", { task_id: task.id });
-        return;
-      }
+      // claimTasks 刚签发完整租约：直接基于领取起点武装截止定时器，省去每条任务启动前多余的续租往返。
       if (controller.signal.aborted) return;
-      armDeadline(renewalStarted);
+      armDeadline(claimStarted);
       if (controller.signal.aborted) return;
       heartbeatDone = (async () => {
         while (!controller.signal.aborted) {
@@ -240,14 +235,34 @@ export function startTaskWorker(
     }
   };
 
-  /** 单轮：领取 → 串行执行。 */
-  const pollOnce = async (): Promise<void> => {
+  const adaptiveBackoff = options.pollIntervalMs === undefined;
+  const reclaimIntervalMs = Math.min(
+    DEFAULT_RECLAIM_INTERVAL_MS,
+    Math.max(pollIntervalMs, Math.floor(leaseDurationMs / 2)),
+  );
+  let lastReclaimAt = 0;
+
+  /** 单轮：领取 → 串行执行；返回本轮领取的任务数。 */
+  const pollOnce = async (): Promise<number> => {
+    let claimed = 0;
     // 串行执行时只领取即将执行的任务，避免批次尾部在本地等待中耗尽租约。
     for (let index = 0; index < claimLimit; index++) {
       if (stopped) break;
-      const [task] = await claimTasks(options.workerId, 1, leaseDurationMs, db);
+      const now = performance.now();
+      const shouldReclaim = lastReclaimAt === 0 ||
+        now - lastReclaimAt >= reclaimIntervalMs;
+      if (shouldReclaim) lastReclaimAt = now;
+      const [task] = await claimTasks(
+        options.workerId,
+        1,
+        leaseDurationMs,
+        db,
+        undefined,
+        { reclaimExpired: shouldReclaim },
+      );
       if (!task) break;
-      const promise = runTask(task);
+      claimed++;
+      const promise = runTask(task, now);
       inflight.add(promise);
       try {
         await promise;
@@ -255,19 +270,30 @@ export function startTaskWorker(
         inflight.delete(promise);
       }
     }
+    return claimed;
   };
 
   const loop = async (): Promise<void> => {
+    let currentIdleDelay = pollIntervalMs;
     // `runImmediately: false` 时先等待一个轮询周期，便于测试控制时序。
     if (options.runImmediately === false) await sleep(pollIntervalMs);
     while (!stopped) {
+      let claimed = 0;
       try {
-        await pollOnce();
+        claimed = await pollOnce();
       } catch (error) {
         logger.error("任务轮询失败", { err: error });
       }
       if (stopped) break;
-      await sleep(pollIntervalMs);
+      if (claimed > 0) {
+        currentIdleDelay = pollIntervalMs;
+      } else if (adaptiveBackoff) {
+        currentIdleDelay = Math.min(
+          MAX_IDLE_POLL_INTERVAL_MS,
+          Math.max(pollIntervalMs, currentIdleDelay * 2),
+        );
+      }
+      await sleep(currentIdleDelay);
     }
   };
 

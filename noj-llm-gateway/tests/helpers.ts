@@ -267,6 +267,7 @@ export const testConfig: GatewayConfig = {
   usageRetentionDays: 90,
   upstreamAllowedHosts: new Set(),
   providerQueueTimeoutMs: 60_000,
+  dbMaxConnections: 20,
   byokAllowedHosts: new Set(["api.byok.test"]),
 };
 

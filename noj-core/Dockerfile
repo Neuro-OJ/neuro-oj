@@ -68,8 +68,9 @@ COPY --from=builder --chown=noj:noj /build/drizzle/ /app/drizzle/
 COPY --from=builder --chown=noj:noj /build/data/ /app/data/
 
 # 确保数据子目录存在（Compose 会挂载匿名卷到 packages/storage）
+# 避免对已 --chown=noj:noj 的 /app/bin 等目录递归 chown -R，消除 ~200MB overlayfs copy-up 层。
 RUN mkdir -p /app/data/packages /app/data/storage \
-    && chown -R noj:noj /app
+    && chown noj:noj /app /app/data /app/data/packages /app/data/storage
 
 # deno compile 后 import.meta.dirname 指向临时解包目录，必须显式指定项目根/迁移目录
 ENV NOJ_PROJECT_ROOT=/app

@@ -221,11 +221,14 @@ export async function createComment(
  * @returns 评论列表，每条含评论、作者信息与点赞数。
  * @throws {NotFoundError} 帖子不存在或不可见时抛出。
  */
+const MAX_COMMENTS_LIMIT = 1000;
+
 export async function listComments(
   postId: string,
   viewerId?: string,
   moderator = false,
   scope?: CommunityScope,
+  options?: { limit?: number; offset?: number },
 ) {
   await getPost(postId, viewerId, moderator, scope);
   const db = communityDb(scope);
@@ -247,13 +250,20 @@ export async function listComments(
         : eq(communityComments.status, "published"),
     );
   }
+  const limit = Math.min(
+    Math.max(1, options?.limit ?? MAX_COMMENTS_LIMIT),
+    MAX_COMMENTS_LIMIT,
+  );
+  const offset = Math.max(0, options?.offset ?? 0);
   return db.select({
     comment: communityComments,
     author: authorProjection,
   }).from(communityComments).innerJoin(
     users,
     eq(users.id, communityComments.author_id),
-  ).where(and(...conditions)).orderBy(communityComments.created_at);
+  ).where(and(...conditions)).orderBy(communityComments.created_at)
+    .limit(limit)
+    .offset(offset);
 }
 
 /** 待审核评论列表（供管理后台审核队列），含所属帖子标题用于上下文。 */

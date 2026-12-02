@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   ForbiddenError,
@@ -23,7 +23,10 @@ import {
 } from "../../../access/contracts/actor.ts";
 import { loadWorkspaceTx } from "../../../access/policy.ts";
 import { loadPublicContestSecrecy } from "../../../contests/contracts/read.ts";
-import { verifyContestAccess } from "../../../access/contest-policy.ts";
+import {
+  loadDomainProblemProtection,
+  verifyContestAccess,
+} from "../../../access/contest-policy.ts";
 import {
   domainProblemReference,
   parseDomainProblemReference,
@@ -202,4 +205,121 @@ export async function resolveDomainProblemInWorkspace(
       workspace.domain.id,
     ),
   };
+}
+
+/**
+ * 批量解析同一工作空间内的多道题目引用（如题单保存最多 200 题），
+ * 用 3 次集合查询替代 N 次 `loadWorkspace` + 逐题查库，避免事务内持锁 N+1。
+ */
+export async function resolveDomainProblemsInWorkspace(
+  workspace: Awaited<ReturnType<typeof loadWorkspace>>,
+  references: readonly string[],
+  options: { executor: Executor },
+) {
+  if (references.length === 0) return [];
+  const executor = options.executor;
+  const parsedList = references.map((reference) =>
+    parseDomainProblemReference(reference)
+  );
+  const numbers = [...new Set(parsedList.map((p) => p.number))];
+  const sourceDomains = alias(domains, "source_domains");
+  const rows = await executor.select({
+    binding: domainProblemBindings,
+    problem: problems,
+    source: sourceDomains,
+  }).from(domainProblemBindings)
+    .innerJoin(problems, eq(problems.id, domainProblemBindings.problem_id))
+    .innerJoin(sourceDomains, eq(sourceDomains.id, problems.domain_id))
+    .where(and(
+      eq(domainProblemBindings.domain_id, workspace.domain.id),
+      inArray(problems.number, numbers),
+      isNull(domainProblemBindings.disabled_at),
+    ));
+
+  const bySlugNumber = new Map<string, (typeof rows)[number]>();
+  const byOwnNumber = new Map<number, (typeof rows)[number]>();
+  for (const row of rows) {
+    bySlugNumber.set(`${row.source.slug}:${row.problem.number}`, row);
+    if (row.problem.domain_id === workspace.domain.id) {
+      byOwnNumber.set(row.problem.number, row);
+    }
+  }
+
+  const matched = parsedList.map((parsed) => {
+    const row = parsed.sourceSlug
+      ? bySlugNumber.get(`${parsed.sourceSlug}:${parsed.number}`)
+      : byOwnNumber.get(parsed.number);
+    if (!row) throw new NotFoundError("域题库中不存在此题");
+    if (row.source.id !== workspace.domain.id) {
+      throw new NotFoundError("请先将题目独立复制到当前域");
+    }
+    if (!row.problem.latest_version_id) {
+      throw new NotFoundError("此题尚未发布");
+    }
+    return row;
+  });
+
+  const editable = workspace.platformAdmin ||
+    workspace.context.domainPermissions.has("problem:write_any");
+  if (!editable) {
+    const problemIds = [...new Set(matched.map((r) => r.problem.id))];
+    const protectionMap = await loadDomainProblemProtection(
+      workspace.domain.id,
+      problemIds,
+      executor,
+    );
+    for (const row of matched) {
+      const protection = protectionMap.get(row.problem.id);
+      if (protection && protection.length > 0) {
+        throw new ForbiddenError(
+          "此题受比赛保护，请在开赛后报名并从比赛入口作答",
+          "CONTEST_PROBLEM_RESTRICTED",
+          { contests: protection },
+        );
+      }
+    }
+  }
+
+  const answerVersionIds = matched.map((row) =>
+    row.problem.effective_version_mode === "exact"
+      ? row.problem.required_version_id
+      : row.problem.latest_version_id
+  );
+  const uniqueVersionIds = [
+    ...new Set(answerVersionIds.filter((id): id is string => !!id)),
+  ];
+  const versionRows = uniqueVersionIds.length > 0
+    ? await executor.select().from(problemVersions).where(
+      inArray(problemVersions.id, uniqueVersionIds),
+    )
+    : [];
+  const versionByKey = new Map(
+    versionRows.map((v) => [`${v.problem_id}\0${v.id}`, v]),
+  );
+
+  return matched.map((row, index) => {
+    const answerVersionId = answerVersionIds[index] ?? null;
+    const version = answerVersionId
+      ? versionByKey.get(`${row.problem.id}\0${answerVersionId}`)
+      : undefined;
+    if (!version) throw new NotFoundError("题目作答版本不可用");
+    return {
+      ...workspace,
+      ...row,
+      binding: {
+        ...row.binding,
+        effective_version_mode: row.problem.effective_version_mode as
+          | "any"
+          | "exact",
+        required_version_id: row.problem.required_version_id,
+      },
+      version,
+      answerVersionId,
+      reference: domainProblemReference(
+        { ...row.problem, domain_id: row.source.id },
+        row.source.slug,
+        workspace.domain.id,
+      ),
+    };
+  });
 }

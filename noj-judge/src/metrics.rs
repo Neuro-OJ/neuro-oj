@@ -5,7 +5,6 @@ use bollard::query_parameters::ListContainersOptionsBuilder;
 use bollard::Docker;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use tokio::fs;
 
 /// 内存指标快照。
 #[derive(Debug, Clone, Copy)]
@@ -88,18 +87,18 @@ pub async fn count_orphan_containers(docker: &Docker, instance_id: &str) -> usiz
         .unwrap_or(0)
 }
 
-pub async fn directory_stats(path: &Path, zip_only: bool) -> (usize, u64) {
+fn directory_stats_sync(path: &Path, zip_only: bool) -> (usize, u64) {
     let mut stack = vec![path.to_path_buf()];
     let mut files = 0usize;
     let mut bytes = 0u64;
     while let Some(current) = stack.pop() {
-        let mut entries = match fs::read_dir(&current).await {
+        let entries = match std::fs::read_dir(&current) {
             Ok(entries) => entries,
             Err(_) => continue,
         };
-        while let Ok(Some(entry)) = entries.next_entry().await {
+        for entry in entries.flatten() {
             let entry_path = entry.path();
-            match entry.metadata().await {
+            match entry.metadata() {
                 Ok(metadata) if metadata.is_dir() => stack.push(entry_path),
                 Ok(metadata)
                     if metadata.is_file()
@@ -114,6 +113,13 @@ pub async fn directory_stats(path: &Path, zip_only: bool) -> (usize, u64) {
         }
     }
     (files, bytes)
+}
+
+pub async fn directory_stats(path: &Path, zip_only: bool) -> (usize, u64) {
+    let root = path.to_path_buf();
+    tokio::task::spawn_blocking(move || directory_stats_sync(&root, zip_only))
+        .await
+        .unwrap_or((0, 0))
 }
 
 #[cfg(test)]

@@ -43,18 +43,10 @@ const key = computed(() => workspaceCacheKey(slug.value!, user.value?.id ?? null
 const { data, error, status, refresh } = await useAsyncData(key, () => api.detail(slug.value!, id.value));
 
 const contest = computed(() => data.value?.data ?? null);
-// ── 倒计时：只读 Date.now()，每秒重算（SSR 首帧不依赖本地时钟） ──
+// ── 倒计时：只读 Date.now()，每秒重算（SSR 首帧不依赖本地时钟；赛后或后台标签自动停表） ──
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
-onMounted(() => {
-  timer = setInterval(() => now.value = Date.now(), 1000);
-  focusClarificationsIfNeeded();
-});
-// 头部/外部链接带 `?tab=clarifications` 直达答疑区；路由复用同一组件时 query 变化也要响应。
-watch(() => route.query?.tab, () => focusClarificationsIfNeeded());
-onUnmounted(() => {
-  if (timer) clearInterval(timer);
-});
+let clockMounted = false;
 /**
  * 本地阶段：赛前 / 赛中 / 赛后只看 `start_time` / `end_time`。
  *
@@ -62,6 +54,36 @@ onUnmounted(() => {
  * 倒计时归零的那一刻，报名区、赛题区与作答入口会一起切到下一阶段。
  */
 const phase = computed(() => contestPhase(contest.value, now.value));
+function syncClock() {
+  const shouldTick = clockMounted && phase.value !== 'ended' &&
+    !(typeof document !== 'undefined' && document.hidden);
+  if (shouldTick && !timer) {
+    now.value = Date.now();
+    timer = setInterval(() => now.value = Date.now(), 1000);
+  } else if (!shouldTick && timer) {
+    clearInterval(timer);
+    timer = undefined;
+  }
+}
+watch(phase, syncClock);
+onMounted(() => {
+  clockMounted = true;
+  syncClock();
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', syncClock);
+  }
+  focusClarificationsIfNeeded();
+});
+// 头部/外部链接带 `?tab=clarifications` 直达答疑区；路由复用同一组件时 query 变化也要响应。
+watch(() => route.query?.tab, () => focusClarificationsIfNeeded());
+onUnmounted(() => {
+  clockMounted = false;
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', syncClock);
+  }
+  if (timer) clearInterval(timer);
+  timer = undefined;
+});
 /** 阶段或 revision 变化 → 立即重取一次事实（报名、公告、赛程）。 */
 watch(
   [phase, () => contest.value?.status, () => contest.value?.revision],
@@ -77,21 +99,25 @@ const countdownTarget = computed(() =>
 const countdown = computed(() => contestCountdown(countdownTarget.value, now.value));
 
 const contestType = computed(() => DOMAIN_CONTEST_TYPES.find((type) => type.value === contest.value?.type));
-const registration = computed(() => contest.value
-  ? contestRegistrationState({
-    isLoggedIn: isLoggedIn.value,
-    isRegistered: contest.value.is_registered === true,
-    status: phase.value,
-    canManage: contest.value.can_manage === true,
-  })
-  : null);
-const problemsState = computed(() => contest.value
-  ? contestProblemsState({
-    status: phase.value,
-    isRegistered: contest.value.is_registered === true,
-    canManage: contest.value.can_manage === true,
-  })
-  : null);
+const registration = computed(() =>
+  contest.value
+    ? contestRegistrationState({
+      isLoggedIn: isLoggedIn.value,
+      isRegistered: contest.value.is_registered === true,
+      status: phase.value,
+      canManage: contest.value.can_manage === true,
+    })
+    : null
+);
+const problemsState = computed(() =>
+  contest.value
+    ? contestProblemsState({
+      status: phase.value,
+      isRegistered: contest.value.is_registered === true,
+      canManage: contest.value.can_manage === true,
+    })
+    : null
+);
 
 /** 赛题只在「可见状态」下拉取；未开赛/未报名由后端 403，前端不先发请求。 */
 const problems = await useAsyncData(
@@ -195,8 +221,7 @@ const officialSolutions = await useOfficialSolutions(
   computed(() => phase.value === 'ended' && domain.value?.configuration.features.community !== false),
 );
 /** 该题是否有官方题解（用于列表里显示入口，没有就不显示死链）。 */
-const hasOfficialSolution = (problemId: string) =>
-  officialSolutions.forProblem(problemId).length > 0;
+const hasOfficialSolution = (problemId: string) => officialSolutions.forProblem(problemId).length > 0;
 /** 单篇直达，多篇落到赛题页选择。 */
 const officialSolutionLink = (problemId: string) => {
   const rows = officialSolutions.forProblem(problemId);
@@ -235,10 +260,12 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
             <span class="rounded border border-border px-2 py-0.5 font-medium text-text-secondary">
               {{ contestType?.label }}
             </span>
-            <span v-if="contest.secrecy_enabled" class="rounded border border-border px-2 py-0.5 font-medium text-text-secondary">
+            <span v-if="contest.secrecy_enabled"
+              class="rounded border border-border px-2 py-0.5 font-medium text-text-secondary">
               赛题保护
             </span>
-            <span v-if="contest.is_registered" class="inline-flex items-center gap-1.5 rounded border border-signal/30 bg-signal/10 px-2 py-0.5 font-semibold text-signal-deep">
+            <span v-if="contest.is_registered"
+              class="inline-flex items-center gap-1.5 rounded border border-signal/30 bg-signal/10 px-2 py-0.5 font-semibold text-signal-deep">
               <UIcon name="i-lucide-user-check" class="size-3.5" />
               已报名
             </span>
@@ -258,7 +285,8 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
                 variant="outline" size="sm" icon="i-lucide-settings-2">
                 管理比赛
               </UButton>
-              <UButton v-if="registration?.kind === 'registered' && problemsState === 'visible' && problems.data.value?.data.length"
+              <UButton
+                v-if="registration?.kind === 'registered' && problemsState === 'visible' && problems.data.value?.data.length"
                 :to="`/d/${slug}/contests/${id}/problems/${encodeURIComponent(problems.data.value.data[0]!.label)}`"
                 size="sm" icon="i-lucide-play">
                 进入赛题
@@ -403,7 +431,8 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
               <p class="mt-2 text-sm text-text-secondary">报名后可查看赛题</p>
               <p class="mt-1 text-xs text-text-muted">报名不收费，可随时在比赛结束前完成。</p>
             </div>
-            <UAlert v-else-if="problems.error.value" color="error" :title="extractApiError(problems.error.value).message"
+            <UAlert v-else-if="problems.error.value" color="error"
+              :title="extractApiError(problems.error.value).message"
               class="m-5">
               <template #actions>
                 <UButton @click="problems.refresh()">重试</UButton>
@@ -422,7 +451,8 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
                     {{ problem.label }}
                   </span>
                   <span class="min-w-0 flex-1">
-                    <span class="block break-words font-semibold text-text group-hover:text-primary">{{ problem.title }}</span>
+                    <span
+                      class="block break-words font-semibold text-text group-hover:text-primary">{{ problem.title }}</span>
                     <span class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                       <span class="font-mono">{{ problem.display_id }}</span>
                       <span>固定版本 V{{ problem.version ?? '—' }}</span>
@@ -469,7 +499,8 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
           </section>
 
           <!-- ── 公告 ──────────────────────────────────────────── -->
-          <section v-if="announcement.trim()" class="rounded-lg border border-info-text/25 bg-info-text/5 px-5 py-5 sm:px-6">
+          <section v-if="announcement.trim()"
+            class="rounded-lg border border-info-text/25 bg-info-text/5 px-5 py-5 sm:px-6">
             <h2 class="mb-3 flex items-center gap-2 text-sm font-semibold text-info-text">
               <UIcon name="i-lucide-megaphone" class="size-4" />
               比赛公告
@@ -545,7 +576,8 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
                 variant="outline" icon="i-lucide-settings-2" class="justify-start">
                 比赛管理
               </UButton>
-              <UButton v-if="registration?.kind === 'registered' && problemsState === 'visible' && problems.data.value?.data.length"
+              <UButton
+                v-if="registration?.kind === 'registered' && problemsState === 'visible' && problems.data.value?.data.length"
                 :to="`/d/${slug}/contests/${id}/problems/${encodeURIComponent(problems.data.value.data[0]!.label)}`"
                 color="neutral" variant="outline" icon="i-lucide-play" class="justify-start">
                 第一题：{{ problems.data.value.data[0]!.label }}

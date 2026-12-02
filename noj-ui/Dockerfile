@@ -58,8 +58,8 @@ WORKDIR /app
 # 创建非 root 用户
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin noj
 
-COPY --from=builder --chown=noj:noj /build/dist/noj-ui /app/noj-ui
-RUN chmod +x /app/noj-ui
+# 直接在 COPY 时设置权限，避免后续 RUN chmod +x 触发 ~120MB overlayfs copy-up 重复层。
+COPY --from=builder --chown=noj:noj --chmod=755 /build/dist/noj-ui /app/noj-ui
 
 USER noj
 

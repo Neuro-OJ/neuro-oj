@@ -29,8 +29,9 @@ systemRouter.route("/", emailDelivery);
 // 明确白名单，禁止将完整系统设置暴露给匿名访客。
 // 2026-09-23：改读 legal_* 键（data_policy_* 已迁移），响应结构保持兼容。
 // 2026-09-25 评审：`deployment` 恢复为"部署补充说明"（此前误取处理者名称）。
-systemRouter.get("/data-policy", (c) =>
-  c.json({
+systemRouter.get("/data-policy", (c) => {
+  c.header("Cache-Control", "public, max-age=60");
+  return c.json({
     data: {
       contact: publicLegalText("legal_contact", "data_policy_contact"),
       deployment: publicLegalText(
@@ -38,7 +39,8 @@ systemRouter.get("/data-policy", (c) =>
         "data_policy_deployment",
       ),
     },
-  }));
+  });
+});
 
 /**
  * 站点元信息（公开）：备案信息、第三方服务清单、个人信息处理者与后端构建身份。
@@ -52,8 +54,9 @@ systemRouter.get("/data-policy", (c) =>
  *
  * GET /api/v1/site/meta
  */
-systemRouter.get("/site/meta", (c) =>
-  c.json({
+systemRouter.get("/site/meta", (c) => {
+  c.header("Cache-Control", "public, max-age=60");
+  return c.json({
     data: {
       icp_number: String(getSetting("legal_icp_number")?.value ?? ""),
       icp_url: String(getSetting("legal_icp_url")?.value ?? ""),
@@ -68,4 +71,5 @@ systemRouter.get("/site/meta", (c) =>
       ),
       build: getBuildInfo(),
     },
-  }));
+  });
+});

@@ -11,6 +11,7 @@ use anyhow::{bail, Context, Result};
 use bollard::Docker;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::Notify;
 use tracing::{error, info, warn};
 
 use crate::metrics::JudgeMetrics;
@@ -56,11 +57,24 @@ pub struct HttpProgressSink {
     pub lease_id: String,
     pub lease_token: String,
     pub cancelled: Arc<AtomicBool>,
+    pub cancel_notify: Arc<Notify>,
 }
 
 impl HttpProgressSink {
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Relaxed)
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    /// 事件驱动等待取消信号，消除 25ms 定时轮询。
+    pub async fn wait_cancelled(&self) {
+        loop {
+            // 先注册通知再检查原子标志，避免检查与挂起之间丢唤醒。
+            let notified = self.cancel_notify.notified();
+            if self.is_cancelled() {
+                return;
+            }
+            notified.await;
+        }
     }
 
     pub async fn report_progress(&self, payload: &Value) {
@@ -151,12 +165,14 @@ pub struct HeartbeatRequest {
     pub active_lease_ids: Vec<String>,
 }
 
+type ActiveLeaseEntry = (Arc<AtomicBool>, Arc<Notify>);
+
 /// 进程内热更新控制态：存放远程配置与在途租约取消标志。
 #[derive(Clone)]
 pub struct DynamicRuntimeControl {
     local_max_concurrent: usize,
     desired: Arc<RwLock<DesiredConfig>>,
-    active_leases: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    active_leases: Arc<Mutex<HashMap<String, ActiveLeaseEntry>>>,
 }
 
 impl DynamicRuntimeControl {
@@ -227,11 +243,19 @@ impl DynamicRuntimeControl {
     }
 
     pub fn register_lease(&self, lease_id: &str) -> Arc<AtomicBool> {
+        self.register_lease_with_notify(lease_id).0
+    }
+
+    pub fn register_lease_with_notify(&self, lease_id: &str) -> (Arc<AtomicBool>, Arc<Notify>) {
         let flag = Arc::new(AtomicBool::new(false));
+        let notify = Arc::new(Notify::new());
         if let Ok(mut map) = self.active_leases.lock() {
-            map.insert(lease_id.to_string(), Arc::clone(&flag));
+            map.insert(
+                lease_id.to_string(),
+                (Arc::clone(&flag), Arc::clone(&notify)),
+            );
         }
-        flag
+        (flag, notify)
     }
 
     pub fn unregister_lease(&self, lease_id: &str) {
@@ -257,8 +281,9 @@ impl DynamicRuntimeControl {
         }
         if let Ok(map) = self.active_leases.lock() {
             for id in cancelled_ids {
-                if let Some(flag) = map.get(id) {
-                    flag.store(true, Ordering::Relaxed);
+                if let Some((flag, notify)) = map.get(id) {
+                    flag.store(true, Ordering::Release);
+                    notify.notify_waiters();
                 }
             }
         }
@@ -648,6 +673,29 @@ mod tests {
         assert!(flag.load(Ordering::Relaxed));
         ctrl.unregister_lease("lease-1");
         assert!(ctrl.active_lease_ids().is_empty());
+    }
+
+    #[tokio::test]
+    async fn progress_sink_wait_cancelled_wakes_via_notify() {
+        let ctrl = DynamicRuntimeControl::new(1);
+        let (flag, notify) = ctrl.register_lease_with_notify("lease-notify");
+        let client = AgentClient::new("http://127.0.0.1:9", "tok").unwrap();
+        let sink = HttpProgressSink {
+            client,
+            lease_id: "lease-notify".to_string(),
+            lease_token: "lease-tok".to_string(),
+            cancelled: flag,
+            cancel_notify: notify,
+        };
+        let waiter = tokio::spawn(async move {
+            sink.wait_cancelled().await;
+        });
+        tokio::task::yield_now().await;
+        ctrl.mark_cancelled(&["lease-notify".to_string()]);
+        tokio::time::timeout(Duration::from_millis(200), waiter)
+            .await
+            .expect("wait_cancelled 应在 mark_cancelled 后立即唤醒")
+            .unwrap();
     }
 
     #[tokio::test]

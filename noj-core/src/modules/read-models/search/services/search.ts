@@ -13,12 +13,12 @@ import {
 
 // 保护期只允许标题匹配；正文不参与命中、排名或摘要，时间边界实时查询。
 function protectedProblem(ctx: SearchPermissionContext) {
-  return sql`entity_type='problem' AND ${
+  return sql`(entity_type='problem' AND ${
     unendedPublicContestForProblem(
       sql`search_entries.entity_id`,
       sql`${ctx.domainId ?? DEFAULT_DOMAIN_ID}`,
     )
-  }`;
+  })`;
 }
 function safeBodyFor(ctx: SearchPermissionContext) {
   return sql`CASE WHEN ${
@@ -81,6 +81,54 @@ export interface FlatResult {
   took_ms: number;
 }
 
+function matchConditionForType(
+  type: string | undefined,
+  q: string,
+  likeQ: string,
+  ctx: SearchPermissionContext,
+) {
+  const tsq = sql`websearch_to_tsquery('simple', ${q})`;
+  const problemMatch = sql`(
+    to_tsvector('simple', title) @@ ${tsq}
+    OR title ILIKE ${likeQ} ESCAPE '\\'
+    OR (NOT ${protectedProblem(ctx)} AND (
+      search_vector @@ ${tsq}
+      OR body ILIKE ${likeQ} ESCAPE '\\'
+    ))
+  )`;
+  const contestBody =
+    sql`coalesce((SELECT c.description FROM contests c WHERE c.id = search_entries.entity_id), '')`;
+  const contestMatch = sql`(
+    to_tsvector('simple', title || ' ' || ${contestBody}) @@ ${tsq}
+    OR title ILIKE ${likeQ} ESCAPE '\\'
+    OR ${contestBody} ILIKE ${likeQ} ESCAPE '\\'
+  )`;
+  const standardMatch = sql`(
+    search_vector @@ ${tsq}
+    OR title ILIKE ${likeQ} ESCAPE '\\'
+    OR body ILIKE ${likeQ} ESCAPE '\\'
+  )`;
+
+  if (type === "problem") return problemMatch;
+  if (type === "contest") return contestMatch;
+  if (type) return standardMatch;
+  return sql`(
+    (entity_type = 'problem' AND ${problemMatch})
+    OR (entity_type = 'contest' AND ${contestMatch})
+    OR (entity_type NOT IN ('problem', 'contest') AND ${standardMatch})
+  )`;
+}
+
+function rankVectorForType(
+  type: string | undefined,
+  ctx: SearchPermissionContext,
+) {
+  if (type && type !== "problem" && type !== "contest") {
+    return sql`search_vector`;
+  }
+  return safeVectorFor(ctx);
+}
+
 export async function searchGrouped(params: {
   q: string;
   types: string[];
@@ -89,57 +137,64 @@ export async function searchGrouped(params: {
 }): Promise<GroupedResult> {
   const db = getDb();
   const { q, types, perType, ctx } = params;
-  const safeBody = safeBodyFor(ctx), safeVector = safeVectorFor(ctx);
   const likeQ = `%${escapeLikePattern(q)}%`;
   const start = performance.now();
-  const groups: GroupedResult["groups"] = {};
 
-  for (const type of types) {
-    const rows = await db.execute<{
-      id: string;
-      entity_type: string;
-      entity_id: string;
-      title: string;
-      rank: number | null;
-      highlight: string;
-      metadata: Record<string, unknown>;
-    }>(sql`
-      SELECT id, entity_type, entity_id, title,
-        ts_rank(${safeVector}, websearch_to_tsquery('simple', ${q})) AS rank,
-        ts_headline('simple', title, websearch_to_tsquery('simple', ${q}),
-          'StartSel=[[HIGHLIGHT]], StopSel=[[/HIGHLIGHT]], MaxWords=20, MinWords=5'
-        ) AS highlight,
-        ${safeMetadata(ctx)} AS metadata
-      FROM search_entries
-      WHERE entity_type = ${type}
-        AND is_active = true
-        AND (
-          ${safeVector} @@ websearch_to_tsquery('simple', ${q})
-          OR title ILIKE ${likeQ} ESCAPE '\\'
-          OR ${safeBody} ILIKE ${likeQ} ESCAPE '\\'
+  const entries = await Promise.all(
+    types.map(async (type) => {
+      const rankVector = rankVectorForType(type, ctx);
+      const matchWhere = matchConditionForType(type, q, likeQ, ctx);
+      const rows = await db.execute<{
+        id: string;
+        entity_type: string;
+        entity_id: string;
+        title: string;
+        rank: number | null;
+        highlight: string;
+        metadata: Record<string, unknown>;
+      }>(sql`
+        WITH matched AS (
+          SELECT id, entity_type, entity_id, title, metadata, updated_at,
+            ts_rank(${rankVector}, websearch_to_tsquery('simple', ${q})) AS rank
+          FROM search_entries
+          WHERE entity_type = ${type}
+            AND is_active = true
+            AND ${matchWhere}
+            AND ${permissionWhere(ctx)}
+            AND ${currentSearchResourceWhere(ctx)}
+            AND ${communityVisibilityWhere(ctx)}
+            AND ${notGatedContestContentWhere(ctx)}
+          ORDER BY rank DESC NULLS LAST, updated_at DESC
+          LIMIT ${perType + 1}
         )
-        AND ${permissionWhere(ctx)}
-        AND ${currentSearchResourceWhere(ctx)}
-        AND ${communityVisibilityWhere(ctx)}
-        AND ${notGatedContestContentWhere(ctx)}
+        SELECT search_entries.id, search_entries.entity_type, search_entries.entity_id,
+          search_entries.title, search_entries.rank,
+          ts_headline('simple', search_entries.title, websearch_to_tsquery('simple', ${q}),
+            'StartSel=[[HIGHLIGHT]], StopSel=[[/HIGHLIGHT]], MaxWords=20, MinWords=5'
+          ) AS highlight,
+          ${safeMetadata(ctx)} AS metadata
+        FROM matched AS search_entries
+        ORDER BY search_entries.rank DESC NULLS LAST, search_entries.updated_at DESC
+      `);
+      const resultRows = unwrapRows<typeof rows[number]>(rows as never);
+      return [
+        type,
+        {
+          items: resultRows.slice(0, perType).map((r) => ({
+            entity_type: r.entity_type,
+            entity_id: r.entity_id,
+            title: r.title,
+            highlight: r.highlight,
+            rank: r.rank ?? 0,
+            metadata: r.metadata ?? {},
+          })),
+          has_more: resultRows.length > perType,
+        },
+      ] as const;
+    }),
+  );
 
-      ORDER BY rank DESC NULLS LAST, updated_at DESC
-      LIMIT ${perType + 1}
-    `);
-    const resultRows = unwrapRows<typeof rows[number]>(rows as never);
-    groups[type] = {
-      items: resultRows.slice(0, perType).map((r) => ({
-        entity_type: r.entity_type,
-        entity_id: r.entity_id,
-        title: r.title,
-        highlight: r.highlight,
-        rank: r.rank ?? 0,
-        metadata: r.metadata ?? {},
-      })),
-      has_more: resultRows.length > perType,
-    };
-  }
-
+  const groups: GroupedResult["groups"] = Object.fromEntries(entries);
   return { groups, took_ms: Math.round(performance.now() - start) };
 }
 
@@ -152,8 +207,13 @@ export async function searchFlat(params: {
 }): Promise<FlatResult> {
   const db = getDb();
   const { q, type, page, perPage, ctx } = params;
-  const safeBody = safeBodyFor(ctx), safeVector = safeVectorFor(ctx);
-  const likeQ = `%${escapeLikePattern(q)}%`;
+  const rankVector = rankVectorForType(type, ctx);
+  const matchWhere = matchConditionForType(
+    type,
+    q,
+    `%${escapeLikePattern(q)}%`,
+    ctx,
+  );
   const offset = (page - 1) * perPage;
   const start = performance.now();
 
@@ -166,27 +226,28 @@ export async function searchFlat(params: {
     highlight: string;
     metadata: Record<string, unknown>;
   }>(sql`
-    SELECT id, entity_type, entity_id, title,
-      ts_rank(${safeVector}, websearch_to_tsquery('simple', ${q})) AS rank,
-      ts_headline('simple', title, websearch_to_tsquery('simple', ${q}),
+    WITH matched AS (
+      SELECT id, entity_type, entity_id, title, metadata, updated_at,
+        ts_rank(${rankVector}, websearch_to_tsquery('simple', ${q})) AS rank
+      FROM search_entries
+      WHERE is_active = true
+        ${type ? sql`AND entity_type = ${type}` : sql``}
+        AND ${matchWhere}
+        AND ${permissionWhere(ctx)}
+        AND ${currentSearchResourceWhere(ctx)}
+        AND ${communityVisibilityWhere(ctx)}
+        AND ${notGatedContestContentWhere(ctx)}
+      ORDER BY rank DESC NULLS LAST, updated_at DESC
+      LIMIT ${perPage + 1} OFFSET ${offset}
+    )
+    SELECT search_entries.id, search_entries.entity_type, search_entries.entity_id,
+      search_entries.title, search_entries.rank,
+      ts_headline('simple', search_entries.title, websearch_to_tsquery('simple', ${q}),
         'StartSel=[[HIGHLIGHT]], StopSel=[[/HIGHLIGHT]], MaxWords=20, MinWords=5'
       ) AS highlight,
       ${safeMetadata(ctx)} AS metadata
-    FROM search_entries
-    WHERE is_active = true
-      AND (
-        ${safeVector} @@ websearch_to_tsquery('simple', ${q})
-        OR title ILIKE ${likeQ} ESCAPE '\\'
-        OR ${safeBody} ILIKE ${likeQ} ESCAPE '\\'
-      )
-      AND ${permissionWhere(ctx)}
-      AND ${currentSearchResourceWhere(ctx)}
-      AND ${communityVisibilityWhere(ctx)}
-      AND ${notGatedContestContentWhere(ctx)}
-
-      ${type ? sql`AND entity_type = ${type}` : sql``}
-    ORDER BY rank DESC NULLS LAST, updated_at DESC
-    LIMIT ${perPage + 1} OFFSET ${offset}
+    FROM matched AS search_entries
+    ORDER BY search_entries.rank DESC NULLS LAST, search_entries.updated_at DESC
   `);
   const resultRows = unwrapRows<typeof rows[number]>(rows as never);
 

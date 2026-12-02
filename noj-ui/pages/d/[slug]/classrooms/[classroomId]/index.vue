@@ -13,16 +13,17 @@ const actor = useState<{ id: string } | null>('auth:user', () => null);
 const page = ref(1);
 const id = computed(() => String(route.params.classroomId));
 
-const room = await useAsyncData(
-  () => educationCacheKey(slug.value!, actor.value?.id ?? null, id.value),
-  () => education.classroom(slug.value!, id.value),
-);
-
-const tasks = await useAsyncData(
-  () => educationCacheKey(slug.value!, actor.value?.id ?? null, id.value, 'tasks', page.value),
-  () => education.assignments(slug.value!, id.value, page.value),
-  { watch: [page] },
-);
+const [room, tasks] = await Promise.all([
+  useAsyncData(
+    () => educationCacheKey(slug.value!, actor.value?.id ?? null, id.value),
+    () => education.classroom(slug.value!, id.value),
+  ),
+  useAsyncData(
+    () => educationCacheKey(slug.value!, actor.value?.id ?? null, id.value, 'tasks', page.value),
+    () => education.assignments(slug.value!, id.value, page.value),
+    { watch: [page] },
+  ),
+]);
 
 const isCoach = computed(() => {
   const r = room.data.value?.data;
@@ -101,9 +102,11 @@ useSeoMeta({ title: () => room.data.value?.data.name ?? '班级概览' });
         </UCard>
 
         <!-- 班级状态与学情统计栏 -->
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-bg-panel px-4 py-3 text-sm">
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-bg-panel px-4 py-3 text-sm">
           <div class="flex flex-wrap items-center gap-2">
-            <UBadge :color="room.data.value?.data.status === 'archived' ? 'neutral' : 'success'" variant="subtle" size="sm">
+            <UBadge :color="room.data.value?.data.status === 'archived' ? 'neutral' : 'success'" variant="subtle"
+              size="sm">
               {{ room.data.value?.data.status === 'archived' ? '已归档' : '正常教学' }}
             </UBadge>
             <UBadge v-if="room.data.value?.data.stage_tag" variant="subtle" size="sm">
@@ -204,7 +207,8 @@ useSeoMeta({ title: () => room.data.value?.data.name ?? '班级概览' });
         </div>
 
         <template #empty>
-          <div class="flex flex-col items-center justify-center rounded-md border border-dashed border-border bg-bg-panel py-12 px-4 text-center">
+          <div
+            class="flex flex-col items-center justify-center rounded-md border border-dashed border-border bg-bg-panel py-12 px-4 text-center">
             <div class="flex size-12 items-center justify-center rounded-full bg-primary-bg text-primary mb-3">
               <UIcon name="i-lucide-clipboard-plus" class="size-6" />
             </div>
@@ -235,7 +239,8 @@ useSeoMeta({ title: () => room.data.value?.data.name ?? '班级概览' });
           <UButton :disabled="page <= 1" variant="outline" color="neutral" size="sm" @click="page--">
             上一页
           </UButton>
-          <UButton :disabled="(tasks.data.value?.data.length ?? 0) < 50" variant="outline" color="neutral" size="sm" @click="page++">
+          <UButton :disabled="(tasks.data.value?.data.length ?? 0) < 50" variant="outline" color="neutral" size="sm"
+            @click="page++">
             下一页
           </UButton>
         </div>

@@ -27,23 +27,35 @@ const { slug, domain, refresh } = useWorkspace();
 const { user, isLoggedIn } = useAuth();
 const workspace = useWorkspaceApi(), { toast } = useToast();
 const joining = ref(false), reason = ref('');
+type HomeViewSections = Pick<
+  BffEnvelope['sections'],
+  'announcements' | 'dashboard' | 'activity' | 'checkin' | 'problems' | 'contests' | 'trainings'
+>;
 const homeKey = computed(() => `domain-home:${slug.value}:${user.value?.id ?? null}`);
-const homeCache = useState<{ key: string; data: BffEnvelope } | null>('domain-home-cache', () => null);
 const { data: view, error: viewError, status: viewStatus, refresh: refreshView } = await useAsyncData(
   homeKey,
-  async () => {
-    if (homeCache.value?.key === homeKey.value) return homeCache.value.data;
+  async (): Promise<{ sections: HomeViewSections }> => {
     const result = await useApi().api.get<BffEnvelope>(
       `/api/bff/v1/domains/${encodeURIComponent(slug.value!)}/home`,
       { silent: true },
     );
-    homeCache.value = { key: homeKey.value, data: result };
-    return result;
+    // 仅保留首页实际消费的 7 个分区进入 SSR payload，避免重复序列化 workspace/viewer 及全局布局分区。
+    return {
+      sections: {
+        announcements: result.sections.announcements,
+        dashboard: result.sections.dashboard,
+        activity: result.sections.activity,
+        checkin: result.sections.checkin,
+        problems: result.sections.problems,
+        contests: result.sections.contests,
+        trainings: result.sections.trainings,
+      },
+    };
   },
   { dedupe: 'defer' },
 );
-const section = <T>(name: keyof BffEnvelope['sections']) => view.value?.sections[name]?.data as T | undefined;
-const sectionError = (name: keyof BffEnvelope['sections']) => view.value?.sections[name]?.error;
+const section = <T>(name: keyof HomeViewSections) => view.value?.sections[name]?.data as T | undefined;
+const sectionError = (name: keyof HomeViewSections) => view.value?.sections[name]?.error;
 const announcements = computed(() => (section<{ data: AnnouncementSummary[] }>('announcements')?.data ?? undefined));
 const dashboard = computed(() => section<{ data: EducationDashboardData }>('dashboard'));
 const activity = computed(() => section<HomeActivity>('activity'));

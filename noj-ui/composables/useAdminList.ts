@@ -13,7 +13,7 @@
  * ```
  */
 
-import { ref } from 'vue';
+import { getCurrentScope, onScopeDispose, ref } from 'vue';
 import type { MaybeRefOrGetter, Ref } from 'vue';
 import { extractApiError } from '~/utils/server/apiError';
 import { usePolling } from '~/composables/usePolling';
@@ -109,6 +109,15 @@ export function useAdminList<T = Record<string, unknown>>(
 
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let requestVersion = 0;
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      if (searchTimer) {
+        clearTimeout(searchTimer);
+        searchTimer = undefined;
+      }
+    });
+  }
 
   /** 同步状态到 URL Query */
   function syncQueryToUrl(page: number, kw: string) {

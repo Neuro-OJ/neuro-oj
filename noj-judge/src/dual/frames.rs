@@ -7,12 +7,12 @@ use bollard::container::LogOutput;
 use serde_json::Value;
 use tracing::{debug, warn};
 
-use super::config::append_capped;
+use super::config::LogSink;
 use super::payload::ResultPayload;
-use super::pipe::{forward_frame, PipeWriteOutcome};
+use super::pipe::{forward_raw_frame, PipeWriteOutcome};
 use super::protocol::{
-    frame_type, EvaluatorLine, LineParser, FRAME_CALL, FRAME_CAPABILITY, FRAME_CAP_REG,
-    FRAME_ERROR, FRAME_LOG, FRAME_READY, FRAME_RESULT, FRAME_SHUTDOWN, RESULT_MARKER,
+    frame_type, LineParser, ParsedLine, FRAME_CALL, FRAME_CAPABILITY, FRAME_CAP_REG, FRAME_ERROR,
+    FRAME_LOG, FRAME_READY, FRAME_RESULT, FRAME_SHUTDOWN, RESULT_MARKER,
 };
 use super::tracker::InFlightTracker;
 
@@ -24,15 +24,14 @@ use super::tracker::InFlightTracker;
 /// 合法结果会因「已见标记但无 payload」被误判为 SystemError（提交丢分）。
 ///
 /// 幂等：`drain_remaining()` 会清空缓冲，重复调用不再产生内容。
-pub(crate) fn drain_eval_tail(
+pub(crate) fn drain_eval_tail<L: LogSink>(
     parser: &mut LineParser,
-    stdout_full: &mut String,
+    stdout_full: &mut L,
     result_payload: &mut ResultPayload,
 ) {
-    for line in parser.drain_remaining() {
-        if let EvaluatorLine::Unknown(s) = line {
-            append_capped(stdout_full, &s);
-            append_capped(stdout_full, "\n");
+    for line in parser.drain_remaining_with_raw() {
+        if let ParsedLine::Unknown(s) = line {
+            stdout_full.push_line(&s);
             // 仅在「已见标记」时吸收为候选（候选有界，见 ResultPayload）
             result_payload.push_line(&s);
         }
@@ -45,10 +44,10 @@ pub(crate) fn drain_eval_tail(
 /// 表示 Solution stdin 已死（写入超时/EPIPE），调用方应立即把 Solution 流标记为
 /// 结束（VULN-16），不得继续尝试写入。真实错误仍为 `Err`。
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn handle_eval_chunk(
+pub(crate) async fn handle_eval_chunk<E: LogSink, O: LogSink>(
     parser: &mut LineParser,
-    stderr_buf: &mut String,
-    stdout_full: &mut String,
+    stderr_buf: &mut E,
+    stdout_full: &mut O,
     sol_input: &mut std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send + Unpin>>,
     result_payload: &mut ResultPayload,
     tracker: &mut InFlightTracker,
@@ -62,23 +61,22 @@ pub(crate) async fn handle_eval_chunk(
 
     if is_err {
         let s = String::from_utf8_lossy(&data);
-        append_capped(stderr_buf, &s);
+        stderr_buf.push_str(&s);
         // Evaluator stderr 透传到日志（诊断用）
         debug!("[eval-stderr] {}", s);
         return Ok(true);
     }
 
-    // stdout: feed 到 LineParser
-    let lines = parser.feed(&data);
+    // stdout: feed 到 LineParser（单遍游标切分 + 保留原始 JSON 行，避免转发时二次序列化）
+    let lines = parser.feed_with_raw(&data);
     for line in lines {
         match line {
-            EvaluatorLine::ResultMarker => {
+            ParsedLine::ResultMarker => {
                 // NOJ-160：标记进入「等待候选」状态，跨 chunk 保持。
                 result_payload.on_marker();
-                append_capped(stdout_full, RESULT_MARKER);
-                append_capped(stdout_full, "\n");
+                stdout_full.push_line(RESULT_MARKER);
             }
-            EvaluatorLine::Frame(v) => {
+            ParsedLine::Frame { raw, value: v } => {
                 // 协议帧处理：
                 // - call 帧：evaluator → solution 的函数调用，登记调用级超时后原样转发
                 // - cap_reg 帧：judge 与 evaluator 的私有协议（capability 默认超时上报），不转发
@@ -86,9 +84,9 @@ pub(crate) async fn handle_eval_chunk(
                 // 其他类型（log 等）记录但不转发
                 match frame_type(&v) {
                     Some(FRAME_CALL) => {
-                        // 登记调用级超时（缺省回退题目级默认），原样转发
+                        // 登记调用级超时（缺省回退题目级默认），原样转发原始 NDJSON 行
                         tracker.on_call_frame(&v, Instant::now());
-                        if forward_frame(sol_input, &v).await? == PipeWriteOutcome::PeerGone {
+                        if forward_raw_frame(sol_input, &raw).await? == PipeWriteOutcome::PeerGone {
                             return Ok(false);
                         }
                     }
@@ -101,7 +99,8 @@ pub(crate) async fn handle_eval_chunk(
                         // capability 响应帧：命中则转发给 solution，迟到/未知丢弃
                         if let Some(id) = v.get("id").and_then(Value::as_str) {
                             if tracker.resolve_response(id, Instant::now()) {
-                                if forward_frame(sol_input, &v).await? == PipeWriteOutcome::PeerGone
+                                if forward_raw_frame(sol_input, &raw).await?
+                                    == PipeWriteOutcome::PeerGone
                                 {
                                     return Ok(false);
                                 }
@@ -117,15 +116,12 @@ pub(crate) async fn handle_eval_chunk(
                         warn!("丢弃未知 type 的 evaluator 帧: {}", v);
                     }
                 }
-                // 记录所有帧到 stdout 全文（供结果展示）
-                let s = v.to_string();
-                append_capped(stdout_full, &s);
-                append_capped(stdout_full, "\n");
+                // 记录所有帧到 stdout 全文（复用原始行，免去 v.to_string() 重序列化）
+                stdout_full.push_line(&raw);
             }
-            EvaluatorLine::Unknown(s) => {
+            ParsedLine::Unknown(s) => {
                 // 普通 evaluate.py 输出，丢弃
-                append_capped(stdout_full, &s);
-                append_capped(stdout_full, "\n");
+                stdout_full.push_line(&s);
                 // Issue #654：标记后的非空行**全部**作为候选保留（有界），
                 // 由解析阶段依次尝试；只留首行会让噪声行吞掉真结果。
                 result_payload.push_line(&s);
@@ -157,9 +153,9 @@ pub(crate) async fn handle_sol_chunk(
         _ => return Ok(true),
     };
 
-    let lines = parser.feed(&data);
+    let lines = parser.feed_with_raw(&data);
     for line in lines {
-        if let EvaluatorLine::Frame(v) = line {
+        if let ParsedLine::Frame { raw, value: v } = line {
             // ready 之前只接受 ready 帧，其余忽略（防御）
             if !*solution_ready {
                 if frame_type(&v) == Some(FRAME_READY) {
@@ -169,9 +165,9 @@ pub(crate) async fn handle_sol_chunk(
             }
             match frame_type(&v) {
                 Some(FRAME_CAPABILITY) => {
-                    // solution 请求 capability：查注册超时登记后转发 evaluator
+                    // solution 请求 capability：查注册超时登记后原样转发 evaluator
                     tracker.on_capability_frame(&v, Instant::now());
-                    if forward_frame(eval_input, &v).await? == PipeWriteOutcome::PeerGone {
+                    if forward_raw_frame(eval_input, &raw).await? == PipeWriteOutcome::PeerGone {
                         return Ok(false);
                     }
                 }
@@ -179,7 +175,9 @@ pub(crate) async fn handle_sol_chunk(
                     // call 响应帧（evaluator 等待）：命中则转发，迟到/未知丢弃
                     if let Some(id) = v.get("id").and_then(Value::as_str) {
                         if tracker.resolve_response(id, Instant::now()) {
-                            if forward_frame(eval_input, &v).await? == PipeWriteOutcome::PeerGone {
+                            if forward_raw_frame(eval_input, &raw).await?
+                                == PipeWriteOutcome::PeerGone
+                            {
                                 return Ok(false);
                             }
                         } else {
@@ -189,7 +187,8 @@ pub(crate) async fn handle_sol_chunk(
                 }
                 Some(FRAME_LOG) => {
                     if tracker.allow_solution_log(&v) {
-                        if forward_frame(eval_input, &v).await? == PipeWriteOutcome::PeerGone {
+                        if forward_raw_frame(eval_input, &raw).await? == PipeWriteOutcome::PeerGone
+                        {
                             return Ok(false);
                         }
                     } else {
@@ -197,7 +196,7 @@ pub(crate) async fn handle_sol_chunk(
                     }
                 }
                 Some(FRAME_SHUTDOWN) => {
-                    if forward_frame(eval_input, &v).await? == PipeWriteOutcome::PeerGone {
+                    if forward_raw_frame(eval_input, &raw).await? == PipeWriteOutcome::PeerGone {
                         return Ok(false);
                     }
                 }

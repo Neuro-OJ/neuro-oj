@@ -166,11 +166,13 @@ function prepareUpstreamRequestBody(
   };
 }
 
+const textEncoder = new TextEncoder();
+
 /** 计算字符串 SHA-256 的十六进制摘要，用于用量审计的 prompt 哈希。 */
 async function sha256Hex(input: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(input),
+    textEncoder.encode(input),
   );
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0"))
     .join("");
@@ -226,6 +228,8 @@ interface StreamingResponseOptions {
   response: Response;
   payload: Awaited<ReturnType<typeof verifyEvalToken>>;
   body: ChatCompletionRequest;
+  messagesJson: string;
+  getPromptHash: () => Promise<string>;
   callId: string;
   startedAt: number;
   promptTokens: number;
@@ -255,6 +259,8 @@ async function createStreamingResponse(
     response,
     payload,
     body,
+    messagesJson,
+    getPromptHash,
     callId,
     startedAt,
     promptTokens,
@@ -297,6 +303,7 @@ async function createStreamingResponse(
       provider_id: payload.provider_id,
       model: upstreamModel,
       request_messages: body.messages,
+      request_messages_json: messagesJson,
       request_params: pickParams(body, aliasForAudit),
       prompt_tokens: billed.promptTokens,
       completion_tokens: billed.completionTokens,
@@ -308,7 +315,7 @@ async function createStreamingResponse(
       latency_ms: Date.now() - startedAt,
       status,
       error_code: errorCode,
-      prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
+      prompt_hash: await getPromptHash(),
       created_at: new Date().toISOString(),
     };
   };
@@ -515,27 +522,32 @@ export function createLlmRouter(deps: LlmDeps): Hono {
     const clientIp = c.req.header("x-forwarded-for") ?? "unknown";
     try {
       const ipKey = evalTokenIpSetKey(payload);
-      const added = await deps.redis.sadd(ipKey, clientIp);
-      if (added === 0) {
-        const ipCount = await deps.redis.scard(ipKey);
-        if (ipCount > 1) {
-          // 走结构化 logger 而非 console.warn：submission_id / client_ip
-          // 由统一脱敏层处理（生产截断 *_id、隐藏 client_ip），
-          // 手写模板字符串会绕过脱敏把明文 id 与 IP 写进日志文件。
-          logger.warn(
-            "eval_token 多来源 IP 调用: submission={submission_id} ip={client_ip} ips={ips}",
-            {
-              domain_id: payload.domain_id,
-              submission_id: payload.submission_id,
-              attempt_id: payload.attempt_id ?? null,
-              problem_version_id: payload.problem_version_id ?? null,
-              client_ip: clientIp,
-              ips: ipCount,
-            },
-          );
-        }
+      let ipCount = 0;
+      if (deps.redis.trackAttemptIp) {
+        ipCount = await deps.redis.trackAttemptIp(ipKey, clientIp, ttlSeconds);
       } else {
-        await deps.redis.expire(ipKey, ttlSeconds);
+        const added = await deps.redis.sadd(ipKey, clientIp);
+        if (added === 0) {
+          ipCount = await deps.redis.scard(ipKey);
+        } else {
+          await deps.redis.expire(ipKey, ttlSeconds);
+        }
+      }
+      if (ipCount > 1) {
+        // 走结构化 logger 而非 console.warn：submission_id / client_ip
+        // 由统一脱敏层处理（生产截断 *_id、隐藏 client_ip），
+        // 手写模板字符串会绕过脱敏把明文 id 与 IP 写进日志文件。
+        logger.warn(
+          "eval_token 多来源 IP 调用: submission={submission_id} ip={client_ip} ips={ips}",
+          {
+            domain_id: payload.domain_id,
+            submission_id: payload.submission_id,
+            attempt_id: payload.attempt_id ?? null,
+            problem_version_id: payload.problem_version_id ?? null,
+            client_ip: clientIp,
+            ips: ipCount,
+          },
+        );
       }
     } catch {
       // 监控失败不阻断 LLM 调用
@@ -642,7 +654,19 @@ export function createLlmRouter(deps: LlmDeps): Hono {
     const startedAt = Date.now();
     const callId = crypto.randomUUID();
     c.header("X-Noj-Call-Id", callId);
-    const promptTokens = estimateTokens(body.messages);
+    // 单次序列化 body.messages，供 token 估算、prompt_hash 与审计存储复用，避免重复 JSON.stringify。
+    let messagesJson = "[]";
+    let promptTokens = 0;
+    try {
+      messagesJson = JSON.stringify(body.messages);
+      promptTokens = Math.ceil(messagesJson.length / 4);
+    } catch {
+      messagesJson = "[]";
+      promptTokens = 0;
+    }
+    let promptHashPromise: Promise<string> | null = null;
+    const getPromptHash = (): Promise<string> =>
+      promptHashPromise ??= sha256Hex(messagesJson);
     const completionTokens = typeof body.max_tokens === "number"
       ? Math.floor(Math.max(0, body.max_tokens))
       : 0;
@@ -704,7 +728,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
           latency_ms: Date.now() - startedAt,
           status: "rejected",
           error_code: "provider_queue_timeout",
-          prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
+          prompt_hash: await getPromptHash(),
           created_at: new Date().toISOString(),
         });
         return providerQueueTimeoutError(err.retryAfterSeconds);
@@ -781,7 +805,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         latency_ms: Date.now() - startedAt,
         status: "rejected",
         error_code: message,
-        prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
+        prompt_hash: await getPromptHash(),
         created_at: new Date().toISOString(),
       });
       return openAiLimitError(message);
@@ -834,6 +858,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         provider_id: payload.provider_id,
         model: upstreamModel,
         request_messages: body.messages,
+        request_messages_json: messagesJson,
         request_params: pickParams(body, aliasForAudit),
         prompt_tokens: promptTokens,
         completion_tokens: 0,
@@ -842,7 +867,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         latency_ms: Date.now() - startedAt,
         status: "error",
         error_code: errorCode,
-        prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
+        prompt_hash: await getPromptHash(),
         created_at: new Date().toISOString(),
       }).catch((err) => {
         logger.warn("LLM 失败审计写入失败: {error}", {
@@ -864,6 +889,8 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         response: upstreamRes,
         payload,
         body,
+        messagesJson,
+        getPromptHash,
         callId,
         startedAt,
         promptTokens,
@@ -912,6 +939,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         provider_id: payload.provider_id,
         model: upstreamModel,
         request_messages: body.messages,
+        request_messages_json: messagesJson,
         request_params: pickParams(body, aliasForAudit),
         prompt_tokens: promptTokens,
         completion_tokens: 0,
@@ -920,7 +948,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
         latency_ms: Date.now() - startedAt,
         status: "error",
         error_code: errCode,
-        prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
+        prompt_hash: await getPromptHash(),
         created_at: new Date().toISOString(),
       }).catch((err) => {
         logger.warn("LLM 失败审计写入失败: {error}", {
@@ -1005,6 +1033,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
       provider_id: payload.provider_id,
       model: upstreamModel,
       request_messages: body.messages,
+      request_messages_json: messagesJson,
       request_params: pickParams(body, aliasForAudit),
       prompt_tokens: actualPromptTokens,
       completion_tokens: actualCompletionTokens,
@@ -1016,7 +1045,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
       latency_ms: latency,
       status: settledStatus,
       error_code: settledErrorCode,
-      prompt_hash: await sha256Hex(JSON.stringify(body.messages)),
+      prompt_hash: await getPromptHash(),
       created_at: new Date().toISOString(),
     }).catch((err) => {
       logger.warn("LLM 用量审计写入失败: {error}", {
@@ -1039,6 +1068,16 @@ export function createLlmRouter(deps: LlmDeps): Hono {
           headers: { "content-type": "application/json" },
         },
       );
+    }
+    if (upstreamBody !== null) {
+      // 直接透传已验证为合法 JSON 的上游响应文本，避免 JSON.parse 后再 JSON.stringify。
+      return new Response(upstreamText, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=UTF-8",
+          "x-noj-call-id": callId,
+        },
+      });
     }
     return c.json(upstreamBody);
   });

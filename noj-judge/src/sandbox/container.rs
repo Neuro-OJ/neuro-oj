@@ -1,16 +1,20 @@
 //! 支持包 zip 安全解压、文件批量注入与评测命令分词工具。
 //! 容器生命周期管理由 `dual/` 模块（双容器 RAII）负责。
 
-use std::io::{Read, Seek, Write};
-use std::time::Duration;
+use std::io::{BufWriter, Read, Seek, Write};
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use bollard::Docker;
+use futures_util::StreamExt;
 use tokio::io::AsyncWriteExt;
 
-/// 文件注入 exec 完成轮询次数与间隔（50 × 100ms = 5s 上限）。
-const INJECT_POLL_ATTEMPTS: u32 = 50;
+/// 文件注入 exec 完成轮询次数与初始退避（快速退避 5→10→25→50→100ms，总上限 ~5s）。
+const INJECT_POLL_ATTEMPTS: u32 = 55;
 const INJECT_POLL_INTERVAL_MS: u64 = 100;
+/// 流式 tar 块缓冲大小（256 KiB）：大幅减少跨线程 channel 唤醒次数。
+const TAR_STREAM_BUF_BYTES: usize = 256 * 1024;
 
 /// 容器内解包目录（注入目标）。
 const INJECT_TARGET_DIR: &str = "/workspace";
@@ -34,12 +38,8 @@ const INJECT_WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 /// 单次 `inspect_exec` 的本地超时（轮询次数本身已有上限，但单次调用也可能挂住）。
 const INJECT_INSPECT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// tar 流内存缓冲的增长粒度。
-///
-/// **关键（NOJ-A1）**：`Vec<u8>` 的几何翻倍增长会让"最后一次扩容"同时持有
-/// 旧缓冲与新缓冲（峰值 ≈2× 最终大小），叠加仍在内存中的 zip 条目后，512MiB
-/// 上限反而变成 ≈1GiB 峰值。按固定粒度精确增长可把峰值压到
-/// ≈max(tar 总量, 单条目最大值)。
+/// tar 流内存缓冲的增长粒度（仅单测 NOJ-A1 回归对照使用；生产已升级为流式直传）。
+#[cfg(test)]
 const TAR_GROWTH_CHUNK: usize = 4 * 1024 * 1024;
 
 /// 解压炸弹防护：最大条目数。
@@ -180,19 +180,20 @@ pub fn validate_entry_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// 把所有文件写入**同一个**内存 tar 流（VULN-17）。
-///
-/// 条目名与内容一一对应；单文件注入即单元素切片，行为与原先逐文件构造的
-/// tar 完全等价（`tar::Header::new_gnu` + mode 0644 + 由 `append_data` 计算校验和）。
-pub fn build_tar_archive(files: &[(&str, &[u8])]) -> Result<Vec<u8>> {
-    let mut tar_buf: Vec<u8> = Vec::new();
+/// 把所有文件按指定权限位写入**同一个**内存 tar 流（VULN-17），预计算精确容量避免扩容拷贝。
+pub fn build_tar_archive_with_modes(files: &[(&str, &[u8], u32)]) -> Result<Vec<u8>> {
+    let estimated_bytes: usize = files
+        .iter()
+        .map(|(_, content, _)| 512usize.saturating_add((content.len() + 511) & !511))
+        .fold(1024usize, |acc, n| acc.saturating_add(n));
+    let mut tar_buf: Vec<u8> = Vec::with_capacity(estimated_bytes);
     {
         let mut builder = tar::Builder::new(&mut tar_buf);
-        for (name, content) in files {
+        for (name, content, mode) in files {
             validate_entry_name(name)?;
             let mut header = tar::Header::new_gnu();
             header.set_size(content.len() as u64);
-            header.set_mode(0o644);
+            header.set_mode(*mode);
             header.set_cksum();
             builder
                 .append_data(&mut header, name, *content)
@@ -203,14 +204,135 @@ pub fn build_tar_archive(files: &[(&str, &[u8])]) -> Result<Vec<u8>> {
     Ok(tar_buf)
 }
 
-/// 精确增长的 `Vec<u8>` 写入器：按 [`TAR_GROWTH_CHUNK`] 追加容量，不做几何翻倍。
+/// 把所有文件写入**同一个**内存 tar 流（VULN-17）。
 ///
-/// 存在的唯一理由见 `TAR_GROWTH_CHUNK` 的注释：`Vec` 的默认增长策略会在扩容瞬间
-/// 同时持有新旧两份缓冲，使峰值内存翻倍。
+/// 条目名与内容一一对应；单文件注入即单元素切片，行为与原先逐文件构造的
+/// tar 完全等价（`tar::Header::new_gnu` + mode 0644 + 由 `append_data` 计算校验和）。
+pub fn build_tar_archive(files: &[(&str, &[u8])]) -> Result<Vec<u8>> {
+    let with_modes: Vec<(&str, &[u8], u32)> = files
+        .iter()
+        .map(|(name, content)| (*name, *content, 0o644))
+        .collect();
+    build_tar_archive_with_modes(&with_modes)
+}
+
+/// 流式校验并把 ZIP 文件逐条目转成 tar 流写出，**不把全部条目与整份 tar 同时驻留内存**。
+///
+/// 100% 保留既有安全边界：
+/// - 最多 `max_entries` 条目（默认 1000）
+/// - 禁止符号链接
+/// - 禁止 `..`、前导 `/` / `\`、NUL 与重复条目
+/// - 按**实际解压字节**实时限额：单文件 `<= max_file_size`（64MiB），总计 `<= max_total_size`（512MiB）
+/// - 目录条目由容器侧 `tar xf` 自动创建
+///
+/// 返回 `(总条目数, 写入文件数)`。
+pub fn stream_zip_to_tar_with_limits<R: Read + Seek, W: Write>(
+    reader: R,
+    writer: W,
+    max_entries: usize,
+    max_file_size: u64,
+    max_total_size: u64,
+) -> Result<(usize, usize)> {
+    let mut archive = zip::ZipArchive::new(reader).context("打开 zip 文件失败")?;
+    let entry_count = archive.len();
+    if entry_count > max_entries {
+        anyhow::bail!("ZIP 条目数 {} 超过最大限制 {}", entry_count, max_entries);
+    }
+
+    let mut builder = tar::Builder::new(writer);
+    let mut total_size: u64 = 0;
+    let mut file_count: usize = 0;
+    let mut seen_paths = std::collections::HashSet::with_capacity(entry_count);
+
+    for i in 0..entry_count {
+        let mut file = archive.by_index(i).context("读取 zip 条目失败")?;
+        let original_name = file.name().to_string();
+        let is_dir = file.is_dir();
+
+        if file.is_symlink() {
+            anyhow::bail!("ZIP 条目禁止包含符号链接: {}", original_name);
+        }
+        if original_name.contains('\0')
+            || original_name.split(['/', '\\']).any(|part| part == "..")
+            || original_name.starts_with('/')
+            || original_name.starts_with('\\')
+        {
+            anyhow::bail!("ZIP 条目包含非法路径: {}", original_name);
+        }
+        if !seen_paths.insert(original_name.clone()) {
+            anyhow::bail!("ZIP 条目重复: {}", original_name);
+        }
+        if is_dir {
+            continue;
+        }
+        validate_entry_name(&original_name)?;
+
+        // NOJ-193：按实际解压字节实时限额，不信任条目声明大小；仅单条目驻留内存，写完即释放。
+        let declared_size = file.size();
+        let capacity = usize::try_from(declared_size.min(max_file_size + 1)).unwrap_or(0);
+        let mut buf = Vec::with_capacity(capacity);
+        let mut limited = (&mut file).take(max_file_size + 1);
+        limited.read_to_end(&mut buf)?;
+
+        if buf.len() as u64 > max_file_size {
+            anyhow::bail!(
+                "ZIP 条目 {} 实际解压大小 {} 超过最大限制 {}",
+                original_name,
+                buf.len(),
+                max_file_size
+            );
+        }
+        total_size = total_size.saturating_add(buf.len() as u64);
+        if total_size > max_total_size {
+            anyhow::bail!(
+                "ZIP 解压总大小 {} 超过最大限制 {}",
+                total_size,
+                max_total_size
+            );
+        }
+
+        let mut header = tar::Header::new_gnu();
+        header.set_size(buf.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, &original_name, buf.as_slice())
+            .with_context(|| format!("写入 tar 条目失败: {}", original_name))?;
+        drop(buf);
+        file_count += 1;
+    }
+
+    builder.finish().context("结束 tar 归档失败")?;
+    Ok((entry_count, file_count))
+}
+
+struct TarChannelWriter {
+    tx: tokio::sync::mpsc::Sender<Vec<u8>>,
+}
+
+impl Write for TarChannelWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if data.is_empty() {
+            return Ok(0);
+        }
+        self.tx
+            .blocking_send(data.to_vec())
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "注入通道已关闭"))?;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// 精确增长的 `Vec<u8>` 写入器（供 NOJ-A1 峰值内存单测回归使用）。
+#[cfg(test)]
 struct ChunkedVec {
     buf: Vec<u8>,
 }
 
+#[cfg(test)]
 impl ChunkedVec {
     fn new() -> Self {
         Self { buf: Vec::new() }
@@ -221,6 +343,7 @@ impl ChunkedVec {
     }
 }
 
+#[cfg(test)]
 impl Write for ChunkedVec {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         let needed = self.buf.len().saturating_add(data.len());
@@ -241,24 +364,14 @@ impl Write for ChunkedVec {
     }
 }
 
-/// 从**已拥有**的 zip 条目构造 tar 流：边追加边释放条目数据。
-///
-/// 与 [`build_tar_archive`] 的字节输出**完全等价**（同一 `tar::Builder` 参数、
-/// 同一 `Header` 设置、同一 `append_data`），但内存峰值显著更低（NOJ-A1）：
-/// `build_tar_archive` 要求"全部条目 + 完整 tar"同时驻留（512MiB 解压上限下
-/// 峰值 ≈1GiB）；本函数按值消费条目，每追加一条即释放该条目的数据，且 tar 缓冲
-/// 按固定粒度精确增长，因此峰值回落到 ≈max(tar 总量, 单条目最大值)。
-///
-/// 目录条目与文件条目走同一条路径（与旧行为一致：目录由容器内 tar 解包创建，
-/// 调用方负责过滤，见 `dual::inject_support_package_to_evaluator`）。
+/// 从已拥有的 zip 条目构造 tar 流（保留供 NOJ-A1 单测回归验证；生产已走流式直传）。
+#[cfg(test)]
 pub fn build_tar_archive_consuming(entries: Vec<ZipEntry>) -> Result<Vec<u8>> {
     let mut writer = ChunkedVec::new();
     {
         let mut builder = tar::Builder::new(&mut writer);
         for mut entry in entries {
             validate_entry_name(&entry.file_name)?;
-            // 取走数据所有权：append 结束后 entry 与 data 都可立即释放，
-            // 后续条目的内存峰值不再包含已写入的内容。
             let data = std::mem::take(&mut entry.data);
             let mut header = tar::Header::new_gnu();
             header.set_size(data.len() as u64);
@@ -294,13 +407,6 @@ where
 }
 
 /// 批量注入文件到容器（VULN-17）。
-///
-/// 用 `tar::Builder` 把所有文件一次性写入**同一个内存 tar 流**，容器内**只发起
-/// 一次** `tar xf - -C /workspace` exec 解包，彻底消除 N 次串行 `docker exec`。
-/// 目录条目由 tar 解包自动创建（与原先逐文件注入的语义一致）。
-///
-/// 注：本接口按**借用**接收内容，要求 tar 与调用方持有的数据同时驻留。持有
-/// [`ZipEntry`] 的调用方应用 [`inject_zip_entries_to_container`]（NOJ-A1）。
 pub async fn inject_files_to_container(
     docker: &Docker,
     container_id: &str,
@@ -313,59 +419,125 @@ pub async fn inject_files_to_container(
     inject_tar_to_container(docker, container_id, &tar_buf, files.len()).await
 }
 
-/// 批量注入**已解码的 zip 条目**到容器（NOJ-A1：低内存峰值版本）。
-///
-/// 与 [`inject_files_to_container`] 的唯一差别是 tar 流由
-/// [`build_tar_archive_consuming`] 构造——按值消费条目、边写边释放，峰值内存
-/// 从 ≈1GiB（512MiB 条目 + 512MiB tar）降到 ≈512MiB。适用于支持包与 artifact
-/// 这两条**内容完全由提交者控制**的注入路径。
-pub async fn inject_zip_entries_to_container(
+/// 按自定义权限位批量注入文件到容器（支持一次注入可执行文件 0o700 与数据文件 0o644，省去单独 chmod exec）。
+pub async fn inject_files_with_modes_to_container(
     docker: &Docker,
     container_id: &str,
-    entries: Vec<ZipEntry>,
+    files: &[(&str, &[u8], u32)],
 ) -> Result<()> {
-    if entries.is_empty() {
+    if files.is_empty() {
         return Ok(());
     }
-    let entry_count = entries.len();
-    let tar_buf = build_injection_tar(entries)?;
-    inject_tar_to_container(docker, container_id, &tar_buf, entry_count).await
+    let tar_buf = build_tar_archive_with_modes(files)?;
+    inject_tar_to_container(docker, container_id, &tar_buf, files.len()).await
 }
 
-/// 注入路径**实际使用**的 tar 构造入口。
+/// 流式校验并直接注入磁盘上的 ZIP 文件到容器 `/workspace`。
 ///
-/// 单独抽出一层是为了让"峰值内存"回归测试测的**就是生产路径**：把本函数改回
-/// 借用版（`build_tar_archive`）会让 `test_consuming_tar_path_halves_peak_memory`
-/// 直接失败，而不是出现"测试测的是旁路实现、生产仍走旧路径"的假绿。
+/// 相比先解压全部 512MiB 条目到内存再构造 512MiB tar 缓冲，本实现在 `spawn_blocking`
+/// 中逐条目校验并经 256KiB 缓冲 + 有界 channel 直接喂给容器内 `tar xf -`，峰值内存从
+/// ~512MiB 降至 <=64MiB（单条目上限），同时彻底消除 O(N²) 内存扩容拷贝。
+pub async fn inject_zip_file_to_container(
+    docker: &Docker,
+    container_id: &str,
+    zip_path: &Path,
+) -> Result<(usize, usize)> {
+    // 先校验 ZIP 可打开（廉价），避免对坏路径白建 docker exec。
+    let open_path = zip_path.to_path_buf();
+    let file = tokio::task::spawn_blocking(move || {
+        std::fs::File::open(&open_path)
+            .with_context(|| format!("打开支持包文件失败: {}", open_path.display()))
+    })
+    .await
+    .context("打开支持包后台任务失败")??;
+
+    let (exec_id, mut input, drain_handle) = start_tar_exec(docker, container_id).await?;
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(4);
+    let producer = tokio::task::spawn_blocking(move || -> Result<(usize, usize)> {
+        let mut buffered = BufWriter::with_capacity(TAR_STREAM_BUF_BYTES, TarChannelWriter { tx });
+        let counts = stream_zip_to_tar_with_limits(
+            file,
+            &mut buffered,
+            MAX_ZIP_ENTRIES,
+            MAX_FILE_SIZE,
+            MAX_TOTAL_SIZE,
+        )?;
+        buffered.flush().context("刷新流式 tar 缓冲失败")?;
+        Ok(counts)
+    });
+
+    let deadline = Instant::now() + INJECT_WRITE_TIMEOUT;
+    let mut write_result: Result<()> = Ok(());
+    while let Some(chunk) = rx.recv().await {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            write_result = Err(anyhow::anyhow!(
+                "写入 tar 流超时（{}s）：对端可能已停止读取 stdin",
+                INJECT_WRITE_TIMEOUT.as_secs()
+            ));
+            break;
+        }
+        if let Err(err) = write_all_with_timeout(&mut input, &chunk, remaining).await {
+            write_result = Err(err);
+            break;
+        }
+    }
+    if write_result.is_ok() {
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .max(Duration::from_secs(1));
+        match tokio::time::timeout(remaining, input.shutdown()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => write_result = Err(e).context("关闭 tar 流失败"),
+            Err(_) => {
+                write_result = Err(anyhow::anyhow!(
+                    "关闭 tar 流超时（{}s）：对端可能已停止读取 stdin",
+                    INJECT_WRITE_TIMEOUT.as_secs()
+                ));
+            }
+        }
+    }
+    // 丢弃接收端确保任何提前失败场景下生产者立刻收到 BrokenPipe 退出，不会死锁。
+    drop(rx);
+    let producer_result = producer.await.context("流式 tar 构造后台任务失败")?;
+
+    // 生产者校验错误（zip bomb / 路径穿越 / 符号链接）优先于容器侧 BrokenPipe 上报。
+    let (entry_count, file_count) = producer_result?;
+    write_result?;
+    wait_tar_exec_exit(docker, &exec_id, drain_handle, file_count).await?;
+    Ok((entry_count, file_count))
+}
+
+#[cfg(test)]
 fn build_injection_tar(entries: Vec<ZipEntry>) -> Result<Vec<u8>> {
     build_tar_archive_consuming(entries)
 }
 
-/// 把已构造好的 tar 流写入容器并等待解包 exec 结束。
-///
-/// 每个可能阻塞的调用都有本地超时（NOJ-A2）：`create_exec` / `start_exec` /
-/// 整块写入 / `shutdown` / 单次 `inspect_exec`。缺任何一处都可能让一个恶意或
-/// 异常提交永久占死评测槽位。
-async fn inject_tar_to_container(
+async fn start_tar_exec(
     docker: &Docker,
     container_id: &str,
-    tar_buf: &[u8],
-    entry_count: usize,
-) -> Result<()> {
-    // docker exec tar xf - -C /workspace
+) -> Result<(
+    String,
+    std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send>>,
+    tokio::task::JoinHandle<()>,
+)> {
     let exec = tokio::time::timeout(
         INJECT_CREATE_EXEC_TIMEOUT,
         docker.create_exec(
             container_id,
             bollard::models::ExecConfig {
+                // 直接执行 tar，省去额外的 sh -c 进程创建开销。
                 cmd: Some(vec![
-                    "sh".to_string(),
-                    "-c".to_string(),
-                    format!("tar xf - -C {}", INJECT_TARGET_DIR),
+                    "tar".to_string(),
+                    "xf".to_string(),
+                    "-".to_string(),
+                    "-C".to_string(),
+                    INJECT_TARGET_DIR.to_string(),
                 ]),
                 attach_stdin: Some(true),
-                attach_stdout: Some(false),
-                attach_stderr: Some(false),
+                attach_stdout: Some(true),
+                attach_stderr: Some(true),
                 ..Default::default()
             },
         ),
@@ -390,23 +562,38 @@ async fn inject_tar_to_container(
             })?
             .context("启动 inject exec 失败")?;
 
-    if let bollard::exec::StartExecResults::Attached { mut input, .. } = started {
-        write_all_with_timeout(&mut input, tar_buf, INJECT_WRITE_TIMEOUT).await?;
-        // shutdown 同样可能阻塞（对端停读时也会挂住），必须有上限。
-        match tokio::time::timeout(INJECT_WRITE_TIMEOUT, input.shutdown()).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return Err(e).context("关闭 tar 流失败"),
-            Err(_) => bail!(
-                "关闭 tar 流超时（{}s）：对端可能已停止读取 stdin",
-                INJECT_WRITE_TIMEOUT.as_secs()
-            ),
+    match started {
+        bollard::exec::StartExecResults::Attached {
+            mut output, input, ..
+        } => {
+            // 并发排空 stdout/stderr，避免容器端输出阻塞；流 EOF 即标志 tar 已退出。
+            let drain = tokio::spawn(async move { while output.next().await.is_some() {} });
+            Ok((exec.id, input, drain))
+        }
+        bollard::exec::StartExecResults::Detached => {
+            bail!("inject exec 意外进入 Detached 模式")
         }
     }
+}
 
-    // 等 exec 完成（简化处理：用 inspect_exec 轮询直到退出）
-    // 轮询上限 50 次 × 100ms = 5s；退出码非 0 时视为注入失败。
-    for _ in 0..INJECT_POLL_ATTEMPTS {
-        let inspect = tokio::time::timeout(INJECT_INSPECT_TIMEOUT, docker.inspect_exec(&exec.id))
+async fn wait_tar_exec_exit(
+    docker: &Docker,
+    exec_id: &str,
+    drain: tokio::task::JoinHandle<()>,
+    entry_count: usize,
+) -> Result<()> {
+    // 等待 exec 输出流 EOF（tar 退出瞬间关闭），随后 inspect_exec 通常一次即得退出码。
+    let mut drain = drain;
+    if tokio::time::timeout(Duration::from_secs(5), &mut drain)
+        .await
+        .is_err()
+    {
+        drain.abort();
+    }
+
+    const BACKOFF_MS: [u64; 5] = [5, 10, 25, 50, INJECT_POLL_INTERVAL_MS];
+    for attempt in 0..INJECT_POLL_ATTEMPTS {
+        let inspect = tokio::time::timeout(INJECT_INSPECT_TIMEOUT, docker.inspect_exec(exec_id))
             .await
             .map_err(|_| {
                 anyhow::anyhow!(
@@ -421,9 +608,35 @@ async fn inject_tar_to_container(
             }
             return Ok(());
         }
-        tokio::time::sleep(Duration::from_millis(INJECT_POLL_INTERVAL_MS)).await;
+        let sleep_ms = BACKOFF_MS[(attempt as usize).min(BACKOFF_MS.len() - 1)];
+        tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
     }
     bail!("注入 {} 个条目超时", entry_count)
+}
+
+/// 把已构造好的 tar 流写入容器并等待解包 exec 结束。
+///
+/// 每个可能阻塞的调用都有本地超时（NOJ-A2）：`create_exec` / `start_exec` /
+/// 整块写入 / `shutdown` / 单次 `inspect_exec`。缺任何一处都可能让一个恶意或
+/// 异常提交永久占死评测槽位。
+async fn inject_tar_to_container(
+    docker: &Docker,
+    container_id: &str,
+    tar_buf: &[u8],
+    entry_count: usize,
+) -> Result<()> {
+    let (exec_id, mut input, drain) = start_tar_exec(docker, container_id).await?;
+    write_all_with_timeout(&mut input, tar_buf, INJECT_WRITE_TIMEOUT).await?;
+    // shutdown 同样可能阻塞（对端停读时也会挂住），必须有上限。
+    match tokio::time::timeout(INJECT_WRITE_TIMEOUT, input.shutdown()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return Err(e).context("关闭 tar 流失败"),
+        Err(_) => bail!(
+            "关闭 tar 流超时（{}s）：对端可能已停止读取 stdin",
+            INJECT_WRITE_TIMEOUT.as_secs()
+        ),
+    }
+    wait_tar_exec_exit(docker, &exec_id, drain, entry_count).await
 }
 
 /// 单文件注入：批量接口的薄包装（单元素切片），行为/性能兼容。
@@ -1135,5 +1348,153 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(sink, b"hello");
+    }
+
+    #[test]
+    fn test_build_tar_archive_with_modes_sets_executable_permission() {
+        let tar_bytes = build_tar_archive_with_modes(&[
+            ("main", b"elf-bytes", 0o700),
+            ("input.txt", b"1 2 3", 0o644),
+        ])
+        .unwrap();
+        let mut archive = tar::Archive::new(tar_bytes.as_slice());
+        let modes: Vec<(String, u32)> = archive
+            .entries()
+            .unwrap()
+            .map(|e| {
+                let entry = e.unwrap();
+                (
+                    entry.path().unwrap().to_string_lossy().into_owned(),
+                    entry.header().mode().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            modes,
+            vec![
+                ("main".to_string(), 0o700),
+                ("input.txt".to_string(), 0o644)
+            ]
+        );
+    }
+
+    #[test]
+    fn test_stream_zip_to_tar_enforces_all_security_limits_and_matches_tar_output() {
+        // 1. 合法 zip 输出与 build_tar_archive 逐字节一致
+        let valid_zip = make_zip(&[("a.py", b"print(1)"), ("sub/b.txt", b"hello")]);
+        let mut streamed = Vec::new();
+        let (entries, files) = stream_zip_to_tar_with_limits(
+            std::io::Cursor::new(&valid_zip),
+            &mut streamed,
+            10,
+            1024,
+            1024,
+        )
+        .unwrap();
+        assert_eq!((entries, files), (2, 2));
+        let expected =
+            build_tar_archive(&[("a.py", b"print(1)"), ("sub/b.txt", b"hello")]).unwrap();
+        assert_eq!(streamed, expected);
+
+        // 2. 条目数超限
+        let too_many = make_zip(&[("1", b"x"), ("2", b"x"), ("3", b"x")]);
+        assert!(stream_zip_to_tar_with_limits(
+            std::io::Cursor::new(&too_many),
+            Vec::new(),
+            2,
+            1024,
+            1024,
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("条目数"));
+
+        // 3. 单文件实际解压字节超限
+        let too_big_file = make_zip(&[("big.bin", &[0u8; 9])]);
+        assert!(stream_zip_to_tar_with_limits(
+            std::io::Cursor::new(&too_big_file),
+            Vec::new(),
+            10,
+            8,
+            1024,
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("实际解压大小"));
+
+        // 4. 总解压字节超限
+        let too_big_total = make_zip(&[("a.bin", &[0u8; 6]), ("b.bin", &[0u8; 6])]);
+        assert!(stream_zip_to_tar_with_limits(
+            std::io::Cursor::new(&too_big_total),
+            Vec::new(),
+            10,
+            1024,
+            10,
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("总大小"));
+
+        // 5. 路径穿越 / 绝对路径 / 符号链接
+        for bad in ["../escape.py", "/etc/passwd", "a\\..\\b.py"] {
+            let z = make_zip(&[(bad, b"x")]);
+            assert!(stream_zip_to_tar_with_limits(
+                std::io::Cursor::new(&z),
+                Vec::new(),
+                10,
+                1024,
+                1024,
+            )
+            .is_err());
+        }
+        let cursor = std::io::Cursor::new(Vec::new());
+        let mut zw = zip::ZipWriter::new(cursor);
+        zw.add_symlink(
+            "link.py",
+            "/etc/passwd",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        let sym_zip = zw.finish().unwrap().into_inner();
+        assert!(stream_zip_to_tar_with_limits(
+            std::io::Cursor::new(&sym_zip),
+            Vec::new(),
+            10,
+            1024,
+            1024,
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("符号链接"));
+    }
+
+    #[test]
+    fn test_stream_zip_to_tar_peak_memory_is_bounded_by_single_entry() {
+        // 16 个 1 MiB 条目：流式输出写入 sink（模拟网络管道），峰值内存应远低于 16 MiB。
+        let payload = vec![0x5Au8; 1024 * 1024];
+        let entries_spec: Vec<(String, &[u8])> = (0..16)
+            .map(|i| (format!("cases/{i:02}.bin"), payload.as_slice()))
+            .collect();
+        let refs: Vec<(&str, &[u8])> = entries_spec.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        let zip_bytes = make_zip(&refs);
+        drop(entries_spec);
+        drop(payload);
+
+        let ((count, files), peak) = mem_probe::measure_peak(|| {
+            stream_zip_to_tar_with_limits(
+                std::io::Cursor::new(&zip_bytes),
+                std::io::sink(),
+                1000,
+                MAX_FILE_SIZE,
+                MAX_TOTAL_SIZE,
+            )
+            .unwrap()
+        });
+        assert_eq!((count, files), (16, 16));
+        assert!(
+            peak < 8 * 1024 * 1024,
+            "流式 zip->tar 峰值内存应受单条目约束（<8 MiB），实测 {} 字节",
+            peak
+        );
     }
 }

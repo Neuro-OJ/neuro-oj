@@ -11,10 +11,11 @@ import {
 import { judgeOptions } from "../objective/objective-questions.ts";
 import {
   parseBundleZip,
+  type ParsedProblemBundle,
   readBundleTemplate,
   readBundleUi,
-  stripMetadataEntries,
 } from "../bundle-parser.ts";
+import { parseOiArchive, stripBundleArchive } from "../oi-archive.ts";
 import {
   validateBundleManifest,
   validateObjectiveQuestions,
@@ -49,7 +50,9 @@ export async function importDomainProblemDraftBundle(
   if (draft.revision !== expectedRevision) {
     throw draftRevisionConflict(expectedRevision, draft.revision);
   }
-  const { parsed, manifest, content } = parseDomainDraftBundle(bytes);
+  const { parsed, manifest, content } = await parseDomainDraftBundleAsync(
+    bytes,
+  );
   // 类型与平台敏感配置先验证，不能上传成功后才发现目标源题不匹配。
   const kind = access.problem.is_objective
     ? "objective"
@@ -102,7 +105,7 @@ export async function importDomainProblemDraftBundle(
     if (content.kind === "ai") {
       storageUrl = (await uploadStorageObjectWithReservation({
         key: `domain-problem-${access.problem.id}-${crypto.randomUUID()}.zip`,
-        bytes: stripMetadataEntries(bytes),
+        bytes: await stripBundleArchive(bytes),
         contentType: "application/zip",
         domainId: access.domain.id,
       })).storageUrl;
@@ -134,8 +137,7 @@ export async function importDomainProblemDraftBundle(
 }
 
 /** HTTP 编辑与容器 CLI 共用题包内容规范化，部署 Domain 不写进 manifest。 */
-export function parseDomainDraftBundle(bytes: Uint8Array) {
-  const parsed = parseBundleZip(bytes);
+function normalizeParsedDraftBundle(parsed: ParsedProblemBundle) {
   // 缺省镜像补全为本部署的官方镜像（与 seed-system 写入白名单的名称一致）。
   const manifest = validateBundleManifest(parsed.manifest, {
     imageBase: Deno.env.get("JUDGE_IMAGE_BASE") ?? "",
@@ -188,4 +190,13 @@ export function parseDomainDraftBundle(bytes: Uint8Array) {
   }
   validateProblemContent(content.kind, content);
   return { parsed, manifest, content };
+}
+
+export function parseDomainDraftBundle(bytes: Uint8Array) {
+  return normalizeParsedDraftBundle(parseBundleZip(bytes));
+}
+
+/** 异步版本：在独立 Worker 内解压校验题包，避免同步 unzipSync 阻塞 HTTP 事件循环。 */
+export async function parseDomainDraftBundleAsync(bytes: Uint8Array) {
+  return normalizeParsedDraftBundle(await parseOiArchive(bytes));
 }

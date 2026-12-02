@@ -214,6 +214,7 @@ export async function claimTasks(
   db: DbRoot = getDb(),
   /** 只领取这些类型；缺省领取全部类型（测试按模块排空任务时使用）。 */
   taskTypes?: readonly AnyTaskType[],
+  options: { reclaimExpired?: boolean } = {},
 ): Promise<ClaimedTask[]> {
   if (!Number.isInteger(limit) || limit < 1) {
     throw new RangeError("领取数量必须是正整数");
@@ -221,27 +222,31 @@ export async function claimTasks(
   if (!Number.isInteger(leaseDurationMs) || leaseDurationMs < 1) {
     throw new RangeError("租约时长必须是正整数毫秒");
   }
-  const nowMs = await databaseNowMs(db);
-  const now = new Date(nowMs).toISOString();
-  const leaseExpiry = new Date(nowMs + leaseDurationMs).toISOString();
+  const reclaimExpired = options.reclaimExpired ?? true;
 
   return await db.transaction(async (tx) => {
-    // 回收过期租约：计数一次失败，达到上限直接终态失败。
-    await tx.update(backgroundTasks).set({
-      status:
-        sql`CASE WHEN ${backgroundTasks.failure_count} + 1 >= ${TASK_MAX_FAILURES} THEN 'failed' ELSE 'pending' END`,
-      failure_count: sql`${backgroundTasks.failure_count} + 1`,
-      lease_token: null,
-      lease_owner: null,
-      lease_expiry: null,
-      last_error: "租约过期，任务被回收",
-      updated_at: now,
-      finished_at:
-        sql`CASE WHEN ${backgroundTasks.failure_count} + 1 >= ${TASK_MAX_FAILURES} THEN ${now} ELSE ${backgroundTasks.finished_at} END`,
-    }).where(and(
-      eq(backgroundTasks.status, "leased"),
-      lte(backgroundTasks.lease_expiry, now),
-    ));
+    const nowMs = await databaseNowMs(tx);
+    const now = new Date(nowMs).toISOString();
+    const leaseExpiry = new Date(nowMs + leaseDurationMs).toISOString();
+
+    if (reclaimExpired) {
+      // 回收过期租约（命中部分索引 idx_background_tasks_leased_expiry）：计数一次失败，达到上限直接终态失败。
+      await tx.update(backgroundTasks).set({
+        status:
+          sql`CASE WHEN ${backgroundTasks.failure_count} + 1 >= ${TASK_MAX_FAILURES} THEN 'failed' ELSE 'pending' END`,
+        failure_count: sql`${backgroundTasks.failure_count} + 1`,
+        lease_token: null,
+        lease_owner: null,
+        lease_expiry: null,
+        last_error: "租约过期，任务被回收",
+        updated_at: now,
+        finished_at:
+          sql`CASE WHEN ${backgroundTasks.failure_count} + 1 >= ${TASK_MAX_FAILURES} THEN ${now} ELSE ${backgroundTasks.finished_at} END`,
+      }).where(and(
+        eq(backgroundTasks.status, "leased"),
+        lte(backgroundTasks.lease_expiry, now),
+      ));
+    }
 
     const candidates = await tx.select({ id: backgroundTasks.id }).from(
       backgroundTasks,

@@ -22,8 +22,11 @@ pub fn is_prediction_mode(submission_mode: &str) -> bool {
 }
 
 /// 读取支持包文件大小（用于日志展示；失败时返回 0，不阻断主流程）。
-fn package_size(pkg: &DownloadedPackage) -> u64 {
-    std::fs::metadata(&pkg.path).map(|m| m.len()).unwrap_or(0)
+async fn package_size(pkg: &DownloadedPackage) -> u64 {
+    tokio::fs::metadata(&pkg.path)
+        .await
+        .map(|m| m.len())
+        .unwrap_or(0)
 }
 
 /// 评测任务入口，允许通过 Worker 配置传入每个容器的 CPU 上限。
@@ -72,9 +75,10 @@ pub async fn evaluate_with_cpu_limit(
             .await
             {
                 Ok(pkg) => {
+                    let size = package_size(&pkg).await;
                     info!(
                         submission_id = %task.submission_id,
-                        size = package_size(&pkg),
+                        size,
                         path = %pkg.path.display(),
                         "支持包已获取（流式落盘）"
                     );
@@ -115,9 +119,10 @@ pub async fn evaluate_with_cpu_limit(
             .await
             {
                 Ok(pkg) => {
+                    let size = package_size(&pkg).await;
                     info!(
                         submission_id = %task.submission_id,
-                        size = package_size(&pkg),
+                        size,
                         path = %pkg.path.display(),
                         "artifact zip 已获取（流式落盘）"
                     );
@@ -276,6 +281,7 @@ async fn fetch_and_cache_support_package(
             return Ok(DownloadedPackage {
                 path: cached_path,
                 checksum: Some(cs.clone()),
+                computed_sha256: Some(cs.clone()),
                 cleanup: false,
             });
         }
@@ -290,8 +296,8 @@ async fn fetch_and_cache_support_package(
     )
     .await?;
 
-    // SHA-256 校验（流式读取文件）
-    download::verify_checksum_file(&pkg.path, pkg.checksum.as_deref()).await?;
+    // SHA-256 校验（优先使用下载期在线摘要，无摘要时回退流式读盘）
+    download::verify_downloaded_package(&pkg).await?;
 
     // 流式写入缓存（不经过内存）
     if let Some(ref cs) = pkg.checksum {
@@ -321,7 +327,7 @@ async fn fetch_artifact_package(
         download_auth,
     )
     .await?;
-    download::verify_checksum_file(&pkg.path, pkg.checksum.as_deref()).await?;
+    download::verify_downloaded_package(&pkg).await?;
     Ok(pkg)
 }
 

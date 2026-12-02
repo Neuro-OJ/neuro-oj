@@ -22,23 +22,6 @@ function teachingCapability(
   return sql`${managesDomain}`;
 }
 
-/** 与单元读取相同的八种持久事实范围，不将陈旧投影计为当前未达标。 */
-function currentCellRevision(domainId: string): SQL {
-  const base = educationRevisionScope(domainId);
-  const keys = [
-    sql`${base + ":all"}`,
-    sql`${base + ":assignment:"} || a.id`,
-    sql`${base + ":assignment:"} || a.id || ':user:' || r.user_id`,
-    sql`${base + ":class:"} || a.classroom_id`,
-    sql`${base + ":class:"} || a.classroom_id || ':user:' || r.user_id`,
-    sql`${base + ":problem:"} || i.problem_id`,
-    sql`${base + ":user:"} || r.user_id`,
-    sql`${base + ":cell:"} || r.user_id || ':' || i.problem_id`,
-  ];
-  return sql`COALESCE((SELECT MAX(q.data_revision) FROM query_projection_revisions q
-    WHERE q.scope_key IN (${sql.join(keys, sql`, `)})), 0)`;
-}
-
 export interface EducationWorkbenchAssignment {
   id: string;
   title: string;
@@ -134,25 +117,69 @@ export async function getEducationWorkbench(
       sql`a.domain_id`,
       { member: true },
     );
-    const stale = sql`g.id IS NULL OR g.projection_revision < ${
-      currentCellRevision(domainId)
-    }
-      OR g.policy_revision <> b.revision OR i.answer_version_id IS DISTINCT FROM
-        CASE WHEN p.effective_version_mode = 'exact' THEN p.required_version_id ELSE p.latest_version_id END`;
-    const result = await db.execute(sql`WITH cells AS (
-      SELECT a.id, i.id AS item_id, r.user_id,
-        CASE WHEN NOT (${available}) THEN 'unavailable'
-          WHEN r.user_id IS NULL THEN NULL WHEN ${stale} THEN 'updating' ELSE g.status END AS status
-      FROM assignments a LEFT JOIN assignment_items i ON i.assignment_id = a.id
-      LEFT JOIN domain_problem_bindings b ON b.id = i.binding_id LEFT JOIN problems p ON p.id = i.problem_id
-      LEFT JOIN assignment_recipients r ON r.assignment_id = a.id
-        ${
-      learning ? sql`AND r.user_id = ${actorId}` : sql`AND r.status = 'active'`
-    }
-      LEFT JOIN assignment_progress g ON g.item_id = i.id AND g.user_id = r.user_id AND g.scope = 'current'
+    const base = educationRevisionScope(domainId);
+    const stale = sql`g.id IS NULL OR g.projection_revision < GREATEST(
+        COALESCE(rev_all.data_revision, 0),
+        COALESCE(rev_assign.data_revision, 0),
+        COALESCE(rev_assign_user.data_revision, 0),
+        COALESCE(rev_class.data_revision, 0),
+        COALESCE(rev_class_user.data_revision, 0),
+        COALESCE(rev_problem.data_revision, 0),
+        COALESCE(rev_user.data_revision, 0),
+        COALESCE(rev_cell.data_revision, 0)
+      )
+      OR g.policy_revision <> ia.binding_revision OR ia.answer_version_id IS DISTINCT FROM ia.expected_version_id`;
+    const result = await db.execute(sql`WITH item_availability AS (
+      SELECT a.id AS assignment_id, a.classroom_id, i.id AS item_id, i.problem_id,
+        i.answer_version_id, b.revision AS binding_revision,
+        CASE WHEN p.effective_version_mode = 'exact' THEN p.required_version_id ELSE p.latest_version_id END AS expected_version_id,
+        (${available}) AS is_available
+      FROM assignments a
+      LEFT JOIN assignment_items i ON i.assignment_id = a.id
+      LEFT JOIN domain_problem_bindings b ON b.id = i.binding_id
+      LEFT JOIN problems p ON p.id = i.problem_id
       WHERE a.domain_id = ${domainId} AND a.id IN (${
       sql.join(ids.map((id) => sql`${id}`), sql`, `)
     })
+    ),
+    rev_all AS (
+      SELECT data_revision FROM query_projection_revisions WHERE scope_key = ${
+      base + ":all"
+    }
+    ),
+    cells AS (
+      SELECT ia.assignment_id AS id, ia.item_id, r.user_id,
+        CASE WHEN ia.item_id IS NULL THEN NULL
+          WHEN NOT COALESCE(ia.is_available, false) THEN 'unavailable'
+          WHEN r.user_id IS NULL THEN NULL WHEN ${stale} THEN 'updating' ELSE g.status END AS status
+      FROM item_availability ia
+      LEFT JOIN assignment_recipients r ON r.assignment_id = ia.assignment_id
+        ${
+      learning ? sql`AND r.user_id = ${actorId}` : sql`AND r.status = 'active'`
+    }
+      LEFT JOIN assignment_progress g ON g.item_id = ia.item_id AND g.user_id = r.user_id AND g.scope = 'current'
+      LEFT JOIN rev_all ON true
+      LEFT JOIN query_projection_revisions rev_assign ON rev_assign.scope_key = ${
+      base + ":assignment:"
+    } || ia.assignment_id
+      LEFT JOIN query_projection_revisions rev_assign_user ON r.user_id IS NOT NULL AND rev_assign_user.scope_key = ${
+      base + ":assignment:"
+    } || ia.assignment_id || ':user:' || r.user_id
+      LEFT JOIN query_projection_revisions rev_class ON rev_class.scope_key = ${
+      base + ":class:"
+    } || ia.classroom_id
+      LEFT JOIN query_projection_revisions rev_class_user ON r.user_id IS NOT NULL AND rev_class_user.scope_key = ${
+      base + ":class:"
+    } || ia.classroom_id || ':user:' || r.user_id
+      LEFT JOIN query_projection_revisions rev_problem ON ia.problem_id IS NOT NULL AND rev_problem.scope_key = ${
+      base + ":problem:"
+    } || ia.problem_id
+      LEFT JOIN query_projection_revisions rev_user ON r.user_id IS NOT NULL AND rev_user.scope_key = ${
+      base + ":user:"
+    } || r.user_id
+      LEFT JOIN query_projection_revisions rev_cell ON r.user_id IS NOT NULL AND ia.problem_id IS NOT NULL AND rev_cell.scope_key = ${
+      base + ":cell:"
+    } || r.user_id || ':' || ia.problem_id
     ) SELECT id, COUNT(DISTINCT user_id)::integer AS total_students,
       COUNT(DISTINCT item_id)::integer AS total_items,
       COUNT(*) FILTER (WHERE status = 'achieved')::integer AS achieved_cells,

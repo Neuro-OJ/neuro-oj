@@ -44,7 +44,7 @@ use std::time::{Duration, Instant};
 
 pub(crate) use config::{
     append_capped, clamp_runtime_config, inject_support_package_to_evaluator,
-    read_container_memory_peak_kb, validate_runtime_config,
+    read_container_memory_peak_kb, validate_runtime_config, CappedLog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -90,8 +90,8 @@ pub mod mod_test_helpers {
         tracker: &mut InFlightTracker,
         chunk: LogOutput,
     ) {
-        let mut stderr_buf = String::new();
-        let mut stdout_full = String::new();
+        let mut stderr_buf = CappedLog::new();
+        let mut stdout_full = CappedLog::new();
         let _ = super::handle_eval_chunk(
             parser,
             &mut stderr_buf,

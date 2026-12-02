@@ -80,32 +80,44 @@ function hashString(input: string): string {
   return String(h >>> 0) + ":" + input.length;
 }
 
+function trackedKey(processingQueue: string, raw: string): string {
+  return `${processingQueue}\0${hashString(raw)}`;
+}
+
 function shouldRequeue(
-  raw: string,
+  key: string,
   now: number,
   timeoutMs: number,
 ): boolean {
-  const hash = hashString(raw);
-  const first = _firstSeen.get(hash);
+  const first = _firstSeen.get(key);
   if (first === undefined) {
-    _firstSeen.set(hash, now);
+    _firstSeen.set(key, now);
     return false;
   }
-  const last = _lastRequeue.get(hash) ?? 0;
+  const last = _lastRequeue.get(key) ?? 0;
   return now - first >= timeoutMs && now - last >= timeoutMs;
 }
 
-function markRequeued(raw: string, now: number): void {
-  const hash = hashString(raw);
-  _firstSeen.set(hash, now);
-  _lastRequeue.set(hash, now);
-  if (_firstSeen.size > 2000) {
-    for (const key of _firstSeen.keys()) {
-      const at = _firstSeen.get(key) ?? 0;
-      if (now - at > TASK_PROCESSING_TIMEOUT_MS * 4) {
-        _firstSeen.delete(key);
-        _lastRequeue.delete(key);
-      }
+function markRequeued(key: string, now: number): void {
+  _firstSeen.set(key, now);
+  _lastRequeue.set(key, now);
+}
+
+/** 清理本队列已不在 processing 中的追踪条目及全局超期条目，防止常驻进程 Map 无限增长。 */
+function pruneTrackedQueue(
+  processingQueue: string,
+  activeKeys: Set<string>,
+  now: number,
+): void {
+  const prefix = `${processingQueue}\0`;
+  const maxAge = TASK_PROCESSING_TIMEOUT_MS * 4;
+  for (const [key, seenAt] of _firstSeen) {
+    if (
+      (key.startsWith(prefix) && !activeKeys.has(key)) ||
+      now - seenAt > maxAge
+    ) {
+      _firstSeen.delete(key);
+      _lastRequeue.delete(key);
     }
   }
 }
@@ -144,14 +156,17 @@ async function sweepProcessingQueue(
   // 必须从尾部扫描，否则积压超过 1000 条时老消息永远不会被重投。
   const rawItems = await redis.lrange(processingQueue, -1000, -1);
   const now = Date.now();
+  const activeKeys = new Set<string>();
   for (const raw of rawItems) {
-    if (!shouldRequeue(raw, now, timeoutMs)) continue;
+    const key = trackedKey(processingQueue, raw);
+    activeKeys.add(key);
+    if (!shouldRequeue(key, now, timeoutMs)) continue;
     try {
       const removed = Number(
         await redis.eval(REQUEUE_SCRIPT, 2, processingQueue, mainQueue, raw),
       );
       if (removed > 0) {
-        markRequeued(raw, now);
+        markRequeued(key, now);
         logger.warn("processing 消息超时，已重投主队列", {
           processing: processingQueue,
           main: mainQueue,
@@ -161,6 +176,7 @@ async function sweepProcessingQueue(
       logger.error("processing 消息重投失败", { err });
     }
   }
+  pruneTrackedQueue(processingQueue, activeKeys, now);
 }
 
 export interface PendingRecoveryRow {
@@ -715,3 +731,11 @@ export function _resetSweeperStateForTest(): void {
   _lastRequeue.clear();
   _sweeperTask?.stop();
 }
+
+/** 测试用：读取当前追踪的 processing 去重表大小。 */
+export function _getSweeperTrackedSizeForTest(): number {
+  return _firstSeen.size;
+}
+
+/** 测试用：执行单队列 processing 扫描（验证超时重投及追踪表清理）。 */
+export const _sweepProcessingQueueForTest = sweepProcessingQueue;

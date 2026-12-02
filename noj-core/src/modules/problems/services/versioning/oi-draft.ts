@@ -102,7 +102,7 @@ export async function listVersionOiFileRefs(
   );
 }
 
-/** 从引用集合读取全部文件字节；引用为空时回退读同作用域的支持包 ZIP。 */
+/** 从引用集合读取全部文件字节（有界并发）；引用为空时回退读同作用域的支持包 ZIP。 */
 async function readRefsOrPackage(
   refs: readonly DraftObjectRef[],
   packageUrl: string | null,
@@ -113,9 +113,17 @@ async function readRefsOrPackage(
     return await readOiArchive(await storage.get(packageUrl));
   }
   const files: Record<string, Uint8Array> = Object.create(null);
-  for (const ref of refs) {
-    files[ref.path] = await storage.get(ref.storage_url);
-  }
+  const concurrency = 8;
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, refs.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < refs.length) {
+        const ref = refs[nextIndex++]!;
+        files[ref.path] = await storage.get(ref.storage_url);
+      }
+    }),
+  );
   return files;
 }
 

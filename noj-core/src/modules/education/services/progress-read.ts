@@ -106,6 +106,19 @@ export async function getAssignmentMatrix(
     true,
     options.item_id,
   );
+  const itemCanReadById = new Map(
+    result.items.map((item) => [item.id, item.can_read !== false]),
+  );
+  const cellsByUser = new Map<string, typeof result.cells>();
+  for (const cell of result.cells) {
+    let list = cellsByUser.get(cell.user_id);
+    if (!list) {
+      list = [];
+      cellsByUser.set(cell.user_id, list);
+    }
+    list.push(cell);
+  }
+  const assignmentEnded = assignmentHasEnded(access.assignment);
   return {
     page,
     per_page: 50,
@@ -119,12 +132,11 @@ export async function getAssignmentMatrix(
       recipient_status: s.recipient.status,
       joined_at: s.recipient.joined_at,
       left_at: s.recipient.left_at,
-      cells: result.cells.filter((c) => c.user_id === s.recipient.user_id).map(
+      cells: (cellsByUser.get(s.recipient.user_id) ?? []).map(
         (cell) => {
-          const protectedItem = result.items.find((i) => i.id === cell.item_id)
-            ?.can_read === false;
+          const protectedItem = itemCanReadById.get(cell.item_id) === false;
           const canReadCode = !protectedItem && (access.staff ||
-            cell.user_id === actorId || assignmentHasEnded(access.assignment));
+            cell.user_id === actorId || assignmentEnded);
           return {
             ...cell,
             can_read_code: canReadCode,

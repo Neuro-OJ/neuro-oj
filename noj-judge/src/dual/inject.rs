@@ -7,16 +7,20 @@
 //! 路径经 [`sanitize_rel_path`] 校验，拒绝绝对路径与 `..`，防止 tar 条目
 //! 逃出 `/workspace`。
 
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use futures_util::StreamExt;
 use tokio::io::AsyncWriteExt;
 use tokio::time::timeout;
 
-/// 文件注入 exec 完成轮询次数与间隔（50 × 100ms = 5s 上限）。
-const INJECT_POLL_ATTEMPTS: u32 = 50;
+/// 文件注入 exec 完成轮询次数与上限间隔。
+const INJECT_POLL_ATTEMPTS: u32 = 55;
 const INJECT_POLL_INTERVAL_MS: u64 = 100;
+/// tar 流写缓冲（256 KiB）：聚合 tar::Builder 的 8KiB 写入，减少 32× 跨线程唤醒。
+const STREAM_BUF_BYTES: usize = 256 * 1024;
 
 /// 单次 Docker daemon 调用（create_exec / start_exec / inspect_exec）的超时上限。
 ///
@@ -126,13 +130,15 @@ pub(crate) async fn inject_file_stream_to_container(
             container_id,
             bollard::models::ExecConfig {
                 cmd: Some(vec![
-                    "sh".to_string(),
-                    "-c".to_string(),
-                    "tar xf - -C /workspace".to_string(),
+                    "tar".to_string(),
+                    "xf".to_string(),
+                    "-".to_string(),
+                    "-C".to_string(),
+                    "/workspace".to_string(),
                 ]),
                 attach_stdin: Some(true),
-                attach_stdout: Some(false),
-                attach_stderr: Some(false),
+                attach_stdout: Some(true),
+                attach_stderr: Some(true),
                 ..Default::default()
             },
         ),
@@ -145,20 +151,26 @@ pub(crate) async fn inject_file_stream_to_container(
         .await
         .context("启动注入 exec 超时（Docker daemon 无响应）")?
         .context("启动注入 exec 失败")?;
-    let mut input = match started {
-        bollard::exec::StartExecResults::Attached { input, .. } => input,
+    let (mut input, mut drain) = match started {
+        bollard::exec::StartExecResults::Attached {
+            mut output, input, ..
+        } => {
+            let drain = tokio::spawn(async move { while output.next().await.is_some() {} });
+            (input, drain)
+        }
         bollard::exec::StartExecResults::Detached => {
             anyhow::bail!("注入 exec 不应进入 Detached 模式（已请求 attach）")
         }
     };
 
-    // 容量 1：writer 每产出一块就必须等待异步侧消费，内存占用与文件大小无关。
+    // 容量 1 + 256KiB BufWriter：保持严格有界内存（~512KiB），同时把每 GiB 文件的跨线程切换从 13 万次降到 ~4 千次。
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
     let rel_for_task = rel.clone();
     let writer_task = tokio::task::spawn_blocking(move || -> Result<()> {
-        let mut writer = ChannelWriter { tx };
+        let mut writer = BufWriter::with_capacity(STREAM_BUF_BYTES, ChannelWriter { tx });
         write_tar_entry(&mut writer, &rel_for_task, size, host_file)
-            .with_context(|| format!("流式生成 tar 归档失败: {}", rel_for_task))
+            .with_context(|| format!("流式生成 tar 归档失败: {}", rel_for_task))?;
+        writer.flush().context("刷新流式 tar 缓冲失败")
     });
 
     let mut copy_result: Result<()> = Ok(());
@@ -179,10 +191,18 @@ pub(crate) async fn inject_file_stream_to_container(
     // 无论写入成败都等待后台任务收尾，避免线程泄漏；异步侧错误优先上报
     // （后台任务常因通道关闭而报 BrokenPipe，那只是前者的后果）。
     let writer_result = writer_task.await.context("tar 写入任务 panic")?;
+    if copy_result.is_err() || writer_result.is_err() {
+        drain.abort();
+    }
     copy_result?;
     writer_result?;
 
-    for _ in 0..INJECT_POLL_ATTEMPTS {
+    if timeout(Duration::from_secs(5), &mut drain).await.is_err() {
+        drain.abort();
+    }
+
+    const BACKOFF_MS: [u64; 5] = [5, 10, 25, 50, INJECT_POLL_INTERVAL_MS];
+    for attempt in 0..INJECT_POLL_ATTEMPTS {
         let inspect = timeout(DOCKER_CALL_TIMEOUT, docker.inspect_exec(&exec.id))
             .await
             .context("查询注入 exec 状态超时（Docker daemon 无响应）")?
@@ -193,7 +213,8 @@ pub(crate) async fn inject_file_stream_to_container(
             }
             return Ok(());
         }
-        tokio::time::sleep(Duration::from_millis(INJECT_POLL_INTERVAL_MS)).await;
+        let sleep_ms = BACKOFF_MS[(attempt as usize).min(BACKOFF_MS.len() - 1)];
+        tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
     }
     anyhow::bail!("注入文件超时")
 }

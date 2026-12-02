@@ -29,3 +29,8 @@ tempfile = "3"
 [dev-dependencies]
 serial_test = "3"
 bytes = "1.12.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onUnmounted } from 'vue';
 import { workspaceCacheKey, workspacePath } from '~/utils/domain/workspace/workspace';
 import { extractApiError } from '~/utils/server/apiError';
 const { api } = useApi(), { user } = useAuth();
@@ -30,12 +31,65 @@ const { data, status, error, refresh } = await useAsyncData(
 );
 // 首屏数据只做初值：实时事件触发 refresh() 后必须以最新结果为准，否则列表停在首屏。
 const activity = computed(() => data.value ?? props.initialData);
+
+// 前缘立即刷新 + 1s 冷却期与在途去重合并，防止高并发提交时 stats:updated 引发全量重拉风暴。
+const STATS_COALESCE_MS = 1000;
+let refreshInFlight = false;
+let refreshPending = false;
+let coalesceTimer: ReturnType<typeof setTimeout> | null = null;
+let lastRefreshAt = 0;
+
+function scheduleStatsRefresh() {
+  if (refreshInFlight) {
+    refreshPending = true;
+    return;
+  }
+  const elapsed = Date.now() - lastRefreshAt;
+  if (elapsed >= STATS_COALESCE_MS) {
+    void runStatsRefresh();
+    return;
+  }
+  if (!coalesceTimer) {
+    coalesceTimer = setTimeout(() => {
+      coalesceTimer = null;
+      void runStatsRefresh();
+    }, STATS_COALESCE_MS - elapsed);
+  }
+}
+
+async function runStatsRefresh() {
+  if (refreshInFlight) {
+    refreshPending = true;
+    return;
+  }
+  refreshInFlight = true;
+  refreshPending = false;
+  lastRefreshAt = Date.now();
+  try {
+    await refresh();
+  } finally {
+    refreshInFlight = false;
+    if (refreshPending) {
+      refreshPending = false;
+      scheduleStatsRefresh();
+    }
+  }
+}
+
+onUnmounted(() => {
+  if (coalesceTimer) {
+    clearTimeout(coalesceTimer);
+    coalesceTimer = null;
+  }
+  refreshPending = false;
+});
+
 const events = useEventSource({
   url: `/api/v1/domains/${props.domainSlug}/submissions/stats/events`,
   scopeKey: scope,
   onEvent: {
     'stats:updated': () => {
-      void refresh();
+      scheduleStatsRefresh();
     },
   },
   fetchFn: () => refresh(),

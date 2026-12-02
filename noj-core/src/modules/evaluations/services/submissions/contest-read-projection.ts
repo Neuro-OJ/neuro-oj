@@ -30,24 +30,36 @@ export async function projectContestSubmissionReads<
   const contestRows = await db.select().from(contests).where(
     inArray(contests.id, ids),
   );
-  const memberships = viewerId
-    ? await db.select({ id: contestParticipants.contest_id })
-      .from(contestParticipants).where(
-        and(
-          inArray(contestParticipants.contest_id, ids),
-          eq(contestParticipants.user_id, viewerId),
-        ),
-      )
-    : [];
-  const joined = new Set(memberships.map((r) => r.id));
-  const byId = new Map(contestRows.map((c) => [c.id, c]));
+  const now = Date.now();
+  const runningContests = contestRows.filter((c) =>
+    Date.parse(c.start_time) <= now && now < Date.parse(c.end_time)
+  );
+  // 全部关联比赛均已结束或未开始：无需再查参赛关系、域和工作空间权限。
+  if (runningContests.length === 0) return [...rows];
+
+  const runningIds = runningContests.map((c) => c.id);
   const domainIds = [
-    ...new Set(contestRows.flatMap((c) => c.domain_id ? [c.domain_id] : [])),
+    ...new Set(
+      runningContests.flatMap((c) => c.domain_id ? [c.domain_id] : []),
+    ),
   ];
-  const domainRows = domainIds.length
-    ? await db.select({ id: domains.id, slug: domains.slug }).from(domains)
-      .where(inArray(domains.id, domainIds))
-    : [];
+  const [memberships, domainRows] = await Promise.all([
+    viewerId
+      ? db.select({ id: contestParticipants.contest_id })
+        .from(contestParticipants).where(
+          and(
+            inArray(contestParticipants.contest_id, runningIds),
+            eq(contestParticipants.user_id, viewerId),
+          ),
+        )
+      : Promise.resolve([]),
+    domainIds.length
+      ? db.select({ id: domains.id, slug: domains.slug }).from(domains)
+        .where(inArray(domains.id, domainIds))
+      : Promise.resolve([]),
+  ]);
+  const joined = new Set(memberships.map((r) => r.id));
+  const byId = new Map(runningContests.map((c) => [c.id, c]));
   const workspaces = new Map(
     await Promise.all(
       domainRows.map(async (domain) =>
@@ -55,13 +67,11 @@ export async function projectContestSubmissionReads<
       ),
     ),
   );
-  const now = Date.now();
   return rows.map((row) => {
     const contest = row.contest_id ? byId.get(row.contest_id) : null;
     if (!contest) return row;
-    const running = Date.parse(contest.start_time) <= now &&
-      now < Date.parse(contest.end_time);
-    if (!running || contest.type === "kaggle" && row.user_id === viewerId) {
+    const running = true;
+    if (contest.type === "kaggle" && row.user_id === viewerId) {
       return row;
     }
     return applySubmissionProjection(

@@ -17,11 +17,7 @@ import {
   TOKEN_REVOCATIONS_READY_KEY,
 } from "./revocation.ts";
 export { evalTokenRevokedKey } from "./revocation.ts";
-import {
-  capDomainQuota,
-  type DomainQuotaCaps,
-  loadCurrentQuotaCaps,
-} from "./quota-policy.ts";
+import { capDomainQuota, loadCurrentQuotaCaps } from "./quota-policy.ts";
 
 /**
  * 单 token 预算/计数的作用域（版本化后按**评测尝试**隔离）。
@@ -60,45 +56,122 @@ export interface CounterSpec {
   ttl: number;
 }
 
+const DEFAULT_DOMAIN_ID = "00000000-0000-4000-8000-000000000001";
+
+interface QuotaTableRow extends QuotaRow {
+  domain_id: string;
+  scope_type: string;
+  scope_id: string;
+  window_type: string;
+}
+
+interface QuotaBundle {
+  userDay: QuotaRow;
+  userMonth: QuotaRow;
+  globalDay: QuotaRow;
+  globalMonth: QuotaRow;
+  problemDay: QuotaRow;
+  problemMonth: QuotaRow;
+  userProblemDay: QuotaRow;
+  userProblemMonth: QuotaRow;
+  domainDay: QuotaRow;
+  domainMonth: QuotaRow;
+}
+
+function minNullable(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.min(a, b);
+}
+
 /**
- * 读取某作用域的配额。
+ * 单次 SQL 批量读取全部 5 个作用域 × 2 个窗口（共 10 组）配额。
  *
  * **解析顺序**（无通配回退，评审 2026-09-25 明确）：
- * 1. `llm_quotas` 中 `(scope_type, scope_id, window_type)` **精确匹配**的行；
- * 2. `fallbackQuota()`：env `NOJ_LLM_DEFAULT_<SCOPE>_<WINDOW>_<FIELD>` → 内置默认值。
- *
- * `scope_id` 传入的是"实际计入键"的 id：`global` 为 `""`，`user` 为 `user_id`，
- * `problem` 为 `problem_id`，`user_problem` 为 `<userId>:<problemId>`。因此
- * `seed.ts` 里 `scope_id=""` 的 user/problem 行**永远不会命中本查询**，它们只是
- * 占位记录——默认值请改 env（或写一条精确 id 的行）。
+ * 1. `llm_quotas` 中 `(domain_id, scope_type, scope_id, window_type)` **精确匹配**的行
+ *    （`domain` 作用域取 `min()` 聚合；其余取 `ORDER BY updated_at DESC, id DESC` 首行）；
+ * 2. `fallbackQuota()`：env `NOJ_LLM_DEFAULT_<SCOPE>_<WINDOW>_<FIELD>` → 内置默认值
+ *    （仅 `global` 或默认域回退，非默认域缺行视为 `{ null, null, null }`）。
  */
-async function getQuota(
+async function loadQuotaBundle(
   db: Db,
   domainId: string,
-  scopeType: string,
-  scopeId: string,
-  windowType: string,
-): Promise<QuotaRow | null> {
-  if (scopeType === "domain") {
-    const [aggregate] = await db<(QuotaRow & { policy_count: number })[]>`
-      SELECT count(*)::integer AS policy_count,min(max_calls) AS max_calls,min(max_tokens) AS max_tokens,min(max_cost) AS max_cost
-      FROM llm_quotas WHERE domain_id=${domainId} AND scope_type=${scopeType} AND scope_id=${scopeId} AND window_type=${windowType}`;
-    if (aggregate?.policy_count !== 0 && aggregate) return aggregate;
-    return { max_calls: null, max_tokens: null, max_cost: null };
-  }
-  const rows = await db<QuotaRow[]>`
-    SELECT max_calls, max_tokens, max_cost FROM llm_quotas
-    WHERE domain_id = ${
-    scopeType === "global" ? "" : domainId
-  } AND scope_type = ${scopeType} AND scope_id = ${scopeId} AND window_type = ${windowType}
+  userId: string,
+  problemId: string,
+): Promise<QuotaBundle> {
+  const userProblemScopeId = `${userId}:${problemId}`;
+  const rows = await db<QuotaTableRow[]>`
+    SELECT domain_id, scope_type, scope_id, window_type, max_calls, max_tokens, max_cost
+    FROM llm_quotas
+    WHERE window_type IN ('day', 'month')
+      AND (
+        (domain_id = '' AND scope_type = 'global' AND scope_id = '')
+        OR (domain_id = ${domainId} AND (
+          (scope_type = 'domain' AND scope_id = '')
+          OR (scope_type = 'user' AND scope_id = ${userId})
+          OR (scope_type = 'problem' AND scope_id = ${problemId})
+          OR (scope_type = 'user_problem' AND scope_id = ${userProblemScopeId})
+        ))
+      )
     ORDER BY updated_at DESC, id DESC
-    LIMIT 1
   `;
-  return rows[0] ??
-    (scopeType === "global" ||
-        domainId === "00000000-0000-4000-8000-000000000001"
+
+  const domainAgg: Record<"day" | "month", QuotaRow> = {
+    day: { max_calls: null, max_tokens: null, max_cost: null },
+    month: { max_calls: null, max_tokens: null, max_cost: null },
+  };
+  const exact = new Map<string, QuotaRow>();
+
+  for (const row of rows) {
+    const win = row.window_type;
+    if (win !== "day" && win !== "month") continue;
+    if (
+      row.scope_type === "domain" && row.domain_id === domainId &&
+      row.scope_id === ""
+    ) {
+      const agg = domainAgg[win];
+      agg.max_calls = minNullable(agg.max_calls, row.max_calls);
+      agg.max_tokens = minNullable(agg.max_tokens, row.max_tokens);
+      agg.max_cost = minNullable(agg.max_cost, row.max_cost);
+      continue;
+    }
+    const key = `${row.domain_id}\0${row.scope_type}\0${row.scope_id}\0${win}`;
+    if (!exact.has(key)) {
+      exact.set(key, {
+        max_calls: row.max_calls,
+        max_tokens: row.max_tokens,
+        max_cost: row.max_cost,
+      });
+    }
+  }
+
+  const pick = (
+    scopeType: Exclude<QuotaScope, "domain">,
+    scopeId: string,
+    windowType: "day" | "month",
+  ): QuotaRow => {
+    const expectedDomain = scopeType === "global" ? "" : domainId;
+    const hit = exact.get(
+      `${expectedDomain}\0${scopeType}\0${scopeId}\0${windowType}`,
+    );
+    if (hit) return hit;
+    return scopeType === "global" || domainId === DEFAULT_DOMAIN_ID
       ? fallbackQuota(scopeType, windowType)
-      : { max_calls: null, max_tokens: null, max_cost: null });
+      : { max_calls: null, max_tokens: null, max_cost: null };
+  };
+
+  return {
+    userDay: pick("user", userId, "day"),
+    userMonth: pick("user", userId, "month"),
+    globalDay: pick("global", "", "day"),
+    globalMonth: pick("global", "", "month"),
+    problemDay: pick("problem", problemId, "day"),
+    problemMonth: pick("problem", problemId, "month"),
+    userProblemDay: pick("user_problem", userProblemScopeId, "day"),
+    userProblemMonth: pick("user_problem", userProblemScopeId, "month"),
+    domainDay: domainAgg.day,
+    domainMonth: domainAgg.month,
+  };
 }
 
 /** 配额 env 名前缀（`NOJ_LLM_DEFAULT_<SCOPE>_<WINDOW>_<FIELD>`） */
@@ -192,11 +265,10 @@ export function fallbackQuota(
     return d;
   }
 
-  const env = Deno.env.toObject();
   const prefix =
     `${QUOTA_ENV_PREFIX}${scopeType.toUpperCase()}_${windowType.toUpperCase()}`;
   const num = (key: string, fallback: number): number => {
-    const raw = env[key];
+    const raw = Deno.env.get(key);
     if (raw === undefined || raw === "") return fallback;
     const n = Number(raw);
     return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
@@ -280,10 +352,10 @@ function scopeCounters(
   const prefix = `${
     scopePrefix(domainId, scopeType, scopeId)
   }:${window}:${windowKey}`;
-  const fallback = fallbackQuota(scopeType, window);
-  const maxCalls = quota ? quota.max_calls : fallback.max_calls;
-  const maxTokens = quota ? quota.max_tokens : fallback.max_tokens;
-  const maxCost = quota ? quota.max_cost : fallback.max_cost;
+  const effective = quota ?? fallbackQuota(scopeType, window);
+  const maxCalls = effective.max_calls;
+  const maxTokens = effective.max_tokens;
+  const maxCost = effective.max_cost;
   const end = window === "day" ? dayEndMs(now) : monthEndMs(now);
   const ttl = Math.max(1, Math.ceil((end - now) / 1000));
   const out: CounterSpec[] = [];
@@ -518,78 +590,7 @@ export async function enforceAndCount(
   const tokens = opts.promptTokens + opts.completionTokens;
   const cost = opts.estimatedCost;
 
-  const userDay = await getQuota(
-    db,
-    payload.domain_id,
-    "user",
-    payload.user_id,
-    "day",
-  );
-  const userMonth = await getQuota(
-    db,
-    payload.domain_id,
-    "user",
-    payload.user_id,
-    "month",
-  );
-  const globalDay = await getQuota(db, payload.domain_id, "global", "", "day");
-  const globalMonth = await getQuota(
-    db,
-    payload.domain_id,
-    "global",
-    "",
-    "month",
-  );
-  const problemDay = await getQuota(
-    db,
-    payload.domain_id,
-    "problem",
-    payload.problem_id,
-    "day",
-  );
-  const problemMonth = await getQuota(
-    db,
-    payload.domain_id,
-    "problem",
-    payload.problem_id,
-    "month",
-  );
   const userProblemScopeId = `${payload.user_id}:${payload.problem_id}`;
-  const userProblemDay = await getQuota(
-    db,
-    payload.domain_id,
-    "user_problem",
-    userProblemScopeId,
-    "day",
-  );
-  const userProblemMonth = await getQuota(
-    db,
-    payload.domain_id,
-    "user_problem",
-    userProblemScopeId,
-    "month",
-  );
-
-  // 政策读取发生在预占步骤，避免排队期间降额未生效。
-  const domainDayLocal = await getQuota(
-    db,
-    payload.domain_id,
-    "domain",
-    "",
-    "day",
-  );
-  const domainMonthLocal = await getQuota(
-    db,
-    payload.domain_id,
-    "domain",
-    "",
-    "month",
-  );
-  /** 构建计数集合；域上限由调用方提供。 */
-  const buildCounters = (domainCaps: DomainQuotaCaps): CounterSpec[] =>
-    sharedQuotas
-      ? [...attemptCounters, ...sharedCounters(domainCaps)]
-      : attemptCounters;
   /** 单次评测预算：始终生效（含 BYOK）。 */
   const attemptCounters: CounterSpec[] = [
     {
@@ -611,126 +612,141 @@ export async function enforceAndCount(
       ttl: opts.ttlSeconds,
     },
   ];
-  /** 共享额度：域 / 用户 / 全局 / 题目 / 用户×题目。 */
-  const sharedCounters = (domainCaps: DomainQuotaCaps): CounterSpec[] => [
-    ...scopeCounters(
-      payload.domain_id,
-      "domain",
-      "",
-      "day",
-      capDomainQuota(domainDayLocal, domainCaps.day),
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-    ...scopeCounters(
-      payload.domain_id,
-      "domain",
-      "",
-      "month",
-      capDomainQuota(domainMonthLocal, domainCaps.month),
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-    ...scopeCounters(
-      payload.domain_id,
-      "user",
-      payload.user_id,
-      "day",
-      userDay,
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-    ...scopeCounters(
-      payload.domain_id,
-      "user",
-      payload.user_id,
-      "month",
-      userMonth,
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-    ...scopeCounters(
-      payload.domain_id,
-      "global",
-      "",
-      "day",
-      globalDay,
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-    ...scopeCounters(
-      payload.domain_id,
-      "global",
-      "",
-      "month",
-      globalMonth,
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-    ...scopeCounters(
-      payload.domain_id,
-      "problem",
-      payload.problem_id,
-      "day",
-      problemDay,
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-    ...scopeCounters(
-      payload.domain_id,
-      "problem",
-      payload.problem_id,
-      "month",
-      problemMonth,
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-    // F-06：用户×题目组合维度，防止单用户打满共享 problem 桶
-    ...scopeCounters(
-      payload.domain_id,
-      "user_problem",
-      userProblemScopeId,
-      "day",
-      userProblemDay,
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-    ...scopeCounters(
-      payload.domain_id,
-      "user_problem",
-      userProblemScopeId,
-      "month",
-      userProblemMonth,
-      tokens,
-      cost,
-      now,
-      true,
-    ),
-  ];
 
-  if (opts.callId) {
-    await assertEvalTokenActive(redis, payload);
+  let reservedCounters: CounterSpec[];
+  if (sharedQuotas) {
+    // 排队后在发起共享配额/政策查询的同时复核吊销状态，单轮并发减少 RTT。
+    const [quotas, domainCaps] = await Promise.all([
+      loadQuotaBundle(
+        db,
+        payload.domain_id,
+        payload.user_id,
+        payload.problem_id,
+      ),
+      loadCurrentQuotaCaps(db),
+      ...(opts.callId ? [assertEvalTokenActive(redis, payload)] : []),
+    ]);
+    reservedCounters = [
+      ...attemptCounters,
+      ...scopeCounters(
+        payload.domain_id,
+        "domain",
+        "",
+        "day",
+        capDomainQuota(quotas.domainDay, domainCaps.day),
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+      ...scopeCounters(
+        payload.domain_id,
+        "domain",
+        "",
+        "month",
+        capDomainQuota(quotas.domainMonth, domainCaps.month),
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+      ...scopeCounters(
+        payload.domain_id,
+        "user",
+        payload.user_id,
+        "day",
+        quotas.userDay,
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+      ...scopeCounters(
+        payload.domain_id,
+        "user",
+        payload.user_id,
+        "month",
+        quotas.userMonth,
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+      ...scopeCounters(
+        payload.domain_id,
+        "global",
+        "",
+        "day",
+        quotas.globalDay,
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+      ...scopeCounters(
+        payload.domain_id,
+        "global",
+        "",
+        "month",
+        quotas.globalMonth,
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+      ...scopeCounters(
+        payload.domain_id,
+        "problem",
+        payload.problem_id,
+        "day",
+        quotas.problemDay,
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+      ...scopeCounters(
+        payload.domain_id,
+        "problem",
+        payload.problem_id,
+        "month",
+        quotas.problemMonth,
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+      // F-06：用户×题目组合维度，防止单用户打满共享 problem 桶
+      ...scopeCounters(
+        payload.domain_id,
+        "user_problem",
+        userProblemScopeId,
+        "day",
+        quotas.userProblemDay,
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+      ...scopeCounters(
+        payload.domain_id,
+        "user_problem",
+        userProblemScopeId,
+        "month",
+        quotas.userProblemMonth,
+        tokens,
+        cost,
+        now,
+        true,
+      ),
+    ];
+  } else {
+    // BYOK（sharedQuotas=false）只扣单次评测预算，跳过共享配额与实例政策 DB 查询。
+    if (opts.callId) {
+      await assertEvalTokenActive(redis, payload);
+    }
+    reservedCounters = attemptCounters;
   }
-  const domainCaps = await loadCurrentQuotaCaps(db);
-  const reservedCounters = buildCounters(domainCaps);
   const result = await runLimitScript(
     redis,
     [
@@ -815,74 +831,18 @@ export async function prepareSettlementCounters(
   ];
   if (!sharedQuotas) return attemptSettlementCounters;
 
-  const userDay = await getQuota(
-    db,
-    payload.domain_id,
-    "user",
-    payload.user_id,
-    "day",
-  );
-  const userMonth = await getQuota(
-    db,
-    payload.domain_id,
-    "user",
-    payload.user_id,
-    "month",
-  );
-  const globalDay = await getQuota(db, payload.domain_id, "global", "", "day");
-  const globalMonth = await getQuota(
-    db,
-    payload.domain_id,
-    "global",
-    "",
-    "month",
-  );
-  const problemDay = await getQuota(
-    db,
-    payload.domain_id,
-    "problem",
-    payload.problem_id,
-    "day",
-  );
-  const problemMonth = await getQuota(
-    db,
-    payload.domain_id,
-    "problem",
-    payload.problem_id,
-    "month",
-  );
   const userProblemScopeId = `${payload.user_id}:${payload.problem_id}`;
-  const userProblemDay = await getQuota(
-    db,
-    payload.domain_id,
-    "user_problem",
-    userProblemScopeId,
-    "day",
-  );
-  const userProblemMonth = await getQuota(
-    db,
-    payload.domain_id,
-    "user_problem",
-    userProblemScopeId,
-    "month",
-  );
-
-  const domainDay = await getQuota(db, payload.domain_id, "domain", "", "day");
-  const domainMonth = await getQuota(
-    db,
-    payload.domain_id,
-    "domain",
-    "",
-    "month",
-  );
-  const domainCaps = await loadCurrentQuotaCaps(db);
+  const [quotas, domainCaps] = await Promise.all([
+    loadQuotaBundle(db, payload.domain_id, payload.user_id, payload.problem_id),
+    loadCurrentQuotaCaps(db),
+  ]);
   const counters: CounterSpec[] = [
     ...scopeCounters(
       payload.domain_id,
       "domain",
       "",
       "day",
-      capDomainQuota(domainDay, domainCaps.day),
+      capDomainQuota(quotas.domainDay, domainCaps.day),
       deltaTokens,
       deltaCost,
       now,
@@ -893,7 +853,7 @@ export async function prepareSettlementCounters(
       "domain",
       "",
       "month",
-      capDomainQuota(domainMonth, domainCaps.month),
+      capDomainQuota(quotas.domainMonth, domainCaps.month),
       deltaTokens,
       deltaCost,
       now,
@@ -905,7 +865,7 @@ export async function prepareSettlementCounters(
       "user",
       payload.user_id,
       "day",
-      userDay,
+      quotas.userDay,
       deltaTokens,
       deltaCost,
       now,
@@ -916,7 +876,7 @@ export async function prepareSettlementCounters(
       "user",
       payload.user_id,
       "month",
-      userMonth,
+      quotas.userMonth,
       deltaTokens,
       deltaCost,
       now,
@@ -927,7 +887,7 @@ export async function prepareSettlementCounters(
       "global",
       "",
       "day",
-      globalDay,
+      quotas.globalDay,
       deltaTokens,
       deltaCost,
       now,
@@ -938,7 +898,7 @@ export async function prepareSettlementCounters(
       "global",
       "",
       "month",
-      globalMonth,
+      quotas.globalMonth,
       deltaTokens,
       deltaCost,
       now,
@@ -949,7 +909,7 @@ export async function prepareSettlementCounters(
       "problem",
       payload.problem_id,
       "day",
-      problemDay,
+      quotas.problemDay,
       deltaTokens,
       deltaCost,
       now,
@@ -960,7 +920,7 @@ export async function prepareSettlementCounters(
       "problem",
       payload.problem_id,
       "month",
-      problemMonth,
+      quotas.problemMonth,
       deltaTokens,
       deltaCost,
       now,
@@ -972,7 +932,7 @@ export async function prepareSettlementCounters(
       "user_problem",
       userProblemScopeId,
       "day",
-      userProblemDay,
+      quotas.userProblemDay,
       deltaTokens,
       deltaCost,
       now,
@@ -983,7 +943,7 @@ export async function prepareSettlementCounters(
       "user_problem",
       userProblemScopeId,
       "month",
-      userProblemMonth,
+      quotas.userProblemMonth,
       deltaTokens,
       deltaCost,
       now,

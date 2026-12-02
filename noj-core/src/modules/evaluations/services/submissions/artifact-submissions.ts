@@ -148,7 +148,7 @@ const ARTIFACT_SPEC: UploadedSubmissionSpec = {
   contentType: "application/zip",
 };
 
-/** 每批最多 1MiB，写入存储前原子预留该批实际字节，失败由调用方释放预约。 */
+/** 每批最多 8MiB，写入存储前原子预留该批实际字节，失败由调用方释放预约。 */
 function meteredArtifactStream(
   source: ReadableStream<Uint8Array>,
   domainId: string,
@@ -157,7 +157,7 @@ function meteredArtifactStream(
   const reader = source.getReader();
   let pending: Uint8Array | undefined;
   let ended = false;
-  const batchSize = 1024 * 1024;
+  const batchSize = 8 * 1024 * 1024;
   return new ReadableStream({
     async pull(controller) {
       try {

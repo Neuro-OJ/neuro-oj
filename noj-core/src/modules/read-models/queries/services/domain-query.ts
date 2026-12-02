@@ -1,4 +1,4 @@
-import { type AnyColumn, type SQL, sql } from "drizzle-orm";
+import { type AnyColumn, eq, type SQL, sql } from "drizzle-orm";
 import { getDb } from "../../../../shared/db/connection.ts";
 import { unwrapRows } from "../../../../shared/base/sql-rows.ts";
 import { BadRequestError } from "../../../../shared/base/errors.ts";
@@ -7,7 +7,21 @@ import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import { loadWorkspace } from "../../../access/contracts/cross-module/workspace_services_access.ts";
 import { endedWindowCondition } from "../../../contests/contracts/cross-module/services_contest-window.ts";
 import { unifiedSubmissionSources } from "../../../../shared/versioning/submission-sources.ts";
+import { queryProjectionRevisions } from "../../../../shared/db/schema.ts";
+import { cachedRead } from "../../../../shared/cache/redis-read-cache.ts";
 import type { RankingRow, RankingsPage } from "./rankings.ts";
+
+/** 读取指定作用域的当前投影 revision（供 Redis 读缓存键隔离使用）。 */
+export async function readProjectionRevision(
+  scopeKey: string,
+): Promise<number> {
+  const [row] = await getDb().select({
+    data_revision: queryProjectionRevisions.data_revision,
+  }).from(queryProjectionRevisions).where(
+    eq(queryProjectionRevisions.scope_key, scopeKey),
+  ).limit(1);
+  return Number(row?.data_revision ?? 0);
+}
 
 /** 统计入口由明确网址重新解析的访问事实。 */
 export interface DomainQueryScope {
@@ -40,26 +54,25 @@ export function submissionQueryVisibility(
     contestId: AnyColumn | SQL;
   },
 ) {
-  return sql`coalesce(${columns.domainId},${DEFAULT_DOMAIN_ID})=${scope.domainId}
-    AND (${columns.domainId} IS NULL OR EXISTS (SELECT 1 FROM domains query_domain
-      WHERE query_domain.id=${scope.domainId} AND query_domain.status<>'suspended'
-        AND (query_domain.configuration->>'access'='public' OR ${scope.member})))
-    AND ((${columns.domainId} IS NULL AND ${columns.bindingId} IS NULL AND ${
-    scope.domainId === DEFAULT_DOMAIN_ID
-  })
-      OR ${
+  // submissions.domain_id 与 objective_submissions.domain_id 均 NOT NULL：
+  // 直接等值匹配使 PostgreSQL 可下推至 idx_*_domain_* 索引。
+  return sql`${columns.domainId} = ${scope.domainId}
+    AND EXISTS (SELECT 1 FROM domains query_domain
+      WHERE query_domain.id = ${scope.domainId} AND query_domain.status <> 'suspended'
+        AND (query_domain.configuration->>'access' = 'public' OR ${scope.member}))
+    AND ${
     domainProblemBindingAvailableWhere(
       columns.bindingId,
       sql`${scope.domainId}`,
       { member: scope.member },
     )
-  })
+  }
     AND (${columns.contestId} IS NULL OR EXISTS (SELECT 1 FROM contests visible_contest
-      WHERE visible_contest.id=${columns.contestId}
+      WHERE visible_contest.id = ${columns.contestId}
       AND ${endedWindowCondition(sql`visible_contest.end_time`)}
       AND (${
     scope.domainId !== DEFAULT_DOMAIN_ID || !!scope.includeAllEndedContests
-  } OR visible_contest.affect_global_ranking=true)))`;
+  } OR visible_contest.affect_global_ranking = true)))`;
 }
 
 function visibleSources(scope: DomainQueryScope) {
@@ -183,51 +196,78 @@ export async function getDomainRankingRows(
     throw new BadRequestError("limit 必须为正整数");
   }
   const size = Math.min(limit, 100), offset = (params.page - 1) * size;
-  const result = await getDb().execute(
-    sql`WITH visible_sources AS (${visibleSources(scope)}), aggregate AS (
-    SELECT u.id AS user_id,u.username,u.avatar_url,u.created_at,
-      count(*)::int AS total_submissions,count(*) FILTER (WHERE s.is_valid)::int AS valid_submissions,
-      count(DISTINCT s.problem_id) FILTER (WHERE s.is_accepted)::int AS solved_count,
-      CASE WHEN count(*) FILTER (WHERE s.is_valid)=0 THEN 0 ELSE round(
-        count(*) FILTER (WHERE s.is_accepted)::numeric/count(*) FILTER (WHERE s.is_valid),3)::float END AS acceptance_rate
-    FROM visible_sources s JOIN users u ON u.id=s.user_id
-    WHERE u.id<>'0' AND u.deleted_at IS NULL
-    GROUP BY u.id,u.username,u.avatar_url,u.created_at HAVING bool_or(s.is_accepted)
-  ), ranked AS (
-    SELECT *,row_number() OVER (ORDER BY solved_count DESC,acceptance_rate DESC,total_submissions ASC,created_at ASC,user_id ASC)::int AS rank FROM aggregate
-  ) SELECT (SELECT count(*)::int FROM ranked) AS total,
-    coalesce(json_agg(selected ORDER BY selected.rank),'[]'::json) AS data FROM (
-      SELECT rank,user_id,username,avatar_url,solved_count,total_submissions,valid_submissions,acceptance_rate FROM ranked
-      ${params.userId ? sql`WHERE user_id=${params.userId}` : sql``}
-      ORDER BY rank LIMIT ${size} OFFSET ${offset}
-    ) selected`,
-  );
-  const [row] = unwrapRows<{ total: number; data: RankingRow[] }>(
-    result as never,
-  );
-  return { total: Number(row.total), data: row.data };
+  const rev = await readProjectionRevision("global");
+  const cacheKey = `noj:cache:rankings:${scope.domainId}:${
+    scope.member ? 1 : 0
+  }:${
+    scope.includeAllEndedContests ? 1 : 0
+  }:r${rev}:p${params.page}:l${size}:u${params.userId ?? ""}`;
+  return await cachedRead({
+    key: cacheKey,
+    ttlSeconds: 10,
+    fetcher: async () => {
+      const result = await getDb().execute(
+        sql`WITH visible_sources AS (${visibleSources(scope)}), aggregate AS (
+        SELECT u.id AS user_id,u.username,u.avatar_url,u.created_at,
+          count(*)::int AS total_submissions,count(*) FILTER (WHERE s.is_valid)::int AS valid_submissions,
+          count(DISTINCT s.problem_id) FILTER (WHERE s.is_accepted)::int AS solved_count,
+          CASE WHEN count(*) FILTER (WHERE s.is_valid)=0 THEN 0 ELSE round(
+            count(*) FILTER (WHERE s.is_accepted)::numeric/count(*) FILTER (WHERE s.is_valid),3)::float END AS acceptance_rate
+        FROM visible_sources s JOIN users u ON u.id=s.user_id
+        WHERE u.id<>'0' AND u.deleted_at IS NULL
+        GROUP BY u.id,u.username,u.avatar_url,u.created_at HAVING bool_or(s.is_accepted)
+      ), ranked AS (
+        SELECT *,row_number() OVER (ORDER BY solved_count DESC,acceptance_rate DESC,total_submissions ASC,created_at ASC,user_id ASC)::int AS rank FROM aggregate
+      ) SELECT (SELECT count(*)::int FROM ranked) AS total,
+        coalesce(json_agg(selected ORDER BY selected.rank),'[]'::json) AS data FROM (
+          SELECT rank,user_id,username,avatar_url,solved_count,total_submissions,valid_submissions,acceptance_rate FROM ranked
+          ${params.userId ? sql`WHERE user_id=${params.userId}` : sql``}
+          ORDER BY rank LIMIT ${size} OFFSET ${offset}
+        ) selected`,
+      );
+      const [row] = unwrapRows<{ total: number; data: RankingRow[] }>(
+        result as never,
+      );
+      return { total: Number(row.total), data: row.data };
+    },
+  });
 }
 
-/** 当前域站点统计仅聚合获授权资源；源撤销不等待缓存或索引刷新。 */
+/** 当前域站点统计仅聚合获授权资源；使用短 TTL + revision 键 Redis 读缓存。 */
 export async function getDomainStats(scope: DomainQueryScope) {
-  const result = await getDb().execute(
-    sql`WITH visible_sources AS (${visibleSources(scope)}) SELECT
-    (SELECT count(*)::int FROM domain_problem_bindings candidate_binding WHERE candidate_binding.domain_id=${scope.domainId}
-      AND ${
-      domainProblemBindingAvailableWhere(
-        sql`candidate_binding.id`,
-        sql`${scope.domainId}`,
+  const rev = await readProjectionRevision("global");
+  const cacheKey = `noj:cache:domain-stats:${scope.domainId}:${
+    scope.member ? 1 : 0
+  }:r${rev}`;
+  return await cachedRead({
+    key: cacheKey,
+    ttlSeconds: 5,
+    fetcher: async () => {
+      const result = await getDb().execute(
+        sql`WITH visible_sources AS (${visibleSources(scope)}) SELECT
+        (SELECT count(*)::int FROM domain_problem_bindings candidate_binding WHERE candidate_binding.domain_id=${scope.domainId}
+          AND ${
+          domainProblemBindingAvailableWhere(
+            sql`candidate_binding.id`,
+            sql`${scope.domainId}`,
+            {
+              member: scope.member,
+            },
+          )
+        }) AS problems,
+        count(*)::int AS submissions,count(*) FILTER (WHERE is_accepted)::int AS accepted,
+        (SELECT count(*)::int FROM domain_memberships m JOIN users u ON u.id=m.user_id
+          WHERE m.domain_id=${scope.domainId} AND m.status='active' AND u.deleted_at IS NULL AND u.id<>'0') AS users
+        FROM visible_sources`,
+      );
+      return unwrapRows<
         {
-          member: scope.member,
-        },
-      )
-    }) AS problems,
-    count(*)::int AS submissions,count(*) FILTER (WHERE is_accepted)::int AS accepted,
-    (SELECT count(*)::int FROM domain_memberships m JOIN users u ON u.id=m.user_id
-      WHERE m.domain_id=${scope.domainId} AND m.status='active' AND u.deleted_at IS NULL AND u.id<>'0') AS users
-    FROM visible_sources`,
-  );
-  return unwrapRows<
-    { problems: number; submissions: number; accepted: number; users: number }
-  >(result as never)[0];
+          problems: number;
+          submissions: number;
+          accepted: number;
+          users: number;
+        }
+      >(result as never)[0];
+    },
+  });
 }

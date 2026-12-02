@@ -47,7 +47,7 @@ import {
   isCurrentUserAdmin,
 } from "../../access/contracts/cross-module/identity_services_security_permissions.ts";
 import type { ProblemListQuery } from "../types/problems.ts";
-import { getSupportPackageBytes } from "../services/support-package.ts";
+import { getSupportPackageStream } from "../services/support-package.ts";
 import { listPaperQuestionsWithAccess } from "../services/objective/objective-questions.ts";
 
 const router = new Hono<AuthEnv>();
@@ -359,24 +359,25 @@ router.get("/:id/support-package", authMiddleware, async (c) => {
   if (access.mode === "contest-secret") {
     throw new NotFoundError("题目不存在");
   }
-  const zipBytes = await getSupportPackageBytes(
+  const pkg = await getSupportPackageStream(
     problem.id,
     userId,
     undefined,
     c,
   );
 
-  if (!zipBytes) {
+  if (!pkg) {
     return c.json({ error: "该题目尚无支持包" }, 404);
   }
 
-  return new Response(zipBytes as BodyInit, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${problem.id}.zip"`,
-    },
+  const headers = new Headers({
+    "Content-Type": "application/zip",
+    "Content-Disposition": `attachment; filename="${problem.id}.zip"`,
   });
+  if (pkg.sizeBytes !== null) {
+    headers.set("Content-Length", String(pkg.sizeBytes));
+  }
+  return new Response(pkg.stream, { status: 200, headers });
 });
 
 /**

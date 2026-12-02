@@ -39,10 +39,10 @@ export function useBanStatus() {
   const user = useState<{ id: string; role: string } | null>('ban:user', () => null);
   const loading = useState<boolean>('ban:loading', () => true);
   const error = useState<string>('ban:error', () => '');
-  let fetched = false;
+  const fetched = useState<boolean>('ban:fetched', () => false);
 
   async function fetch(force = true): Promise<BanStatusResponse | null> {
-    if (!force && fetched) {
+    if (!force && fetched.value) {
       loading.value = false;
       return {
         ip_banned: ipBanned.value,
@@ -54,7 +54,7 @@ export function useBanStatus() {
       };
     }
     // 客户端每次调用都重新请求，避免 SSR 填充的封禁状态在解封/封禁后不刷新
-    if (fetched && import.meta.server) return null;
+    if (fetched.value && import.meta.server) return null;
     loading.value = true;
     error.value = '';
     try {
@@ -70,7 +70,7 @@ export function useBanStatus() {
       userBanInfo.value = res.user_ban_info;
       authenticated.value = res.authenticated;
       user.value = res.user;
-      fetched = true;
+      fetched.value = true;
       return res;
     } catch (err: unknown) {
       error.value = extractApiError(err).message;

@@ -13,10 +13,24 @@ export async function aggregateView(reader: CoreReader, input: {
   authenticated: boolean;
   page?: number;
 }, siteMeta: () => Promise<unknown>): Promise<BffEnvelope> {
-  const viewer = input.authenticated ? (await reader.get<{ data: AuthUser }>('/api/v1/auth/me')).data : null;
-  if (viewer?.must_change_password) throw new BffError(401, { error: '请先修改密码', code: 'MUST_CHANGE_PASSWORD' });
   const root = `/api/v1/domains/${encodeURIComponent(input.slug)}`;
-  const workspaceResponse = await reader.get<{ data: WorkspaceDetail }>(root);
+  let viewer: AuthUser | null;
+  let workspaceResponse: { data: WorkspaceDetail };
+  if (input.authenticated) {
+    // 认证请求并行读取身份与域上下文，减少 1 次串行上游 RTT，同时保持鉴权错误优先级不变。
+    const [viewerResult, workspaceResult] = await Promise.allSettled([
+      reader.get<{ data: AuthUser }>('/api/v1/auth/me'),
+      reader.get<{ data: WorkspaceDetail }>(root),
+    ]);
+    if (viewerResult.status === 'rejected') throw viewerResult.reason;
+    viewer = viewerResult.value.data;
+    if (viewer?.must_change_password) throw new BffError(401, { error: '请先修改密码', code: 'MUST_CHANGE_PASSWORD' });
+    if (workspaceResult.status === 'rejected') throw workspaceResult.reason;
+    workspaceResponse = workspaceResult.value;
+  } else {
+    viewer = null;
+    workspaceResponse = await reader.get<{ data: WorkspaceDetail }>(root);
+  }
   const workspace = workspaceResponse.data;
   if (workspace.actor_id !== (viewer?.id ?? null)) {
     throw new BffError(502, { error: '上游身份不一致，请刷新页面', code: 'BFF_ACTOR_MISMATCH' });

@@ -69,6 +69,14 @@ pub(crate) async fn write_timeout_frame(
     forward_frame(writer, &frame).await
 }
 
+/// 直接转发已校验的原始 NDJSON 行（零 JSON 重序列化，默认 3s 短超时）。
+pub(crate) async fn forward_raw_frame(
+    writer: &mut std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send + Unpin>>,
+    raw_line: &str,
+) -> Result<PipeWriteOutcome> {
+    write_line_with_timeout(writer, raw_line.as_bytes(), PIPE_WRITE_TIMEOUT).await
+}
+
 /// 转发一个 NDJSON 帧到对端 stdin（默认 3s 短超时）。
 pub(crate) async fn forward_frame(
     writer: &mut std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send + Unpin>>,
@@ -90,13 +98,20 @@ pub(crate) async fn forward_frame_with_timeout(
     frame: &Value,
     timeout: Duration,
 ) -> Result<PipeWriteOutcome> {
-    use tokio::io::AsyncWriteExt;
     let line = serde_json::to_string(frame)?;
-    let mut payload = line.into_bytes();
-    payload.push(b'\n');
+    write_line_with_timeout(writer, line.as_bytes(), timeout).await
+}
+
+async fn write_line_with_timeout(
+    writer: &mut std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send + Unpin>>,
+    line_bytes: &[u8],
+    timeout: Duration,
+) -> Result<PipeWriteOutcome> {
+    use tokio::io::AsyncWriteExt;
 
     let write = async {
-        writer.write_all(&payload).await?;
+        writer.write_all(line_bytes).await?;
+        writer.write_all(b"\n").await?;
         writer.flush().await?;
         std::io::Result::Ok(())
     };
