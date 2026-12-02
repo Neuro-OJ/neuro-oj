@@ -1,7 +1,19 @@
+<script lang="ts">
+import type { BffEnvelope } from '~/utils/server/bff-view';
+
+type HomeViewSections = Pick<
+  BffEnvelope['sections'],
+  'announcements' | 'dashboard' | 'activity' | 'checkin' | 'problems' | 'contests' | 'trainings'
+>;
+type HomeViewPayload = { sections: HomeViewSections };
+type HomeViewCacheEntry = { key: string; data?: HomeViewPayload; promise?: Promise<HomeViewPayload> };
+
+// 仅客户端用于跨组件重挂载/同路由参数切换去重，不写入 useState，避免 SSR __NUXT_DATA__ 双重序列化。
+let clientHomeCache: HomeViewCacheEntry | null = null;
+</script>
 <script setup lang="ts">
 import { workspacePath } from '~/utils/domain/workspace/workspace';
 import { useToast } from '~/composables/useToast';
-import type { BffEnvelope } from '~/utils/server/bff-view';
 import type { AnnouncementSummary } from '~/composables/useAnnouncements';
 import type { EducationDashboardData } from '~/utils/domain/education/education-dashboard';
 import type { DomainProblemSummary } from '~/utils/domain/problem/domain-problems';
@@ -27,33 +39,56 @@ const { slug, domain, refresh } = useWorkspace();
 const { user, isLoggedIn } = useAuth();
 const workspace = useWorkspaceApi(), { toast } = useToast();
 const joining = ref(false), reason = ref('');
-type HomeViewSections = Pick<
-  BffEnvelope['sections'],
-  'announcements' | 'dashboard' | 'activity' | 'checkin' | 'problems' | 'contests' | 'trainings'
->;
 const homeKey = computed(() => `domain-home:${slug.value}:${user.value?.id ?? null}`);
 const { data: view, error: viewError, status: viewStatus, refresh: refreshView } = await useAsyncData(
   homeKey,
-  async (): Promise<{ sections: HomeViewSections }> => {
-    const result = await useApi().api.get<BffEnvelope>(
-      `/api/bff/v1/domains/${encodeURIComponent(slug.value!)}/home`,
-      { silent: true },
-    );
-    // 仅保留首页实际消费的 7 个分区进入 SSR payload，避免重复序列化 workspace/viewer 及全局布局分区。
-    return {
-      sections: {
-        announcements: result.sections.announcements,
-        dashboard: result.sections.dashboard,
-        activity: result.sections.activity,
-        checkin: result.sections.checkin,
-        problems: result.sections.problems,
-        contests: result.sections.contests,
-        trainings: result.sections.trainings,
-      },
-    };
+  async (): Promise<HomeViewPayload> => {
+    const key = homeKey.value;
+    const cached = import.meta.client ? clientHomeCache : null;
+    if (cached?.key === key) {
+      if (cached.data) return cached.data;
+      if (cached.promise) return await cached.promise;
+    }
+    const request = (async (): Promise<HomeViewPayload> => {
+      const result = await useApi().api.get<BffEnvelope>(
+        `/api/bff/v1/domains/${encodeURIComponent(slug.value!)}/home`,
+        { silent: true },
+      );
+      // 仅保留首页实际消费的 7 个分区进入 SSR payload，避免重复序列化 workspace/viewer 及全局布局分区。
+      return {
+        sections: {
+          announcements: result.sections.announcements,
+          dashboard: result.sections.dashboard,
+          activity: result.sections.activity,
+          checkin: result.sections.checkin,
+          problems: result.sections.problems,
+          contests: result.sections.contests,
+          trainings: result.sections.trainings,
+        },
+      };
+    })();
+    if (import.meta.client) {
+      clientHomeCache = { key, promise: request };
+    }
+    try {
+      const payload = await request;
+      if (import.meta.client && clientHomeCache?.key === key) {
+        clientHomeCache = { key, data: payload };
+      }
+      return payload;
+    } catch (error) {
+      if (import.meta.client && clientHomeCache?.key === key && clientHomeCache.promise === request) {
+        clientHomeCache = null;
+      }
+      throw error;
+    }
   },
   { dedupe: 'defer' },
 );
+function retryView() {
+  if (import.meta.client) clientHomeCache = null;
+  return refreshView();
+}
 const section = <T>(name: keyof HomeViewSections) => view.value?.sections[name]?.data as T | undefined;
 const sectionError = (name: keyof HomeViewSections) => view.value?.sections[name]?.error;
 const announcements = computed(() => (section<{ data: AnnouncementSummary[] }>('announcements')?.data ?? undefined));
@@ -78,7 +113,7 @@ useSeoMeta({ title: () => domain.value?.name ?? 'Neuro OJ' });
 <template>
   <AsyncContent v-if="domain"
     :status="viewError ? 'error' : viewStatus === 'pending' ? 'loading' : view ? 'data' : 'empty'"
-    :error="viewError ? '首页数据读取失败，请重试' : undefined" @retry="refreshView()">
+    :error="viewError ? '首页数据读取失败，请重试' : undefined" @retry="retryView()">
     <div :key="domain.id + ':' + (user?.id ?? 'guest')" class="space-y-3">
       <!-- 头部核心区：域命令头与紧凑签到 -->
       <section class="overflow-hidden rounded-lg border border-border bg-bg-panel">

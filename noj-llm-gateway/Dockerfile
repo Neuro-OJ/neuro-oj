@@ -7,7 +7,7 @@ RUN apk upgrade --no-cache \
     && addgroup -S -g 10001 noj \
     && adduser -S -D -H -u 10001 -G noj noj \
     && mkdir -p /app /deno-dir \
-    && chown noj:noj /app /deno-dir
+    && chown -R noj:noj /app /deno-dir
 
 WORKDIR /app
 ENV DENO_DIR=/deno-dir
