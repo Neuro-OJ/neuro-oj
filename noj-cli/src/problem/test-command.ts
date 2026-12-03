@@ -9,15 +9,16 @@ import { join, resolve } from "@std/path";
 import { EXIT_FAILURE, EXIT_OK } from "../cli-commands/exit-codes.ts";
 import { UsageError } from "../util/args.ts";
 import { lintBundle } from "./lint.ts";
-import {
-  type ProblemBundleManifest,
-  validateBundleManifest,
-} from "../../../noj-core/src/modules/problems/types/problem-bundle.ts";
+import type { ProblemBundleManifest } from "../../../noj-core/src/modules/problems/types/problem-bundle.ts";
+import { compileProblemBundle } from "../../../noj-core/src/modules/problems/types/problem-compiler.ts";
+import { collectBundleEntries, shouldExclude } from "./pack.ts";
 import {
   buildSupportPackage,
   checkExpectation,
   DEFAULT_EXPECT_FILE,
   DEFAULT_SUBMISSIONS_DIR,
+  defaultExpectationsForRootSolutions,
+  discoverRootSolutions,
   discoverSolutions,
   type Expectation,
   JudgeUnavailableError,
@@ -150,9 +151,17 @@ export async function runProblemTest(args: ProblemArgs): Promise<number> {
     }
     return EXIT_FAILURE;
   }
-  const manifest: ProblemBundleManifest = validateBundleManifest(
-    JSON.parse(await Deno.readTextFile(join(dir, "problem.json"))),
+  const rawEntries = Object.fromEntries(
+    Object.entries(await collectBundleEntries(dir)).filter(([rel]) =>
+      !shouldExclude(rel)
+    ),
   );
+  const compiled = compileProblemBundle({
+    entries: rawEntries,
+    forbidSubmissions: true,
+    validateManifest: true,
+  });
+  const manifest: ProblemBundleManifest = compiled.manifest!;
 
   // 2. 参考解答与断言
   const cwd = Deno.cwd();
@@ -163,12 +172,17 @@ export async function runProblemTest(args: ProblemArgs): Promise<number> {
     throw new UsageError((err as Error).message);
   }
   const submissionsDir = join(dir, DEFAULT_SUBMISSIONS_DIR);
+  let usedRootDiscovery = false;
   if (solutions.length === 0 && await exists(submissionsDir)) {
     solutions = await discoverSolutions(submissionsDir);
   }
   if (solutions.length === 0) {
+    solutions = await discoverRootSolutions(dir, manifest);
+    usedRootDiscovery = solutions.length > 0;
+  }
+  if (solutions.length === 0) {
     throw new UsageError(
-      `没有参考解答：请用 --solution 指定，或在 ${DEFAULT_SUBMISSIONS_DIR}/ 下放置解答`,
+      `没有参考解答：请用 --solution 指定，在根目录放置 submission.*，或在 ${DEFAULT_SUBMISSIONS_DIR}/ 下放置解答`,
     );
   }
   const names = new Set<string>();
@@ -188,6 +202,8 @@ export async function runProblemTest(args: ProblemArgs): Promise<number> {
   try {
     if (args.expects.length > 0) {
       expectations = args.expects.map(parseExpectation);
+    } else if (usedRootDiscovery) {
+      expectations = defaultExpectationsForRootSolutions(solutions);
     } else {
       const expectFile = join(submissionsDir, DEFAULT_EXPECT_FILE);
       expectations = await exists(expectFile)

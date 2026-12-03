@@ -5,6 +5,23 @@
 
 ## 公共结构
 
+**常规 AI 代码题（极简 3+1 结构，零子目录）**：
+
+```text
+<slug>/
+├── README.md        # YAML frontmatter（精简元数据 + 可选 samples / judge）+ 题面
+├── template.py      # 选手初始代码（problem test 自动当 empty=0；无骨架需求可省）
+├── hidden.jsonl     # 隐藏用例（唯一必须物理分离的敏感文件，保住防泄题边界）
+└── submission.py    # 本地参考满分解（problem test 自动当 good=100；pack 强制排除）
+```
+
+> 打包上传给平台的有效题包只有 `README.md` + `template.py` + `hidden.jsonl` （无
+> `template.py` 时仅 2 文件）。复杂题随时可按需放回 `evaluate.py`、
+> `visible.jsonl` 或 `submissions/`（+ `expect.json`），所有题型均支持
+> `README.md` frontmatter 或经典的 `problem.json` + `statement.md` 结构。
+
+**自定义评测脚本 / 多解目录结构（经典格式）**：
+
 ```text
 <slug>/
 ├── problem.json      # manifest：format_version 3，kind / submission_mode / runtime_config / llm
@@ -14,18 +31,24 @@
 └── submissions/      # 参考解答 + expect.json，打包时自动排除
 ```
 
-`runtime_config` 只写需要改的字段，镜像名缺省即可；`evaluator.time_limit_ms` 是
-整次评测总时限，`solution.call_timeout_ms` 是单次函数调用超时。
+`runtime_config`（或 frontmatter 的扁平字段 `time_limit_ms` / `call_timeout_ms`
+/ `memory_limit_mb`）只写需要改的字段，镜像名缺省即可；`evaluator.time_limit_ms`
+是 整次评测总时限，`solution.call_timeout_ms` 是单次函数调用超时。
 
 ## code：代码题（函数调用）
 
 - 选手实现 `template.py` 里声明的函数，Solution 容器无网；
-- 评测脚本用 `SolutionRunner` 调用，捕获
-  `SolutionTimeoutError`、`NotFoundError`、
-  `RejectedError`、`ConnectionError`（选手进程崩溃）与选手异常
-  （`SystemError`），这些都只让当前用例失败；
-- 可见用例只用于展示、不计分；隐藏用例等权计分；
-- 改时限要同时改题面「数据范围与限制」与脚本里的单次调用超时。
+- **默认零脚本**：在 `README.md` frontmatter 写
+  `judge: { fn, parse: json|raw, compare: json|exact|float, tol }`， 缺
+  `evaluate.py` 且有 `hidden.jsonl` 时由编译层自动合成 `/workspace/evaluate.py`
+  调用 `noj_evaluator_sdk.run_case_suite`；
+- 需要自定义判定逻辑时，放回 `evaluate.py` 立即完全接管，可调用
+  `run_case_suite(check=...)` 或直接复用 SDK 的 `USER_ERRORS` / `sanitize_echo`
+  / `load_jsonl`；
+- 短样例写 frontmatter `samples:`，多条样例放 `visible.jsonl`，二者双向派生；
+  可见用例只用于展示、不计分，隐藏用例等权计分；
+- `runner.call()` 省略 `timeout_ms` 时自动使用题目的
+  `call_timeout_ms`，无需在脚本重复写。
 
 ## prediction：预测提交题（CSV）
 

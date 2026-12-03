@@ -1,4 +1,4 @@
-"""参考解答（满分）。submissions/ 不进题目包，只用于 noj-cli problem test。"""
+"""参考解答（满分）。pack 时强制排除，仅用于本地 noj-cli problem test。"""
 
 import json
 

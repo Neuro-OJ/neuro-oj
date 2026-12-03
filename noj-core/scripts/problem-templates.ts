@@ -54,11 +54,52 @@ function retitleMarkdown(content: string, title: string): string {
     : content;
 }
 
+function formatYamlScalar(value: string): string {
+  if (
+    value === "" || /^\s|\s$/.test(value) ||
+    /[:#\[\]{}&*!|>'"%@`\n\r]/.test(value)
+  ) {
+    return JSON.stringify(value);
+  }
+  return value;
+}
+
+/** 改写带 YAML frontmatter 的 README.md（title / difficulty + 正文一级标题）。 */
+function renderFrontmatterReadme(
+  content: string,
+  options: RenderTemplateOptions,
+): string {
+  const match = /^(---\r?\n)([\s\S]*?)(\r?\n---\r?\n)([\s\S]*)$/.exec(content);
+  if (!match) {
+    return options.title !== undefined
+      ? retitleMarkdown(content, options.title)
+      : content;
+  }
+  const open = match[1]!;
+  let fm = match[2]!;
+  const close = match[3]!;
+  let body = match[4]!;
+  if (options.title !== undefined) {
+    const titleLine = `title: ${formatYamlScalar(options.title)}`;
+    fm = /^title:.*$/m.test(fm)
+      ? fm.replace(/^title:.*$/m, titleLine)
+      : `${titleLine}\n${fm}`;
+    body = body.replace(/^(\s*)# [^\n]*/, `$1# ${options.title}`);
+  }
+  if (options.difficulty !== undefined) {
+    const diffLine = `difficulty: ${formatYamlScalar(options.difficulty)}`;
+    fm = /^difficulty:.*$/m.test(fm)
+      ? fm.replace(/^difficulty:.*$/m, diffLine)
+      : `${fm}\n${diffLine}`;
+  }
+  return `${open}${fm}${close}${body}`;
+}
+
 /**
  * 渲染模板为待写入的文件列表 `[相对路径, 内容]`（按路径排序）。
  *
- * 只改写 `problem.json` 的 `title` / `difficulty` 与题面、README 的首行标题；
- * 其余文件原样输出。
+ * 只改写 `problem.json` 或 `README.md` frontmatter 的 `title` / `difficulty`
+ * 与题面、README 的首行标题；其余文件原样输出。
  */
 export function renderProblemTemplate(
   name: ProblemTemplateName,
@@ -74,6 +115,9 @@ export function renderProblemTemplate(
         manifest.difficulty = options.difficulty;
       }
       return [path, `${JSON.stringify(manifest, null, 2)}\n`];
+    }
+    if (path === "README.md" && content.startsWith("---\n")) {
+      return [path, renderFrontmatterReadme(content, options)];
     }
     if (
       options.title !== undefined &&
