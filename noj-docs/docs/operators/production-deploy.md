@@ -169,14 +169,21 @@ Release（历史已转正的如 `v0.10.4-rc.1` 保持向后兼容，而自 `v0.1
 | `APP_URL`                              | 网站完整地址，例如 `http://1.2.3.4` 或 `https://oj.example.com`                                                               |
 | `CORS_ALLOWED_ORIGINS`                 | 通常与 `APP_URL` 相同                                                                                                         |
 | `POSTGRES_PASSWORD` / `REDIS_PASSWORD` | 数据库和 Redis 强密码                                                                                                         |
-| `JWT_SECRET` / `TFA_ENCRYPTION_KEY`    | 至少 32 个字符的随机密钥                                                                                                      |
+| `JWT_SECRET` / `TFA_ENCRYPTION_KEY`    | 至少 32 个字符的随机密钥（`NOJ_LLM_SERVICE_TOKEN` / `NOJ_LLM_STORE_KEY` 同为 ≥32 字符）                                        |
 | `EMAIL_PROVIDER`                       | `aliyun`、`tencent` 或 `disabled`；`disabled` 时邮箱验证/密码找回不可用，公开注册被禁止（见[后台管理指南](./admin-guide.md)） |
 | `JUDGE_ENABLED`                        | 是否启动 Judge，默认 `true`                                                                                                   |
 | `JUDGE_DOCKER_SOCKET`                  | Judge 专用 rootless Docker socket；禁止使用宿主机默认 socket                                                                  |
 | `NGINX_PORT`                           | 对外端口，默认 `8080`                                                                                                         |
 
 容器内 Nginx 只处理 HTTP。使用 HTTPS 时，应在宝塔、宿主机 Nginx、Caddy
-或云负载均衡中终止 TLS， 再转发到 `127.0.0.1:8080`。脚本不会自动申请或安装证书。
+或云负载均衡中终止 TLS，再转发到 `127.0.0.1:8080`。脚本不会自动申请或安装证书。
+
+::: tip 后量子密码学（PQC / NSA PP-26-4956）边缘与主机加固基线
+- **外部 TLS 边缘**：强制 **TLS 1.3** 并开启 **RFC 10024 `X25519MLKEM768`** 混合后量子密钥交换（Nginx 需 OpenSSL ≥ 3.5，配置 `ssl_protocols TLSv1.3; ssl_ecdh_curve X25519MLKEM768:secp384r1;`，完整示例见仓库 `deploy/README.md`）；若使用 Caddy 或主流云 CDN/LB，请确认已开启 `X25519MLKEM768`。
+- **证书与 ACME 轮换**：保持 ACME 工具链最新，具备随时轮换 WebPKI 证书的能力；过渡期证书私钥避免新签 P-256，优先使用 **P-384** 或 **RSA-3072+**，私有 PKI 尽快规划迁移至 **ML-DSA**。
+- **运维主机 SSH**：升级 OpenSSH 至 10.6+，启用后量子混合密钥交换并将主机/用户密钥轮换为 `ssh-mldsa44-ed25519`（`ssh-keygen -t mldsa44-ed25519`）。
+- **出站 HTTPS**：Neuro OJ 服务端（Deno 2.9+）与评测端（`noj-judge` 基于 `rustls` + `aws-lc-rs`）均已默认优先协商 `X25519MLKEM768`。
+:::
 
 ### 3.1 镜像来源证明与离线/专网赛事环境校验
 

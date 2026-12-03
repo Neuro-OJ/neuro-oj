@@ -33,15 +33,24 @@ add_header Strict-Transport-Security "max-age=31536000" always;
 
 不要在容器 HTTP Nginx、noj-core 或 Nitro 中添加 HSTS；否则直连 HTTP 或错误转发场景会把不安全来源错误标记为仅 HTTPS。
 
-例如使用宿主机 Nginx 时：
+例如使用宿主机 Nginx 时（建议 Nginx + OpenSSL ≥ 3.5 或 BoringSSL，强制 TLS 1.3 并优先启用 RFC 10024 混合后量子密钥交换 `X25519MLKEM768`，回退组优先 `secp384r1`）：
 
 ```nginx
 server {
     listen 443 ssl;
+    http2 on;
     server_name your-domain.example.com;
 
     ssl_certificate     /path/to/fullchain.pem;
     ssl_certificate_key /path/to/privkey.pem;
+
+    # 后量子过渡基线（NSA PP-26-4956 / RFC 10024）：
+    # 强制 TLS 1.3，优先协商 X25519MLKEM768，次选 P-384；避免降级到纯 256-bit 曲线。
+    # 若宿主机 OpenSSL < 3.5 不识别 X25519MLKEM768，请升级 OpenSSL 或前置支持 PQC 的 Caddy / 云 LB。
+    ssl_protocols TLSv1.3;
+    ssl_ecdh_curve X25519MLKEM768:secp384r1;
+    ssl_prefer_server_ciphers off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
 
     location / {
         # 默认容器 Nginx 映射到宿主机 8080；若设置 NGINX_PORT=80 则改为 80
@@ -53,6 +62,8 @@ server {
     }
 }
 ```
+
+> **证书与应急轮换准备（PQC / CNSA 2.0）**：确保宿主机 ACME 客户端（Certbot / acme.sh / Caddy）保持最新，可随时切换证书私钥类型（过渡期优先 RSA-3072+ 或 P-384，待 WebPKI 支持后迁移至 ML-DSA）并完成自动化轮换。
 
 ## 首次安装与生产运维
 

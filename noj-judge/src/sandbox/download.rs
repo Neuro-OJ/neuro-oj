@@ -373,6 +373,7 @@ async fn http_download_to_file_with_headers(
     timeout_secs: u64,
     agent_tokens: Option<(&str, &str)>,
 ) -> Result<()> {
+    crate::tls::init_pqc_tls_provider();
     // NOJ-194：禁止跟随重定向（重定向可被用于 HTTP 降级/内网 SSRF）。
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())

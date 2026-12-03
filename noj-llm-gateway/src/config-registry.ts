@@ -87,13 +87,13 @@ export const GATEWAY_CONFIG_DEFINITIONS: GatewayEnvDefinition[] = [
   {
     key: "NOJ_LLM_SERVICE_TOKEN",
     description:
-      "core↔gateway 管理 API 鉴权 + eval_token 签发/校验（≥16 字符）",
+      "core↔gateway 管理 API 鉴权 + eval_token 签发/校验（≥32 字符）",
     isSecret: true,
     readMode: "static",
   },
   {
     key: "NOJ_LLM_STORE_KEY",
-    description: "加密 Provider API Key 的信封加密主密钥（≥16 字符）",
+    description: "加密 Provider API Key 的信封加密主密钥（≥32 字符）",
     isSecret: true,
     readMode: "static",
   },

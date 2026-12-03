@@ -8,6 +8,9 @@
 
 import { parseAllowedHosts } from "./upstream-guard.ts";
 
+/** 服务间密钥与信封加密主密钥最小字符长度（与 noj-core 对齐，满足 256-bit 强度下限）。 */
+export const MIN_LLM_SECRET_LENGTH = 32;
+
 export interface GatewayConfig {
   port: number;
   /** 用户每个 UTC 分钟窗口允许的调用次数 */
@@ -67,11 +70,15 @@ export function loadConfig(
   const redisUrl = env.REDIS_URL ?? "redis://127.0.0.1:6379/";
   const coreInternalUrl = env.NOJ_CORE_INTERNAL_URL ?? "http://127.0.0.1:8000";
 
-  if (!serviceToken || serviceToken.length < 16) {
-    throw new Error("NOJ_LLM_SERVICE_TOKEN 未设置或长度不足（至少 16 字符）");
+  if (!serviceToken || serviceToken.length < MIN_LLM_SECRET_LENGTH) {
+    throw new Error(
+      `NOJ_LLM_SERVICE_TOKEN 未设置或长度不足（至少 ${MIN_LLM_SECRET_LENGTH} 字符）`,
+    );
   }
-  if (!storeKey || storeKey.length < 16) {
-    throw new Error("NOJ_LLM_STORE_KEY 未设置或长度不足（至少 16 字符）");
+  if (!storeKey || storeKey.length < MIN_LLM_SECRET_LENGTH) {
+    throw new Error(
+      `NOJ_LLM_STORE_KEY 未设置或长度不足（至少 ${MIN_LLM_SECRET_LENGTH} 字符）`,
+    );
   }
   if (!databaseUrl) {
     throw new Error("DATABASE_URL 未设置，noj-llm-gateway 无法启动");

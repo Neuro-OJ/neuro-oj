@@ -23,6 +23,7 @@ const IDLE_BACKOFF_DELAY: std::time::Duration = std::time::Duration::from_millis
 const FALLBACK_RESULTS_DIR: &str = "fallback-results";
 
 fn main() -> Result<()> {
+    noj_judge::tls::init_pqc_tls_provider();
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some(noj_judge::local::SUBCOMMAND) {
         std::process::exit(noj_judge::local::main_with_args(&args[2..]));

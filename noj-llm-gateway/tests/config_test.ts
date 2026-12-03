@@ -2,8 +2,8 @@ import { assertEquals, assertThrows } from "jsr:@std/assert@^1";
 import { loadConfig } from "../src/config.ts";
 
 const baseEnv = {
-  NOJ_LLM_SERVICE_TOKEN: "test-service-token-0123456789",
-  NOJ_LLM_STORE_KEY: "test-store-key-0123456789",
+  NOJ_LLM_SERVICE_TOKEN: "test-service-token-0123456789abcdef",
+  NOJ_LLM_STORE_KEY: "test-store-key-0123456789abcdef01",
   DATABASE_URL: "postgres://localhost/noj",
   REDIS_URL: "redis://localhost:6379/0",
 };
@@ -49,12 +49,14 @@ Deno.test("config: 缺少 SERVICE_TOKEN 时拒绝启动", () => {
   );
 });
 
-Deno.test("config: SERVICE_TOKEN 长度不足 16 时拒绝启动", () => {
-  assertThrows(
-    () => loadConfig({ ...baseEnv, NOJ_LLM_SERVICE_TOKEN: "short" }),
-    Error,
-    "NOJ_LLM_SERVICE_TOKEN",
-  );
+Deno.test("config: SERVICE_TOKEN 长度不足 32 时拒绝启动", () => {
+  for (const invalid of ["short", "a".repeat(31)]) {
+    assertThrows(
+      () => loadConfig({ ...baseEnv, NOJ_LLM_SERVICE_TOKEN: invalid }),
+      Error,
+      "NOJ_LLM_SERVICE_TOKEN",
+    );
+  }
 });
 
 Deno.test("config: 缺少 STORE_KEY 时拒绝启动", () => {
@@ -65,12 +67,14 @@ Deno.test("config: 缺少 STORE_KEY 时拒绝启动", () => {
   );
 });
 
-Deno.test("config: STORE_KEY 长度不足 16 时拒绝启动", () => {
-  assertThrows(
-    () => loadConfig({ ...baseEnv, NOJ_LLM_STORE_KEY: "short" }),
-    Error,
-    "NOJ_LLM_STORE_KEY",
-  );
+Deno.test("config: STORE_KEY 长度不足 32 时拒绝启动", () => {
+  for (const invalid of ["short", "b".repeat(31)]) {
+    assertThrows(
+      () => loadConfig({ ...baseEnv, NOJ_LLM_STORE_KEY: invalid }),
+      Error,
+      "NOJ_LLM_STORE_KEY",
+    );
+  }
 });
 
 Deno.test("config: 缺少 DATABASE_URL 时拒绝启动", () => {
