@@ -49,16 +49,40 @@ export interface NonLiteralDynamicImport {
 }
 
 /**
- * 把注释替换为等长空格，保留字符串字面量原样。
- *
- * 保留字符串是必须的：判定"实参是否为字面量"要看字符串本身。若直接把注释连同
- * 字符串中的 `//`（如 URL）一起丢掉，会误伤同一行后续的真实代码。
+ * 扫描源码：把注释替换为等长空格（保留字符串原样），并标记每个字符偏移是否处于
+ * 可执行代码上下文（注释、单/双引号字符串与模板字符串文本段均标记为 `0`，模板
+ * 字符串 `${...}` 插值内部仍标记为 `1`）。
  */
-export function maskComments(text: string): string {
-  const out = text.split("");
-  let i = 0;
+function scanCodeContext(text: string): { masked: string; inCode: Uint8Array } {
   const n = text.length;
+  const out = text.split("");
+  const inCode = new Uint8Array(n);
+  const templateBraceStack: number[] = [];
+  let inTemplateText = false;
+  let i = 0;
+
   while (i < n) {
+    if (inTemplateText) {
+      const ch = text[i];
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (ch === "`") {
+        inTemplateText = false;
+        i++;
+        continue;
+      }
+      if (ch === "$" && text[i + 1] === "{") {
+        inTemplateText = false;
+        templateBraceStack.push(0);
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+
     const ch = text[i];
     const next = text[i + 1];
     if (ch === "/" && next === "/") {
@@ -78,7 +102,7 @@ export function maskComments(text: string): string {
       }
       continue;
     }
-    if (ch === '"' || ch === "'" || ch === "`") {
+    if (ch === '"' || ch === "'") {
       const quote = ch;
       i++;
       while (i < n) {
@@ -94,9 +118,40 @@ export function maskComments(text: string): string {
       }
       continue;
     }
+    if (ch === "`") {
+      inTemplateText = true;
+      i++;
+      continue;
+    }
+    if (templateBraceStack.length > 0) {
+      if (ch === "{") {
+        templateBraceStack[templateBraceStack.length - 1]++;
+      } else if (ch === "}") {
+        const depth = templateBraceStack[templateBraceStack.length - 1];
+        if (depth === 0) {
+          templateBraceStack.pop();
+          inTemplateText = true;
+          i++;
+          continue;
+        }
+        templateBraceStack[templateBraceStack.length - 1] = depth - 1;
+      }
+    }
+    inCode[i] = 1;
     i++;
   }
-  return out.join("");
+
+  return { masked: out.join(""), inCode };
+}
+
+/**
+ * 把注释替换为等长空格，保留字符串字面量原样。
+ *
+ * 保留字符串是必须的：判定"实参是否为字面量"要看字符串本身。若直接把注释连同
+ * 字符串中的 `//`（如 URL）一起丢掉，会误伤同一行后续的真实代码。
+ */
+export function maskComments(text: string): string {
+  return scanCodeContext(text).masked;
 }
 
 /** 是否为"字面量说明符"（单/双引号字符串，或**无插值**的模板字符串）。 */
@@ -147,11 +202,12 @@ function readArgument(masked: string, openParen: number): string {
 export function findNonLiteralDynamicImports(
   text: string,
 ): NonLiteralDynamicImport[] {
-  const masked = maskComments(text);
+  const { masked, inCode } = scanCodeContext(text);
   const found: NonLiteralDynamicImport[] = [];
   DYNAMIC_IMPORT_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = DYNAMIC_IMPORT_RE.exec(masked)) !== null) {
+    if (!inCode[match.index]) continue;
     const openParen = match.index + match[0].length - 1;
     const argument = readArgument(masked, openParen);
     if (isLiteralSpecifier(argument)) continue;
@@ -226,6 +282,21 @@ const CONTROLS: { source: string; expected: number; label: string }[] = [
     label: "import.meta",
   },
   { source: `// await import(p);\n`, expected: 0, label: "注释中的调用" },
+  {
+    source: `const py = "from noj_evaluator_sdk import (\\n  result,\\n)";`,
+    expected: 0,
+    label: "字符串字面量中的 import(",
+  },
+  {
+    source: "const py = `from noj_evaluator_sdk import (\n  result,\n)`;",
+    expected: 0,
+    label: "模板字符串文本中的 import(",
+  },
+  {
+    source: "const s = `${await import(p)}`;",
+    expected: 1,
+    label: "模板字符串插值中的变量说明符",
+  },
 ];
 
 /** 执行校验。 */
@@ -277,9 +348,12 @@ export function verifyCompileSafeImports(
       if (isTestFile(rel)) continue;
       scanned++;
       const text = Deno.readTextFileSync(file);
-      const masked = maskComments(text);
+      const { masked, inCode } = scanCodeContext(text);
       DYNAMIC_IMPORT_RE.lastIndex = 0;
-      while (DYNAMIC_IMPORT_RE.exec(masked) !== null) dynamicImports++;
+      let dynamicMatch: RegExpExecArray | null;
+      while ((dynamicMatch = DYNAMIC_IMPORT_RE.exec(masked)) !== null) {
+        if (inCode[dynamicMatch.index]) dynamicImports++;
+      }
       if (ALLOWED_NON_LITERAL[rel]) continue;
       for (const hit of findNonLiteralDynamicImports(text)) {
         violations++;

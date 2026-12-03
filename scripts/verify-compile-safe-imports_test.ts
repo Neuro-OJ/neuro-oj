@@ -116,6 +116,21 @@ Deno.test("compile-safe-imports: 注释中的调用与 import.meta 不误报", (
   );
 });
 
+Deno.test("compile-safe-imports: 字符串与模板文本中的 import( 不误报，插值内变量仍拦截", () => {
+  const safe = [
+    `const lines = ["from noj_evaluator_sdk import (", "  result,", ")"];`,
+    `const single = 'from pkg import (foo, bar)';`,
+    "const tpl = `from noj_evaluator_sdk import (\n  result,\n)`;",
+    "const tplLit = `${await import('./a.ts')}`;",
+  ].join("\n");
+  assertEquals(findNonLiteralDynamicImports(safe), []);
+
+  const unsafe = "const tplVar = `prefix ${await import(modPath)} suffix`;";
+  const hits = findNonLiteralDynamicImports(unsafe);
+  assertEquals(hits.length, 1);
+  assertEquals(hits[0].argument, "modPath");
+});
+
 Deno.test("compile-safe-imports: isLiteralSpecifier 边界", () => {
   assert(isLiteralSpecifier(`"./a.ts"`));
   assert(isLiteralSpecifier(`'./a.ts'`));
