@@ -14,6 +14,10 @@ import {
   validateObjectiveQuestions,
 } from "../../../noj-core/src/modules/problems/types/problem-bundle.ts";
 import {
+  compileProblemBundle,
+  hasFrontmatter,
+} from "../../../noj-core/src/modules/problems/types/problem-compiler.ts";
+import {
   isOiRuntimeConfig,
   type OiRuntimeConfig,
 } from "../../../noj-core/src/modules/problems/types/runtime-config.ts";
@@ -133,54 +137,101 @@ export function runQualityRules(ctx: QualityContext): LintFinding[] {
 export function lintBundle(files: BundleFiles): LintReport {
   const findings: LintFinding[] = [];
   let manifest: Record<string, unknown> = {};
+  let kind: unknown;
+  let compiledEntries: Record<string, Uint8Array> | null = null;
+  const encoder = new TextEncoder();
 
   const rawManifest = files.texts["problem.json"];
-  if (rawManifest === undefined) {
+  const rawReadme = files.texts["README.md"];
+  const useFrontmatter = rawManifest === undefined &&
+    rawReadme !== undefined && hasFrontmatter(rawReadme);
+
+  if (rawManifest === undefined && !useFrontmatter) {
     findings.push({
       level: "error",
       rule: "must/missing-manifest",
-      message: "缺少 problem.json（统一题目包的根级清单）",
+      message: "缺少 problem.json 或带 YAML frontmatter 的 README.md",
       file: "problem.json",
     });
   } else {
-    try {
-      manifest = JSON.parse(rawManifest) as Record<string, unknown>;
-    } catch (err) {
-      findings.push({
-        level: "error",
-        rule: "must/invalid-json",
-        message: `problem.json 不是合法 JSON：${(err as Error).message}`,
-        file: "problem.json",
-      });
-    }
-  }
-
-  // 题型按升级后的格式 3 `kind` 判定，旧格式与服务端导入走同一转换。
-  let kind: unknown;
-  if (Object.keys(manifest).length > 0 || rawManifest !== undefined) {
-    try {
-      const upgraded = upgradeBundleManifest(manifest);
-      kind = upgraded.manifest.kind;
-      validateBundleManifest(manifest);
-      for (const warning of upgraded.warnings) {
+    const manifestFile = useFrontmatter ? "README.md" : "problem.json";
+    if (!useFrontmatter && rawManifest !== undefined) {
+      try {
+        manifest = JSON.parse(rawManifest) as Record<string, unknown>;
+      } catch (err) {
         findings.push({
-          level: "warn",
-          rule: "format/upgrade",
-          message: warning,
+          level: "error",
+          rule: "must/invalid-json",
+          message: `problem.json 不是合法 JSON：${(err as Error).message}`,
           file: "problem.json",
         });
       }
-    } catch (err) {
-      findings.push({
-        level: "error",
-        rule: "must/manifest-invalid",
-        message: (err as Error).message,
-        file: "problem.json",
-      });
+    }
+
+    if (useFrontmatter || Object.keys(manifest).length > 0) {
+      const entryBytes: Record<string, Uint8Array> = {};
+      for (const name of files.names) {
+        const text = files.texts[name];
+        entryBytes[name] = text !== undefined
+          ? encoder.encode(text)
+          : new Uint8Array();
+      }
+      try {
+        const compiled = compileProblemBundle({
+          entries: entryBytes,
+          forbidSubmissions: false,
+          validateManifest: false,
+        });
+        manifest = compiled.rawManifest;
+        kind = manifest.kind;
+        compiledEntries = compiled.entries;
+        validateBundleManifest(manifest);
+        for (const warning of compiled.warnings) {
+          findings.push({
+            level: "warn",
+            rule: warning.includes("judge")
+              ? "judge/overridden-by-script"
+              : "format/upgrade",
+            message: warning,
+            file: manifestFile,
+          });
+        }
+        if (
+          useFrontmatter &&
+          !compiled.statement?.trim() &&
+          typeof manifest.description !== "string"
+        ) {
+          findings.push({
+            level: "error",
+            rule: "must/missing-statement",
+            message: "README.md frontmatter 后缺少题面正文",
+            file: "README.md",
+          });
+        }
+      } catch (err) {
+        // 尝试从 problem.json 提取 kind 以便继续报齐缺少文件类错误
+        if (!useFrontmatter) {
+          try {
+            kind = upgradeBundleManifest(manifest).manifest.kind;
+          } catch {
+            // ignore
+          }
+        }
+        findings.push({
+          level: "error",
+          rule: "must/manifest-invalid",
+          message: (err as Error).message,
+          file: manifestFile,
+        });
+      }
     }
   }
 
-  // 打包必需文件（OI 题使用测试数据，不要求 evaluate.py）
+  const hasEffectiveFile = (path: string): boolean =>
+    files.names.includes(path) ||
+    (compiledEntries !== null && Object.hasOwn(compiledEntries, path));
+
+  // 打包必需文件（OI 题使用测试数据，常规 AI 代码题有 hidden.jsonl 时由编译层自动合成 evaluate.py）
   if (kind === "objective") {
     if (!files.names.includes("questions.json")) {
       findings.push({
@@ -204,11 +255,12 @@ export function lintBundle(files: BundleFiles): LintReport {
         });
       }
     }
-  } else if (kind !== "oi" && !files.names.includes("evaluate.py")) {
+  } else if (kind !== "oi" && !hasEffectiveFile("evaluate.py")) {
     findings.push({
       level: "error",
       rule: "must/missing-evaluator",
-      message: "缺少 evaluate.py（编程题必须提供评测脚本）",
+      message:
+        "缺少 evaluate.py（无自定义评测脚本时，常规代码题可提供 hidden.jsonl 自动合成）",
       file: "evaluate.py",
     });
   }

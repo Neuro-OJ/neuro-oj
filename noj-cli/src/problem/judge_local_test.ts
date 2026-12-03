@@ -19,6 +19,8 @@ import {
   buildLlmTask,
   buildSupportPackage,
   checkExpectation,
+  defaultExpectationsForRootSolutions,
+  discoverRootSolutions,
   judgeObjective,
   JudgeUnavailableError,
   mockGatewayUrl,
@@ -543,6 +545,65 @@ Deno.test("problem test: 平台错误（evaluator 崩溃）不计为 0 分，断
         runProblem(parseProblemArgs(["test", dir, "--judge-bin", judge]))
       ),
       1,
+    );
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("discoverRootSolutions & buildSupportPackage & problem test: 极简 3+1 目录零子目录正反双断言验题", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    const dir = join(root, "minimal");
+    await writeTree(dir, {
+      "README.md": [
+        "---",
+        "title: 极简 A+B",
+        "difficulty: easy",
+        "samples:",
+        '  - input: "1 2"',
+        '    output: "3"',
+        "judge:",
+        "  fn: solve",
+        "  parse: raw",
+        "  compare: exact",
+        "---",
+        "",
+        "# 极简 A+B",
+        "",
+        "实现 solve(a, b)。",
+      ].join("\n"),
+      "template.py": "def solve(a, b):\n    raise NotImplementedError\n",
+      "hidden.jsonl": '{"id":"h1","args":[1,2],"expected":3}\n',
+      "submission.py": "def solve(a, b):\n    return a + b\n",
+    });
+
+    const manifest = validateBundleManifest({
+      format_version: 3,
+      kind: "ai",
+      title: "极简 A+B",
+    });
+    const discovered = await discoverRootSolutions(dir, manifest);
+    assertEquals(discovered.map((s) => s.name), ["empty", "good"]);
+    assertEquals(
+      defaultExpectationsForRootSolutions(discovered).map((e) => e.raw),
+      ["empty=0", "good=100"],
+    );
+
+    const support = unzipSync(await buildSupportPackage(dir));
+    assertEquals(Object.keys(support).sort(), [
+      "evaluate.py",
+      "hidden.jsonl",
+      "template.py",
+      "visible.jsonl",
+    ]);
+
+    const judge = await fakeJudge(root);
+    assertEquals(
+      await quiet(() =>
+        runProblem(parseProblemArgs(["test", dir, "--judge-bin", judge]))
+      ),
+      0,
     );
   } finally {
     await Deno.remove(root, { recursive: true });

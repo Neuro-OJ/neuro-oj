@@ -15,10 +15,11 @@ description: 为 Neuro OJ（NOJ）出题：选题型 → noj-cli problem init --
    与官方题解，也不要把它们写进本 skill 的示例或模板里。用户要求「照着某题改」
    时，只借鉴题型结构，内容重新设计。
 2. **每一步改动后都重跑 `noj-cli problem test`**。验题不过就不进入 pack。
-3. **不要把参考解答放进题目包**：参考解答只放在 `submissions/`（打包时自动
-   排除）；选手可编辑的代码骨架（`code` / `llm` 题的 `template.py`）保持
-   「未实现」状态。`ui` 题的 `template.py` 是出题人写的、由平台注入参数后执行的
-   脚本，**必须完整可运行**，不适用这一条。
+3. **不要把参考解答放进题目包**：参考解答只放在根级 `submission.*` 或
+   `submissions/` （`problem pack` 自动排除，服务端导入也强制拒绝含
+   `submission*`/`submissions/` 的 zip）；选手可编辑的代码骨架（`code` / `llm`
+   题的 `template.py`）保持 「未实现」状态。`ui` 题的 `template.py`
+   是出题人写的、由平台注入参数后执行的 脚本，**必须完整可运行**，不适用这一条。
 4. **未经用户明确授权不上传**：默认流程在本地 `problem pack` 生成 ZIP 处结束。
    `problem push` 会把含隐藏数据的题目包传到远端，只有用户明确要求上传并给出
    目标平台与使用域后才执行，即使环境里已有 `NOJ_SERVER` / `NOJ_TOKEN` 也一样；
@@ -53,50 +54,63 @@ noj-cli problem init <slug> --template <code|prediction|llm|objective|ui> \
 noj-cli problem test problems/<slug>
 ```
 
-生成的模板**原样就能通过** `problem test`（满分解 100、错解低分、空解 0）。
-先确认这一点，说明本机 Docker、评测镜像与 `noj-judge` 都就绪；跑不通时按
-「验题失败排查」处理，不要先改题。
+生成的模板**原样就能通过** `problem test`（`code` 模板自动验证 `submission.py`
+满分解 100 与 `template.py` 空解 0；其余模板验证 `submissions/` 下满分解 100、
+错解低分、空解 0）。先确认这一点，说明本机 Docker、评测镜像与 `noj-judge`
+都就绪；跑不通时按「验题失败排查」处理，不要先改题。
 
-`<slug>` 用小写字母、数字、连字符。生成后读一遍题目目录里的 `README.md`，
-它列出了该模板的改造步骤与常见坑。
+`<slug>` 用小写字母、数字、连字符。`code` 模板采用**极简 3+1 结构**（`README.md`
+YAML frontmatter 合并元数据、题面、样例与 `judge` 配置，无需手写 `evaluate.py` /
+`problem.json` / `visible.jsonl`）；其余题型仍可读取目录里的 `README.md`
+改造步骤。
 
 ### 3. 改写题面与接口
 
-- `statement.md` 是选手**唯一**的规则来源：输入输出格式、边界、容差、计分方式、
-  时限内存都要写清，评测脚本不能检查题面没写的东西；
+- `README.md`（带 frontmatter 时）或 `statement.md` 是选手**唯一**的规则来源：
+  输入输出格式、边界、容差、计分方式、时限内存都要写清，评测脚本不能检查题面没写的东西；
+- `code` 题的短样例（1–3 条）可直接写在 `README.md` frontmatter 的 `samples:`，
+  打包/导入时自动落库 `samples` 并合成 `visible.jsonl`；多条/长样例放
+  `visible.jsonl` （自动反向派生 `samples`）；
 - `code` / `llm` 题：改 `template.py` 的函数签名时保持函数体未实现
   （`raise NotImplementedError` 或 `TODO`），否则 `lint` 会报
   `quality/template-may-be-complete`；
 - `ui` 题：选手只提交参数 JSON，`template.py` 由出题人完整实现参数化函数，
   一律用 `PARAMS.get(...)` 取值并校验类型，空参数 `{}` 也要能跑完（得低分）；
   它不下发给选手，`lint` 的上述警告对它可以忽略；
-- 可见用例（`visible.jsonl`）要与题面示例逐字一致。
+- 可见用例（`samples:` 或 `visible.jsonl`）要与题面示例逐字一致。
 
-### 4. 改写评测脚本（`evaluate.py`）
+### 4. 评测逻辑（声明式 `judge` 或自定义 `evaluate.py`）
 
-保留模板的骨架，只改解析、比较与计分：
-
-- **选手侧错误只让该用例失败**：超时、异常、缺函数、返回类型不对、预测文件
-  格式错，都记该用例 0 分并给出原因；
-- **评测脚本自身的错误要上抛**：数据文件读不到、LLM 网关错误（`llm.LLMError`）、
-  断言失败等，让平台记为系统错误，而不是给选手 0 分；
-- 用 `result.accept(score, details={...})` 上报，`score` 是 **0–100**；
-- 隐藏用例的 `details.cases` 项必须带 `hidden: True`，且**不得**带 `input` /
-  `expected_output` / `actual_output`；每个用例都要显式写 `hidden` 字段；
-- **评测日志会返回给选手**：隐藏用例只能打印用例 ID、通过状态与错误类型
-  （如异常类名），**不得**打印其输入、期望输出、选手实际输出或模型回复；
-- 可见用例可以回显选手输出，但要先压成单行并截断，避免伪造结果分隔符。
+- **常规 AI 代码题优先用零脚本声明式配置**：在 `README.md` frontmatter 写
+  `judge: { fn, parse: json|raw, compare: json|exact|float, tol }`，缺省
+  `evaluate.py` 时由编译层自动合成标准 `/workspace/evaluate.py` 调用
+  `noj_evaluator_sdk.run_case_suite`；
+- **超出声明式范围时，放回 `evaluate.py` 立刻完全接管**：推荐仅写 ~15 行调用
+  `run_case_suite(check=...)`，或复用 SDK 的 `USER_ERRORS` / `sanitize_echo` /
+  `load_jsonl`（默认不硬编码 `timeout_ms`，由 judge 自动取 `call_timeout_ms`）：
+  - **选手侧错误只让该用例失败**：超时、异常、缺函数、返回类型不对、预测文件
+    格式错，都记该用例 0 分并给出原因；
+  - **评测脚本自身的错误要上抛**：数据文件读不到、LLM
+    网关错误（`llm.LLMError`）、 `check`
+    回调异常等，让平台记为系统错误，而不是给选手 0 分；
+  - 用 `result.accept(score, details={...})` 上报，`score` 是 **0–100**；
+  - 隐藏用例的 `details.cases` 项必须带 `hidden: True`，且**不得**带 `input` /
+    `expected_output` / `actual_output`；每个用例都要显式写 `hidden` 字段；
+  - **评测日志会返回给选手**：隐藏用例只能打印用例 ID、通过状态与错误类型
+    （如异常类名），**不得**打印其输入、期望输出、选手实际输出或模型回复；
+  - 可见用例可以回显选手输出，但要先经 `sanitize_echo`
+    压成单行并截断，避免伪造结果分隔符。
 
 ### 5. 写数据与参考解答
 
-- 隐藏用例覆盖边界与反例（代码题建议不少于 20 条），数据自己生成，不抄题库；
-- `submissions/` 至少三份：
-  - `good.*`：满分解，必须稳定 100；
-  - `wrong.*`：典型错解（常见误解或漏边界），用来证明数据能区分对错；
-  - `empty.*`：空解 / 空参数 / 空卷，必须得 0 且**不能**变成平台错误；
-- `submissions/expect.json` 写断言，例如
-  `{"good": "=100", "wrong": "<50", "empty": "=0"}`。错解的阈值要真实反映
-  它的得分，不要放宽到「怎样都能过」。
+- 隐藏用例（`hidden.jsonl`）始终物理独立，覆盖边界与反例（代码题建议不少于 20
+  条）， 数据自己生成，不抄题库；
+- **常规单解目录**：直接在根目录放 `submission.py`，`problem test` 自动按
+  `good=100` 验证，并自动把 `template.py` 作为 `empty=0` 完成正反双断言；
+- **需要验证错解/部分分解/多解（或非代码题）**：放 `submissions/`（`good.*` /
+  `wrong.*` / `empty.*` + `submissions/expect.json`，例如
+  `{"good": "=100", "wrong": "<50", "empty": "=0"}`）。错解的阈值要真实反映它的得分，
+  不要放宽到「怎样都能过」。
 
 ### 6. 验题与校验
 

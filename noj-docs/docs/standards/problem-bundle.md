@@ -12,11 +12,52 @@
 
 ## 包结构
 
+### 极简 `README.md` frontmatter 结构（推荐：常规 AI 代码题）
+
+常规 AI 代码题可使用**极简 3+1 目录结构**（本地 4 文件零子目录，进包 3 文件；无
+`template.py` 时进包仅 2 文件）：
+
+```text
+<slug>/
+├── README.md        # YAML frontmatter（精简元数据 + 可选 samples/judge）+ 题面正文
+├── template.py      # 可选：选手初始代码（problem test 自动当 empty=0）
+├── hidden.jsonl     # 必需：隐藏用例（始终物理独立，保住防泄题边界）
+└── submission.py    # 仅本地：参考满分解（problem test 自动当 good=100；pack 强制排除）
+```
+
+打包后上传平台的有效题包只包含 `README.md` + `template.py`（可选）+
+`hidden.jsonl`。
+导入与本地验题经由共享编译层（`problem-compiler.ts`）统一完成以下编译：
+
+- **frontmatter → 格式 3 manifest**：`README.md` 顶部 YAML 区块展开为标准格式 3
+  manifest，正文作为题面（`statement`）；省略 `kind` 时按包内文件自动推断 （含
+  `questions.json` → `objective`，含 `testdata/` 或 `config.yaml` → `oi`，其余
+  `ai`）； 支持 AI 扁平快捷字段
+  `time_limit_ms`、`call_timeout_ms`、`memory_limit_mb`、
+  `mode`（`submission_mode` 别名）、`evaluator_image`、`solution_image`、
+  `workspace_size_mb`（与嵌套 `runtime_config` 冲突时 400 拒绝）。
+- **`samples` ↔ `visible.jsonl` 双向可选**：
+  - 1–3 条短样例写在 frontmatter `samples:` 时，导入落库 `samples` 并自动合成
+    `visible.jsonl` 写入支持包；
+  - 多条/较长可见用例放 `visible.jsonl` 时，自动反向派生 `samples` 落库；
+  - `hidden.jsonl` **始终物理独立**，不并入 `README.md`。
+- **零脚本自动合成 `evaluate.py`**：
+  - 常规 AI 代码题缺 `evaluate.py` 且存在 `hidden.jsonl` 时，自动合成调用
+    `noj_evaluator_sdk.run_case_suite(...)` 的标准 `/workspace/evaluate.py`
+    （保持默认 `evaluator.command`，不触发敏感字段权限）；
+  - 可在 frontmatter 用 `judge` 声明 `fn`（默认 `solve`）、`parse`（`json` |
+    `raw`）、 `compare`（`json` | `exact` | `float`）与 `tol`（仅
+    `float`）；预测题支持
+    `judge: { metric: accuracy, labels, id_col, label_col, value_col }`；
+  - 任何时候只要在包根目录放回自定义 `evaluate.py`，立即完全接管（不再合成）。
+
+### 经典多文件结构（自定义 `evaluate.py` / 客观题 / OI）
+
 ```text
 编程题包：
 <任意名>.zip
-├── problem.json      # 必需：题目 manifest
-├── evaluate.py       # 必需：评测脚本（必须位于 zip 根目录）
+├── problem.json      # 必需：题目 manifest（或使用带 frontmatter 的 README.md）
+├── evaluate.py       # 必需：评测脚本（常规代码题有 hidden.jsonl 时可省，由平台合成）
 ├── statement.md      # 可选：题面 Markdown（与 manifest.description 二选一，文件优先）
 ├── visible.jsonl     # 可选：可见测试数据（推荐约定）
 ├── hidden.jsonl      # 可选：不可见测试数据（推荐约定）
@@ -24,9 +65,9 @@
 
 客观题套卷包（kind: "objective"）：
 <任意名>.zip
-├── problem.json      # 必需：manifest（kind: "objective"）
+├── problem.json      # 必需：manifest（kind: "objective"），或带 frontmatter 的 README.md
 ├── questions.json    # 必需：小题数组
-└── statement.md      # 可选：套卷说明
+└── statement.md      # 可选：套卷说明（使用 README.md frontmatter 时可省）
 ```
 
 传统 OI 题包（`kind: "oi"`）不需要 `evaluate.py`，由固定的 C99/C++11
@@ -53,17 +94,24 @@ OI 的 `runtime_config` 需要声明 `backend`、`languages`、`checker` 和
   自己能读取。推荐约定见[测试数据与样例规范](test-data.md)。
 - 模板文件（如 `template.py`，即 `manifest.template`
   声明的文件）**必须放入包中**：平台在导入时读取它并落库，作为编辑器初始代码（starter
-  code）；参考实现（如
-  `submission_sample.py`）**不要**放入包中。`problems:build` 与
-  `noj-cli problem pack` 打包时自动排除 `submission*`、`__pycache__` 与 `.git`。
+  code）；参考实现（如 `submission.py`、`submission_sample.py`、`submissions/`）
+  **禁止**放入包中。`problems:build` 与 `noj-cli problem pack` 打包时自动排除
+  `submission*`、`submissions/`、`__pycache__` 与
+  `.git`，服务端导入校验也会直接以 HTTP 400 拒绝任何含 `submission*` 或
+  `submissions/` 条目的 zip，堵住手工 `zip -r` 误把答案打进题包的风险。
 
-::: danger 三种"根级缺失"会导致导入失败（400）
+::: danger 根级缺失或禁用条目会导致导入失败（400）
 
-- 编程题包根级缺 `problem.json`、`evaluate.py`，或题面（`statement.md` 与
-  `manifest.description` 皆缺）。
-- 客观题包根级缺 `problem.json` 或 `questions.json`。
+- 题包根级同时缺 `problem.json`、带 YAML frontmatter 的 `README.md` 与 Hydro
+  `problem.yaml`。
+- AI 题包根级缺 `evaluate.py` 且不满足自动合成条件（如无
+  `hidden.jsonl`），或缺题面。
+- 客观题包根级缺 `questions.json`。
+- 题包内包含任意 `submission*` 文件或 `submissions/` 目录。
 
-注意是 **zip 根级**而非任意子目录；`assets/evaluate.py` 这类嵌套路径不算数。 :::
+注意是 **zip
+根级**（支持单层外包目录自动解包）而非任意嵌套子目录；`assets/evaluate.py`
+这类嵌套路径不算数。 :::
 
 ## manifest（problem.json）
 

@@ -11,7 +11,7 @@
 
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1";
 import { join } from "node:path";
-import { validateBundleManifest } from "../../src/modules/problems/types/problem-bundle.ts";
+import { compileProblemBundle } from "../../src/modules/problems/types/problem-compiler.ts";
 import { initProblem } from "../../scripts/problems-init.ts";
 import {
   PROBLEM_TEMPLATE_NAMES,
@@ -42,23 +42,48 @@ Deno.test("problem-templates：嵌入模块与模板目录一致", async () => {
 });
 
 for (const name of PROBLEM_TEMPLATE_NAMES) {
-  Deno.test(`problem-templates/${name}：manifest 合法且自带三类参考解答`, () => {
+  Deno.test(`problem-templates/${name}：manifest 合法且自带参考解答`, () => {
     const files = Object.fromEntries(renderProblemTemplate(name));
-    const manifest = validateBundleManifest(JSON.parse(files["problem.json"]));
+    const enc = new TextEncoder();
+    const packEntries = Object.fromEntries(
+      Object.entries(files)
+        .filter(([p]) => !p.startsWith("submission"))
+        .map(([p, content]) => [p, enc.encode(content)]),
+    );
+    const compiled = compileProblemBundle({
+      entries: packEntries,
+      forbidSubmissions: true,
+      validateManifest: true,
+    });
+    const manifest = compiled.manifest!;
     assertEquals(manifest.kind, name === "objective" ? "objective" : "ai");
 
-    const expect = JSON.parse(files["submissions/expect.json"]) as Record<
-      string,
-      string
-    >;
-    assertEquals(Object.keys(expect).sort(), ["empty", "good", "wrong"]);
-    for (const solution of Object.keys(expect)) {
-      assert(
-        Object.keys(files).some((p) =>
-          p.startsWith(`submissions/${solution}.`)
-        ),
-        `缺少参考解答 submissions/${solution}.*`,
-      );
+    if (name === "code") {
+      // 极简 3+1 结构：4 文件零子目录（README.md / template.py / hidden.jsonl / submission.py）
+      assertEquals(Object.keys(files).sort(), [
+        "README.md",
+        "hidden.jsonl",
+        "submission.py",
+        "template.py",
+      ]);
+      assertEquals(compiled.synthesizedFiles.sort(), [
+        "evaluate.py",
+        "visible.jsonl",
+      ]);
+    } else {
+      const expect = JSON.parse(files["submissions/expect.json"]) as Record<
+        string,
+        string
+      >;
+      assertEquals(Object.keys(expect).sort(), ["empty", "good", "wrong"]);
+      for (const solution of Object.keys(expect)) {
+        assert(
+          Object.keys(files).some((p) =>
+            p.startsWith(`submissions/${solution}.`)
+          ),
+          `缺少参考解答 submissions/${solution}.*`,
+        );
+      }
     }
     assert(files["README.md"], "模板必须带 README.md");
     // README 不用待办复选框：生成后的题目应能通过 lint --strict。

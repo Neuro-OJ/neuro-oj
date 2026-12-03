@@ -123,7 +123,7 @@ function bundle(marker: string) {
     "evaluate.py": strToU8(
       "print('---RESULT---')\nprint('{\"score\": 100}')\n",
     ),
-    "submission_template.py": strToU8("def solve(value):\n    return value\n"),
+    "template.py": strToU8("def solve(value):\n    return value\n"),
     "visible.jsonl": strToU8('{"input":"1","output":"1"}\n'),
     "hidden.jsonl": strToU8('{"input":"2","output":"2"}\n'),
     "marker.txt": strToU8(marker),

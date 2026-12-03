@@ -77,6 +77,7 @@ export async function importDomainProblemDraftBundle(
       const name of [
         "problem.json",
         "statement.md",
+        "README.md",
         "problem.yaml",
         "problem.md",
         "problem_zh.md",

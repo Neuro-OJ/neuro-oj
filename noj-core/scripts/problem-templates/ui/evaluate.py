@@ -8,35 +8,24 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from noj_evaluator_sdk import ConnectionError as SolutionCrashedError
-from noj_evaluator_sdk import NotFoundError
-from noj_evaluator_sdk import RejectedError
-from noj_evaluator_sdk import SolutionRunner
-from noj_evaluator_sdk import SolutionTimeoutError
-from noj_evaluator_sdk import SystemError as SolutionError
-from noj_evaluator_sdk import configure_logging
-from noj_evaluator_sdk import f1_score
-from noj_evaluator_sdk import result
+from noj_evaluator_sdk import (
+    SolutionRunner,
+    USER_ERRORS,
+    configure_logging,
+    f1_score,
+    load_jsonl,
+    result,
+)
 
 configure_logging()
 
 HIDDEN_PATH = Path(__file__).resolve().parent / "hidden.jsonl"
-CALL_TIMEOUT_MS = 2000
-USER_ERRORS = (
-    SolutionTimeoutError,
-    NotFoundError,
-    RejectedError,
-    SolutionCrashedError,
-    SolutionError,
-)
 
 
 def main() -> None:
-    with HIDDEN_PATH.open(encoding="utf-8") as fh:
-        cases = [json.loads(line) for line in fh if line.strip()]
+    cases = load_jsonl(HIDDEN_PATH)
     if not cases:
         raise RuntimeError("hidden.jsonl 为空，无法评分")
 
@@ -45,7 +34,7 @@ def main() -> None:
     details = []
     for case in cases:
         try:
-            pred = runner.call("classify", case["text"], timeout_ms=CALL_TIMEOUT_MS) is True
+            pred = runner.call("classify", case["text"]) is True
         except USER_ERRORS as exc:
             print(f"  [{case['id']}] 脚本出错: {type(exc).__name__}")
             pred = False

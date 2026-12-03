@@ -28,8 +28,12 @@ import {
   MAX_TEMPLATE_BYTES,
   MAX_UI_HTML_BYTES,
   UI_FILE,
-  upgradeBundleManifest,
 } from "../types/problem-bundle.ts";
+import {
+  assertNoSubmissionEntries,
+  compileProblemBundle,
+  hasFrontmatter,
+} from "../types/problem-compiler.ts";
 import { validateOiRuntimeConfig } from "../types/runtime-config.ts";
 
 /** 对齐 judge 端 `MAX_ZIP_ENTRIES`。 */
@@ -210,14 +214,22 @@ function assertSafeEntryPath(name: string): void {
  * 执行 `assertSafeEntryPath`；这里只删除统一前缀，不会引入 `..`、绝对路径或 `\`，
  * 因此不再重复校验。
  */
+function isBundleRoot(files: Record<string, Uint8Array>): boolean {
+  if (
+    Object.hasOwn(files, "problem.json") || Object.hasOwn(files, "problem.yaml")
+  ) {
+    return true;
+  }
+  const readme = files["README.md"];
+  return readme !== undefined &&
+    hasFrontmatter(new TextDecoder().decode(readme));
+}
+
 function normalizeBundleRoot(
   source: Record<string, Uint8Array>,
 ): Record<string, Uint8Array> {
   let files = source;
-  while (
-    !Object.hasOwn(files, "problem.json") &&
-    !Object.hasOwn(files, "problem.yaml")
-  ) {
+  while (!isBundleRoot(files)) {
     const names = Object.keys(files).filter((path) => !path.endsWith("/"));
     if (!names.length || names.some((path) => !path.includes("/"))) break;
     const folders = new Set(names.map((path) => path.split("/")[0]));
@@ -232,10 +244,7 @@ function normalizeBundleRoot(
     }
     files = unwrapped;
   }
-  return Object.hasOwn(files, "problem.json") ||
-      Object.hasOwn(files, "problem.yaml")
-    ? files
-    : source;
+  return isBundleRoot(files) ? files : source;
 }
 
 export function parseBundleZip(data: Uint8Array): ParsedProblemBundle {
@@ -299,33 +308,14 @@ export function parseBundleZip(data: Uint8Array): ParsedProblemBundle {
   }
 
   files = normalizeBundleRoot(files);
-  rootNames.clear();
-  for (const name of Object.keys(files)) {
-    if (!name.includes("/")) rootNames.add(name);
-  }
+  // 服务端防线：拒绝任何携带参考解答（submission* / submissions/）的题包，
+  // 防止手工 zip -r 误把答案打进评测包造成泄题。
+  assertNoSubmissionEntries(files);
+
   let manifest: Record<string, unknown>;
   let warnings: string[] = [];
-  let statementFile = files["statement.md"];
-  if (files["problem.json"]) {
-    try {
-      const parsed = JSON.parse(
-        new TextDecoder().decode(files["problem.json"]),
-      );
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error();
-      }
-      manifest = parsed;
-    } catch {
-      throw new BadRequestError("problem.json 不是合法的 JSON 对象");
-    }
-    ({ manifest, warnings } = upgradeBundleManifest(manifest));
-    if (manifest.kind === "oi") {
-      const configFile = files["config.yaml"] ?? files["config.yml"];
-      manifest.runtime_config = normalizeNojOiConfig(
-        configFile ? parseConfigYaml(configFile) : manifest.runtime_config,
-      );
-    }
-  } else if (files["problem.yaml"]) {
+  let statement: string | null;
+  if (files["problem.yaml"]) {
     const metadata = parseConfigYaml(files["problem.yaml"]);
     const configFile = files["testdata/config.yaml"] ??
       files["testdata/config.yml"];
@@ -338,15 +328,33 @@ export function parseBundleZip(data: Uint8Array): ParsedProblemBundle {
         files,
       ),
     };
-    statementFile = files["problem.md"] ?? files["problem_zh.md"] ??
+    const statementFile = files["problem.md"] ?? files["problem_zh.md"] ??
       files["statement.md"];
     if (!statementFile) {
       throw new BadRequestError("Hydro 题包缺少题面 problem.md");
     }
+    statement = new TextDecoder().decode(statementFile);
   } else {
-    throw new BadRequestError(
-      "zip 根级缺少 problem.json 或 Hydro problem.yaml",
-    );
+    const compiled = compileProblemBundle({
+      entries: files,
+      forbidSubmissions: true,
+      validateManifest: false,
+    });
+    manifest = compiled.rawManifest;
+    warnings = compiled.warnings;
+    statement = compiled.statement;
+    files = compiled.entries;
+    if (manifest.kind === "oi") {
+      const configFile = files["config.yaml"] ?? files["config.yml"];
+      manifest.runtime_config = normalizeNojOiConfig(
+        configFile ? parseConfigYaml(configFile) : manifest.runtime_config,
+      );
+    }
+  }
+
+  rootNames.clear();
+  for (const name of Object.keys(files)) {
+    if (!name.includes("/")) rootNames.add(name);
   }
 
   if (manifest.kind === "objective") {
@@ -376,7 +384,7 @@ export function parseBundleZip(data: Uint8Array): ParsedProblemBundle {
     }
   } else if (!rootNames.has("evaluate.py")) {
     throw new BadRequestError(
-      "zip 根级缺少 evaluate.py（评测脚本必须位于包根级）",
+      "zip 根级缺少 evaluate.py（无自定义评测脚本时，至少需要提供 hidden.jsonl 以自动合成）",
     );
   }
 
@@ -393,7 +401,7 @@ export function parseBundleZip(data: Uint8Array): ParsedProblemBundle {
   return {
     manifest,
     warnings,
-    statement: statementFile ? new TextDecoder().decode(statementFile) : null,
+    statement,
     questions,
     entries: files,
   };
@@ -435,13 +443,26 @@ export function inspectEvaluationPackage(
 }
 
 /**
- * 剥离 `problem.json`/`statement.md` 元数据条目，重建纯净评测包 zip。
+ * 剥离 `problem.json` / `statement.md` / `README.md` 元数据条目，重建纯净评测包 zip。
  *
- * 其余条目（evaluate.py、testcase、assets 等）原样保留；
- * `evaluate.py` 保持根级。返回重建后的 zip 字节。
+ * 对极简 `README.md` frontmatter 或缺省 `evaluate.py` / `visible.jsonl` 的题包，
+ * 先经共享编译层合成标准 `evaluate.py` 与 `visible.jsonl` 再剥离元数据，
+ * 保证存入对象存储的支持包与传统题包结构完全一致。
  */
 export function stripMetadataEntries(data: Uint8Array): Uint8Array {
-  const files = normalizeBundleRoot(readEvaluationEntries(data));
+  let files = normalizeBundleRoot(readEvaluationEntries(data));
+  if (
+    !Object.hasOwn(files, "problem.yaml") &&
+    (Object.hasOwn(files, "problem.json") ||
+      (files["README.md"] !== undefined &&
+        hasFrontmatter(new TextDecoder().decode(files["README.md"]!))))
+  ) {
+    files = compileProblemBundle({
+      entries: files,
+      forbidSubmissions: true,
+      validateManifest: false,
+    }).entries;
+  }
   for (const path of BUNDLE_METADATA_ENTRIES) delete files[path];
   return zipSync(files, { level: 1 });
 }

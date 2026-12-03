@@ -12,9 +12,14 @@ import { basename, extname, join, resolve } from "@std/path";
 import { zipSync } from "fflate";
 import {
   BUNDLE_METADATA_ENTRIES,
+  DEFAULT_TEMPLATE_FILE,
   type ProblemBundleManifest,
   validateObjectiveQuestions,
 } from "../../../noj-core/src/modules/problems/types/problem-bundle.ts";
+import {
+  compileProblemBundle,
+  hasFrontmatter,
+} from "../../../noj-core/src/modules/problems/types/problem-compiler.ts";
 import { isOiRuntimeConfig } from "../../../noj-core/src/modules/problems/types/runtime-config.ts";
 import { prepareJudgeTask } from "../../../noj-core/src/modules/evaluations/services/prepare-judge-task.ts";
 import {
@@ -168,15 +173,101 @@ export async function discoverSolutions(dir: string): Promise<SolutionSpec[]> {
 }
 
 /**
- * 构建支持包：与 `pack` 同一排除规则，再按导入流程剥离 problem.json /
- * statement.md（生产支持包同样不含这两项）。
+ * 极简目录布局的根级参考解答发现：
+ * - `submission.<ext>` → 命名 `good`（默认断言 `good=100`）；
+ * - `submission_<tag>.<ext>` / `submission-<tag>.<ext>` → 命名 `<tag>`；
+ * - 若发现根级参考解答且为 AI `code` 题且存在模板文件（缺省 `template.py`），
+ *   自动把模板加入为 `empty`（默认断言 `empty=0`），实现零子目录正反双断言验题。
+ */
+export async function discoverRootSolutions(
+  dir: string,
+  manifest: ProblemBundleManifest,
+): Promise<SolutionSpec[]> {
+  const out: SolutionSpec[] = [];
+  const names = new Set<string>();
+  const rootFiles: string[] = [];
+  for await (const entry of Deno.readDir(dir)) {
+    if (!entry.isFile) continue;
+    rootFiles.push(entry.name);
+  }
+  rootFiles.sort();
+
+  for (const fileName of rootFiles) {
+    const exactMatch = /^submission\.[A-Za-z0-9]+$/.exec(fileName);
+    if (exactMatch) {
+      if (!names.has("good")) {
+        names.add("good");
+        out.push({ name: "good", path: join(dir, fileName) });
+      }
+      continue;
+    }
+    const taggedMatch = /^submission[_-]([A-Za-z0-9_.-]+)\.[A-Za-z0-9]+$/.exec(
+      fileName,
+    );
+    if (taggedMatch) {
+      const tag = taggedMatch[1]!;
+      if (!names.has(tag)) {
+        names.add(tag);
+        out.push({ name: tag, path: join(dir, fileName) });
+      }
+    }
+  }
+
+  if (out.length === 0) return out;
+
+  // 常规 AI code 题（含 LLM 代码题，不含 ui/prediction/artifact/oi/objective）：
+  // 自动把选手初始模板作为 empty=0 参与正反双断言验题。
+  const effectiveMode = manifest.submission_mode ?? "code";
+  if (
+    manifest.kind === "ai" && effectiveMode === "code" && !names.has("empty")
+  ) {
+    const templateFile = manifest.template ?? DEFAULT_TEMPLATE_FILE;
+    if (rootFiles.includes(templateFile)) {
+      names.add("empty");
+      out.push({ name: "empty", path: join(dir, templateFile) });
+    }
+  }
+
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** 为根级自动发现的参考解答生成默认断言（good=100、empty=0）。 */
+export function defaultExpectationsForRootSolutions(
+  solutions: SolutionSpec[],
+): Expectation[] {
+  const out: Expectation[] = [];
+  for (const s of solutions) {
+    if (s.name === "good") out.push(parseExpectation("good=100"));
+    else if (s.name === "empty") out.push(parseExpectation("empty=0"));
+  }
+  return out;
+}
+
+/**
+ * 构建支持包：与 `pack` 同一排除规则，再经共享编译层合成缺省 `evaluate.py` /
+ * `visible.jsonl`，最后剥离元数据条目（与生产支持包保持完全一致）。
  */
 export async function buildSupportPackage(dir: string): Promise<Uint8Array> {
   const metadata = new Set<string>(BUNDLE_METADATA_ENTRIES);
-  const entries = Object.fromEntries(
+  const rawEntries = Object.fromEntries(
     Object.entries(await collectBundleEntries(dir)).filter(([rel]) =>
-      !shouldExclude(rel) && !metadata.has(rel)
+      !shouldExclude(rel)
     ),
+  );
+  let compiledEntries = rawEntries;
+  if (
+    Object.hasOwn(rawEntries, "problem.json") ||
+    (rawEntries["README.md"] !== undefined &&
+      hasFrontmatter(new TextDecoder().decode(rawEntries["README.md"]!)))
+  ) {
+    compiledEntries = compileProblemBundle({
+      entries: rawEntries,
+      forbidSubmissions: true,
+      validateManifest: false,
+    }).entries;
+  }
+  const entries = Object.fromEntries(
+    Object.entries(compiledEntries).filter(([rel]) => !metadata.has(rel)),
   );
   return zipSync(entries, { level: 6 });
 }

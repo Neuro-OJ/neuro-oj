@@ -94,6 +94,7 @@ export async function importDomainProblemBundle(
         ![
           "problem.json",
           "statement.md",
+          "README.md",
           "problem.yaml",
           "problem.md",
           "problem_zh.md",

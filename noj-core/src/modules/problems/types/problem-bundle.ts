@@ -49,6 +49,7 @@ export const DEFAULT_EVALUATOR_COMMAND = "python3 /workspace/evaluate.py";
 export const BUNDLE_METADATA_ENTRIES = [
   "problem.json",
   "statement.md",
+  "README.md",
 ] as const;
 
 /**
