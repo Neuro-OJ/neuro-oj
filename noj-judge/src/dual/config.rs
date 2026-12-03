@@ -6,9 +6,7 @@ use anyhow::{Context, Result};
 use bollard::query_parameters::StatsOptionsBuilder;
 use futures_util::StreamExt;
 
-use crate::sandbox::container::{
-    extract_zip_entries_from_file, inject_zip_entries_to_container, parse_command, ZipEntry,
-};
+use crate::sandbox::container::{inject_zip_file_to_container, parse_command};
 use crate::types::{PublicJudgeError, RuntimeConfig};
 
 /// 官方允许的 4 个标准评测运行时镜像基础名（禁止任何非官方镜像）。
@@ -186,6 +184,82 @@ fn ceil_char_boundary(s: &str, idx: usize) -> usize {
     i
 }
 
+/// 输出日志写入抽象：生产热路径用均摊 O(N) 的 [`CappedLog`]，单测继续兼容 `&mut String`。
+pub(crate) trait LogSink {
+    fn push_str(&mut self, s: &str);
+    fn push_line(&mut self, line: &str) {
+        self.push_str(line);
+        self.push_str("\n");
+    }
+}
+
+impl LogSink for CappedLog {
+    fn push_str(&mut self, s: &str) {
+        self.push(s);
+    }
+}
+
+impl LogSink for String {
+    fn push_str(&mut self, s: &str) {
+        append_capped(self, s);
+    }
+}
+
+/// 均摊 O(N) 的有界尾部输出缓冲：达到 `2 * MAX_OUTPUT_BYTES` 时才批量压缩回
+/// `MAX_OUTPUT_BYTES`，避免每行一次 1 MiB `memmove`；读取时严格截取末尾
+/// `<= MAX_OUTPUT_BYTES` 且对齐 UTF-8 字符边界。
+#[derive(Debug, Default)]
+pub(crate) struct CappedLog {
+    buf: String,
+}
+
+impl CappedLog {
+    pub(crate) fn new() -> Self {
+        Self { buf: String::new() }
+    }
+
+    pub(crate) fn push(&mut self, s: &str) {
+        if s.len() >= super::MAX_OUTPUT_BYTES {
+            let start = ceil_char_boundary(s, s.len() - super::MAX_OUTPUT_BYTES);
+            self.buf.clear();
+            self.buf.push_str(&s[start..]);
+            return;
+        }
+        self.buf.push_str(s);
+        if self.buf.len() > super::MAX_OUTPUT_BYTES * 2 {
+            self.compact();
+        }
+    }
+
+    pub(crate) fn push_line(&mut self, line: &str) {
+        self.push(line);
+        self.push("\n");
+    }
+
+    fn compact(&mut self) {
+        if self.buf.len() > super::MAX_OUTPUT_BYTES {
+            let start = ceil_char_boundary(&self.buf, self.buf.len() - super::MAX_OUTPUT_BYTES);
+            self.buf.replace_range(..start, "");
+        }
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        if self.buf.len() <= super::MAX_OUTPUT_BYTES {
+            return &self.buf;
+        }
+        let start = ceil_char_boundary(&self.buf, self.buf.len() - super::MAX_OUTPUT_BYTES);
+        &self.buf[start..]
+    }
+}
+
+impl std::ops::Deref for CappedLog {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
 /// 追加到累积缓冲：超过上限时丢弃头部、只保留尾部（诊断信息优先）。
 ///
 /// 修复记录（2026-09-12 架构评审 §2.2）：原实现为
@@ -214,36 +288,21 @@ pub(crate) fn append_capped(buf: &mut String, s: &str) {
     buf.push_str(s);
 }
 
-/// 注入支持包（zip）到 Evaluator 容器的 /workspace 目录。
+/// 流式校验并注入支持包（zip）到 Evaluator/Solution 容器的 /workspace 目录。
 ///
-/// VULN-17：先同步提取 zip 中所有文件到内存，再用**一次**批量注入
-/// （单个 tar 流 + 单次 `docker exec`）解包，消除 N 次串行 exec。
+/// 逐条目实时校验 zip bomb / 路径穿越 / 符号链接并直传 `tar xf -`，避免整包 512MiB
+/// 解压条目与 tar 缓冲同时驻留内存。
 pub(crate) async fn inject_support_package_to_evaluator(
     docker: &bollard::Docker,
     container_id: &str,
     zip_path: &Path,
 ) -> Result<()> {
-    // 直接以磁盘文件作为 zip 读取源，避免先把整个 zip 读进内存再 to_vec 拷贝。
-    // ZipFile 不是 Send，因此仍在 spawn_blocking 中做同步解压，但输入是文件流。
-    let entries = tokio::task::spawn_blocking({
-        let path = zip_path.to_path_buf();
-        move || extract_zip_entries_from_file(&path)
-    })
-    .await
-    .context("spawn_blocking 提取 zip 失败")??;
-
-    // 目录条目由 tar 解压自动创建，无需注入；文件**按值消费**注入
-    // （NOJ-A1：边写边释放条目数据，峰值内存不再随"条目 + tar"翻倍）。
-    let entry_count = entries.len();
-    let files: Vec<ZipEntry> = entries.into_iter().filter(|entry| !entry.is_dir).collect();
-    let file_count = files.len();
-
-    inject_zip_entries_to_container(docker, container_id, files)
+    let (entry_count, file_count) = inject_zip_file_to_container(docker, container_id, zip_path)
         .await
-        .context("批量注入支持包文件失败")?;
+        .context("流式注入支持包文件失败")?;
 
     tracing::info!(
-        "支持包注入完成 (共 {} 个条目，其中 {} 个文件，单次 exec)",
+        "支持包流式注入完成 (共 {} 个条目，其中 {} 个文件，单次 exec)",
         entry_count,
         file_count
     );

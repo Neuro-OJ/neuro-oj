@@ -12,9 +12,9 @@ use futures_util::StreamExt;
 use serde_json::Value;
 use tracing::warn;
 
-use crate::dual::append_capped;
 use crate::dual::container::{start_exec, DualContainer};
 use crate::dual::protocol::{EvaluatorLine, LineParser};
+use crate::dual::CappedLog;
 use crate::types::{JudgeResult, RuntimeConfig};
 
 const PREDICTION_DIR: &str = "/workspace/prediction";
@@ -70,8 +70,8 @@ fn resolve_workspace_mb(configured: Option<u64>, default_workspace_mb: u64) -> u
 /// - 同时消除了每 chunk 对无界缓冲全量重扫的 O(n²) 开销。
 #[derive(Debug, Default)]
 struct PredictionOutput {
-    stdout_full: String,
-    stderr_buf: String,
+    stdout_full: CappedLog,
+    stderr_buf: CappedLog,
     parser: LineParser,
     /// `None`＝未见标记；`Some("")`＝已见标记、等待首个非空行；
     /// `Some(payload)`＝已捕获 payload。
@@ -153,7 +153,7 @@ impl PredictionOutput {
             }
             LogOutput::StdErr { message } => {
                 let s = String::from_utf8_lossy(message);
-                append_capped(&mut self.stderr_buf, &s);
+                self.stderr_buf.push(&s);
             }
             _ => {}
         }
@@ -172,8 +172,7 @@ impl PredictionOutput {
                 if !self.has_payload() {
                     self.payload = Some(String::new());
                 }
-                append_capped(&mut self.stdout_full, RESULT_MARKER);
-                append_capped(&mut self.stdout_full, "\n");
+                self.stdout_full.push_line(RESULT_MARKER);
             }
             other => {
                 // 非标记行统一记录到 stdout 全文（供结果展示）
@@ -182,8 +181,7 @@ impl PredictionOutput {
                     EvaluatorLine::Unknown(s) => s,
                     EvaluatorLine::ResultMarker => unreachable!("ResultMarker 已在上分支处理"),
                 };
-                append_capped(&mut self.stdout_full, &s);
-                append_capped(&mut self.stdout_full, "\n");
+                self.stdout_full.push_line(&s);
                 if !s.trim().is_empty() {
                     // **只有"已见标记之后"的行才是候选**（2026-09-23 复审）。
                     //
@@ -409,8 +407,8 @@ async fn run_prediction_loop(
                         return crate::dual::build_judge_result(
                             submission_id,
                             &parsed,
-                            &out.stderr_buf,
-                            &out.stdout_full,
+                            out.stderr_buf.as_str(),
+                            out.stdout_full.as_str(),
                             rejudge_seq,
                         );
                     }

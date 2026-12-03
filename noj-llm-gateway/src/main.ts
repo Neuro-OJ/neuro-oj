@@ -88,7 +88,7 @@ async function closeResources(): Promise<void> {
 }
 
 try {
-  db = createDb(config.databaseUrl);
+  db = createDb(config.databaseUrl, config.dbMaxConnections);
   redis = createRedis(config.redisUrl);
   // 客户端构造本身可能是惰性的；在监听前显式探测两项必需依赖，
   // 避免 Redis/数据库缺失时仍启动一个只有 /health 的半成品进程。

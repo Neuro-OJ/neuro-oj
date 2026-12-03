@@ -265,6 +265,7 @@ export {
   legacyWorkspaceFromAccess,
   resolveDomainProblem,
   resolveDomainProblemInWorkspace,
+  resolveDomainProblemsInWorkspace,
 } from "./services/workspace/problem-binding-access.ts";
 export {
   importDomainProblem,

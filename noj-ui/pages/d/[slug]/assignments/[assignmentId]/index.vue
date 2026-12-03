@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { onScopeDispose } from 'vue';
-import { assignmentPhase, classroomCan, educationCacheKey, teachingCellLabel } from '~/utils/domain/education/education';
+import {
+  assignmentPhase,
+  classroomCan,
+  educationCacheKey,
+  teachingCellLabel,
+} from '~/utils/domain/education/education';
 import type { TeachingCapability, TeachingCell } from '~/utils/domain/education/education';
 import { workspacePath, workspaceProblemPath } from '~/utils/domain/workspace/workspace';
 import { extractApiError } from '~/utils/server/apiError';
@@ -48,8 +53,12 @@ const tab = ref<'matrix' | 'progress' | 'help'>(
   isStudent.value ? 'progress' : canReadProgress.value ? 'matrix' : canSeeHelpTab.value ? 'help' : 'matrix',
 );
 const tabItems = computed(() => {
-  const items: Array<{ label: string; value: string; icon: string; badge?: { label: string; color: 'warning'; variant: 'subtle' } }> = [];
-  if (canReadProgress.value) items.push({ label: isStudent.value ? '同班完成情况' : '学情矩阵', value: 'matrix', icon: 'i-lucide-table-2' });
+  const items: Array<
+    { label: string; value: string; icon: string; badge?: { label: string; color: 'warning'; variant: 'subtle' } }
+  > = [];
+  if (canReadProgress.value) {
+    items.push({ label: isStudent.value ? '同班完成情况' : '学情矩阵', value: 'matrix', icon: 'i-lucide-table-2' });
+  }
   if (isStudent.value) items.push({ label: '我的进度', value: 'progress', icon: 'i-lucide-list-checks' });
   if (canSeeHelpTab.value) {
     const badge = can('help:manage') && pendingHelp.value > 0
@@ -91,41 +100,52 @@ const query = computed(() => ({
   item_id: itemFilter.value === 'all' ? undefined : itemFilter.value,
   verdict: verdictFilter.value === 'all' ? undefined : verdictFilter.value,
 }));
-const matrix = await useAsyncData(
-  () => `${key.value}:matrix:${JSON.stringify(query.value)}:${shouldLoadMatrix.value}`,
-  () =>
-    shouldLoadMatrix.value
-      ? education.matrix(slug.value!, id.value, query.value)
-      : Promise.resolve(null),
-  { watch: [query, shouldLoadMatrix, task.data, room.data] },
-);
-const progress = await useAsyncData(
-  () => `${key.value}:progress:${scope.value}:${isStudent.value}:${!!task.data.value?.data.published_at}`,
-  () =>
-    isStudent.value && task.data.value?.data.published_at
-      ? education.progress(slug.value!, id.value, scope.value)
-      : Promise.resolve(null),
-  { watch: [scope, isStudent, task.data] },
-);
+const [matrix, progress] = await Promise.all([
+  useAsyncData(
+    () => `${key.value}:matrix:${JSON.stringify(query.value)}:${shouldLoadMatrix.value}`,
+    () => shouldLoadMatrix.value ? education.matrix(slug.value!, id.value, query.value) : Promise.resolve(null),
+    { watch: [query, shouldLoadMatrix, task.data, room.data] },
+  ),
+  useAsyncData(
+    () => `${key.value}:progress:${scope.value}:${isStudent.value}:${!!task.data.value?.data.published_at}`,
+    () =>
+      isStudent.value && task.data.value?.data.published_at
+        ? education.progress(slug.value!, id.value, scope.value)
+        : Promise.resolve(null),
+    { watch: [scope, isStudent, task.data] },
+  ),
+]);
 const itemPage = ref(1);
 const allItems = computed(() => progress.data.value?.data.items ?? []);
 const visibleItems = computed(() => allItems.value.slice((itemPage.value - 1) * 20, itemPage.value * 20));
-const summaries = await useProblemSummaries(() => slug.value!, () => isStudent.value ? visibleItems.value.map(item => item.reference.qualified_ref) : (task.data.value?.data.items ?? []).slice(0, 20).map(item => item.reference.qualified_ref));
-const titles = computed(() => Object.fromEntries((summaries.data.value?.items ?? []).filter(item => item.title).map(item => [item.reference, item.title!])));
-const progressCells = computed(() => Object.fromEntries((progress.data.value?.data.cells ?? []).map(cell => [cell.item_id, cell])));
+const summaries = await useProblemSummaries(
+  () => slug.value!,
+  () =>
+    isStudent.value
+      ? visibleItems.value.map((item) => item.reference.qualified_ref)
+      : (task.data.value?.data.items ?? []).slice(0, 20).map((item) => item.reference.qualified_ref),
+);
+const titles = computed(() =>
+  Object.fromEntries(
+    (summaries.data.value?.items ?? []).filter((item) => item.title).map((item) => [item.reference, item.title!]),
+  )
+);
+const progressCells = computed(() =>
+  Object.fromEntries((progress.data.value?.data.cells ?? []).map((cell) => [cell.item_id, cell]))
+);
 const conversationItems = computed(() =>
   (task.data.value?.data.items ?? []).map((item) => ({
     id: item.id,
     displayRef: item.reference.display_ref,
     qualifiedRef: item.reference.qualified_ref,
     title: titles.value[item.reference.qualified_ref] ?? null,
-  })),
+  }))
 );
 const progressSummary = computed(() => {
   const data = progress.data.value?.data;
   if (!data) return '';
-  if (data.updating || data.cells.some(cell => cell.updating)) return '进度正在更新';
-  return `已达标 ${data.cells.filter(cell => cell.status === 'achieved').length} / ${data.items.length} 题`;
+  if (data.updating || data.cells.some((cell) => cell.updating)) return '进度正在更新';
+  return `已达标 ${data.cells.filter((cell) => cell.status === 'achieved').length} / ${data.items.length} 题`;
 });
 
 // 页面阶段与作业元信息
@@ -142,15 +162,24 @@ const phaseColor = computed<'primary' | 'neutral' | 'warning' | 'info' | 'succes
 function formatDateTime(value: string | null | undefined) {
   if (!value) return '';
   return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
   }).format(new Date(value));
 }
 const deadlineLabel = computed(() => formatDateTime(task.data.value?.data.deadline_at));
-const publishedLabel = computed(() => task.data.value?.data.published_at ? `发布于 ${formatDateTime(task.data.value.data.published_at)}` : '');
+const publishedLabel = computed(() =>
+  task.data.value?.data.published_at ? `发布于 ${formatDateTime(task.data.value.data.published_at)}` : ''
+);
 const itemCount = computed(() => task.data.value?.data.items?.length ?? 0);
 const classroomName = computed(() => room.data.value?.data.name ?? '');
 const classroomPath = computed(() =>
-  task.data.value ? workspacePath(slug.value!, `classrooms/${task.data.value.data.classroom_id}`) : workspacePath(slug.value!, 'classrooms'),
+  task.data.value
+    ? workspacePath(slug.value!, `classrooms/${task.data.value.data.classroom_id}`)
+    : workspacePath(slug.value!, 'classrooms')
 );
 const recipientsOptions = [
   { label: '当前学生', value: 'current' },
@@ -169,11 +198,16 @@ const statusOptions = [
 const verdictOptions = ['AC', 'WA', 'CE', 'TLE', 'MLE', 'RE', 'OLE'];
 const itemFilterOptions = computed(() => [
   { label: '全部题目', value: 'all' },
-  ...(matrix.data.value?.data.items ?? []).map(item => ({ label: item.reference.display_ref, value: item.id })),
+  ...(matrix.data.value?.data.items ?? []).map((item) => ({ label: item.reference.display_ref, value: item.id })),
 ]);
 const activeFilterCount = computed(() =>
-  [recipients.value !== 'current', statusFilter.value !== 'all', itemFilter.value !== 'all', verdictFilter.value !== 'all',
-    !!search.value.trim()].filter(Boolean).length
+  [
+    recipients.value !== 'current',
+    statusFilter.value !== 'all',
+    itemFilter.value !== 'all',
+    verdictFilter.value !== 'all',
+    !!search.value.trim(),
+  ].filter(Boolean).length
 );
 const activeFilterChips = computed(() => {
   const chips: Array<{ key: string; label: string; clear: () => void }> = [];
@@ -181,23 +215,49 @@ const activeFilterChips = computed(() => {
     chips.push({
       key: 'search',
       label: `学生: ${search.value.trim()}`,
-      clear: () => { search.value = searchDraft.value = ''; },
+      clear: () => {
+        search.value = searchDraft.value = '';
+      },
     });
   }
   if (recipients.value !== 'current') {
     const label = recipientsOptions.find((o) => o.value === recipients.value)?.label ?? recipients.value;
-    chips.push({ key: 'recipients', label: `范围: ${label}`, clear: () => { recipients.value = 'current'; } });
+    chips.push({
+      key: 'recipients',
+      label: `范围: ${label}`,
+      clear: () => {
+        recipients.value = 'current';
+      },
+    });
   }
   if (statusFilter.value !== 'all') {
     const label = statusOptions.find((o) => o.value === statusFilter.value)?.label ?? statusFilter.value;
-    chips.push({ key: 'status', label: `状态: ${label}`, clear: () => { statusFilter.value = 'all'; } });
+    chips.push({
+      key: 'status',
+      label: `状态: ${label}`,
+      clear: () => {
+        statusFilter.value = 'all';
+      },
+    });
   }
   if (itemFilter.value !== 'all') {
     const label = itemFilterOptions.value.find((o) => o.value === itemFilter.value)?.label ?? itemFilter.value;
-    chips.push({ key: 'item', label: `题目: ${label}`, clear: () => { itemFilter.value = 'all'; } });
+    chips.push({
+      key: 'item',
+      label: `题目: ${label}`,
+      clear: () => {
+        itemFilter.value = 'all';
+      },
+    });
   }
   if (verdictFilter.value !== 'all') {
-    chips.push({ key: 'verdict', label: `判定: ${verdictFilter.value}`, clear: () => { verdictFilter.value = 'all'; } });
+    chips.push({
+      key: 'verdict',
+      label: `判定: ${verdictFilter.value}`,
+      clear: () => {
+        verdictFilter.value = 'all';
+      },
+    });
   }
   return chips;
 });
@@ -275,7 +335,9 @@ useEducationNotifications(async () => {
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 watch(searchDraft, (value) => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { search.value = value.trim(); }, 350);
+  searchTimer = setTimeout(() => {
+    search.value = value.trim();
+  }, 350);
 });
 onScopeDispose(() => clearTimeout(searchTimer));
 function commitSearch() {
@@ -394,7 +456,8 @@ useSeoMeta({ title: () => task.data.value?.data.title ?? '作业' });
                 <span v-if="deadlineLabel" class="inline-flex items-center gap-1.5 tabular-nums">
                   <UIcon name="i-lucide-clock" class="size-4 text-text-muted" />截止 {{ deadlineLabel }}
                 </span>
-                <span v-if="publishedLabel" class="hidden items-center gap-1.5 text-13px text-text-secondary tabular-nums sm:inline-flex">
+                <span v-if="publishedLabel"
+                  class="hidden items-center gap-1.5 text-13px text-text-secondary tabular-nums sm:inline-flex">
                   <UIcon name="i-lucide-send" class="size-3.5" />{{ publishedLabel }}
                 </span>
               </p>
@@ -449,7 +512,8 @@ useSeoMeta({ title: () => task.data.value?.data.title ?? '作业' });
             class="flex flex-col gap-3">
             <AsyncContent
               :status="matrix.error.value ? 'error' : matrix.data.value ? 'data' : matrix.status.value === 'pending' ? 'loading' : 'empty'"
-              :error="matrix.error.value ? extractApiError(matrix.error.value).message : undefined" @retry="matrix.refresh()">
+              :error="matrix.error.value ? extractApiError(matrix.error.value).message : undefined"
+              @retry="matrix.refresh()">
               <template #loading>
                 <div class="animate-pulse space-y-3 rounded-md border border-border bg-bg-panel p-4">
                   <div class="h-8 w-64 max-w-full rounded bg-bg-sunken" />
@@ -487,12 +551,14 @@ useSeoMeta({ title: () => task.data.value?.data.title ?? '作业' });
                           class="ml-1 rounded-sm bg-primary-dark px-1 text-11px font-medium text-white tabular-nums">{{ activeFilterCount }}</span>
                       </UButton>
                       <UTooltip text="导出当前筛选结果为 CSV">
-                        <UButton v-if="can('progress:read')" variant="ghost" color="neutral" size="sm" icon="i-lucide-download"
+                        <UButton v-if="can('progress:read')" variant="ghost" color="neutral" size="sm"
+                          icon="i-lucide-download"
                           :loading="downloading" aria-label="导出当前筛选结果为 CSV" @click="download" />
                       </UTooltip>
                       <UTooltip text="重新读取成绩">
                         <UButton variant="ghost" color="neutral" size="sm" icon="i-lucide-refresh-cw"
-                          :loading="matrix.status.value === 'pending'" aria-label="刷新成绩" @click="matrix.refresh()" />
+                          :loading="matrix.status.value === 'pending'" aria-label="刷新成绩"
+                          @click="matrix.refresh()" />
                       </UTooltip>
                     </div>
                   </div>
@@ -511,7 +577,8 @@ useSeoMeta({ title: () => task.data.value?.data.title ?? '作业' });
                         <span>{{ chip.label }}</span>
                         <UIcon name="i-lucide-x" class="size-3" />
                       </button>
-                      <button type="button" class="ml-1 text-primary-dark hover:underline" @click="resetFilters">清除筛选</button>
+                      <button type="button" class="ml-1 text-primary-dark hover:underline"
+                        @click="resetFilters">清除筛选</button>
                     </div>
                   </div>
                   <div v-show="filtersOpen" id="assignment-filters"
@@ -600,8 +667,10 @@ useSeoMeta({ title: () => task.data.value?.data.title ?? '作业' });
                     class="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:flex-nowrap sm:px-5">
                     <span class="w-6 shrink-0 text-sm text-text-muted tabular-nums">{{ index + 1 }}</span>
                     <div class="min-w-0 flex-1 basis-[60%]">
-                      <p class="break-words font-medium">{{ titles[item.reference.qualified_ref] ?? `题目 ${item.reference.display_ref}` }}</p>
-                      <p v-if="item.contest_protection?.length" class="mt-1 text-xs text-text-secondary">比赛赛题 · 受保护，请从比赛入口作答</p>
+                      <p
+                        class="break-words font-medium">{{ titles[item.reference.qualified_ref] ?? `题目 ${item.reference.display_ref}` }}</p>
+                      <p v-if="item.contest_protection?.length"
+                        class="mt-1 text-xs text-text-secondary">比赛赛题 · 受保护，请从比赛入口作答</p>
                       <p class="mt-0.5 text-xs text-text-secondary">
                         <span class="font-mono">{{ item.reference.display_ref }}</span>
                         · {{ requirementLabel(item) }}
@@ -613,7 +682,8 @@ useSeoMeta({ title: () => task.data.value?.data.title ?? '作业' });
                       {{ progressCell(item.id) ? teachingCellLabel(progressCell(item.id)!) : '未开始' }}
                     </span>
                     <div class="flex flex-wrap items-center gap-2">
-                      <UButton v-if="progressCell(item.id)?.source_kind === 'submission'" variant="ghost" color="neutral"
+                      <UButton v-if="progressCell(item.id)?.source_kind === 'submission'" variant="ghost"
+                        color="neutral"
                         size="sm" @click="selectOwnSubmission(progressCell(item.id)!)">查看原提交</UButton>
                       <UButton v-if="writable" variant="soft" color="primary" size="sm"
                         icon="i-lucide-message-circle-question-mark" @click="askFromItem(item.id)">求助</UButton>
@@ -629,11 +699,13 @@ useSeoMeta({ title: () => task.data.value?.data.title ?? '作业' });
                     </div>
                   </li>
                 </ol>
-                <nav v-if="allItems.length > 20" class="flex items-center justify-between gap-3 border-t border-border p-4"
+                <nav v-if="allItems.length > 20"
+                  class="flex items-center justify-between gap-3 border-t border-border p-4"
                   aria-label="作业题目分页">
                   <UButton variant="outline" color="neutral" size="sm" :disabled="itemPage <= 1"
                     icon="i-lucide-chevron-left" @click="itemPage--">上一页</UButton>
-                  <span class="text-sm text-text-muted tabular-nums">{{ itemPage }} / {{ Math.ceil(allItems.length / 20) }}</span>
+                  <span
+                    class="text-sm text-text-muted tabular-nums">{{ itemPage }} / {{ Math.ceil(allItems.length / 20) }}</span>
                   <UButton variant="outline" color="neutral" size="sm" :disabled="itemPage * 20 >= allItems.length"
                     trailing-icon="i-lucide-chevron-right" @click="itemPage++">下一页</UButton>
                 </nav>
@@ -718,7 +790,8 @@ useSeoMeta({ title: () => task.data.value?.data.title ?? '作业' });
           <SubmissionReview
             v-if="isStudent && selected.cell.source_submission_id && selected.cell.source_kind === 'submission' && (selected.userId === actor?.id || selected.cell.can_read_code)"
             :key="selected.cell.source_submission_id" :slug="slug!" :classroom-id="task.data.value!.data.classroom_id"
-            :submission-id="selected.cell.source_submission_id" :read-only-peer="selected.userId !== actor?.id" :can-annotate="!!writable && can('feedback:write')" />
+            :submission-id="selected.cell.source_submission_id" :read-only-peer="selected.userId !== actor?.id"
+            :can-annotate="!!writable && can('feedback:write')" />
           <p v-else-if="isStudent" class="text-sm text-text-muted">
             {{ isStudent && selected.userId !== actor?.id && !selected.cell.can_read_code ? '作业进行中，可以查看完成情况；结束后可查看同学代码。' : selected.cell.updating ? '成绩更新后可查看来源提交。' : selected.cell.source_kind === 'objective' ? '此项为客观题提交。' : '当前没有可查看的代码提交。' }}
           </p>

@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { extractApiError } from '~/utils/server/apiError';
 import { formatDateTime } from '~/utils/domain/submission/submissionFormat';
 import { workspaceCacheKey } from '~/utils/domain/workspace/workspace';
+import { useSharedNow } from '~/composables/useSharedNow';
 import type { QueueData, QueueScope } from '~/composables/useDomainQueue';
 
 definePageMeta({
   layout: 'workspace',
-  middleware: ['auth', 'workspace-context'] });
+  middleware: ['auth', 'workspace-context'],
+});
 
 const route = useRoute();
 const router = useRouter();
@@ -21,12 +23,13 @@ const scope = computed<QueueScope>({
     void router.push({
       query: {
         ...route.query,
-        scope: val === 'instance' ? 'instance' : undefined } });
-  } });
+        scope: val === 'instance' ? 'instance' : undefined,
+      },
+    });
+  },
+});
 
-const cacheKey = computed(() =>
-  workspaceCacheKey(slug.value ?? '', user.value?.id ?? null, 'queue', scope.value)
-);
+const cacheKey = computed(() => workspaceCacheKey(slug.value ?? '', user.value?.id ?? null, 'queue', scope.value));
 
 const data = ref<QueueData | null>(null);
 const loading = ref(true);
@@ -35,17 +38,63 @@ const error = ref<string | null>(null);
 const lastUpdated = ref<number | null>(null);
 const lastRefreshError = ref<string | null>(null);
 
-// 实时时钟——确保 elapsed 时间每秒更新
-const now = ref(Date.now());
-let clockTimer: ReturnType<typeof setInterval> | null = null;
-onMounted(() => {
-  clockTimer = setInterval(() => {
-    now.value = Date.now();
-  }, 1000);
-});
+// 实时时钟——确保 elapsed 时间每秒更新（共享 1s 时钟，后台标签自动暂停）
+const now = useSharedNow(1000);
+
+// SSE 突发事件合并（前缘立即刷新 + 在途/500ms 冷却期内合并为单次尾缘刷新），防止竞赛高峰请求风暴。
+const QUEUE_SSE_COALESCE_MS = 500;
+let queueRefreshInFlight = false;
+let queueRefreshPending = false;
+let queueCoalesceTimer: ReturnType<typeof setTimeout> | null = null;
+let lastQueueRefreshAt = 0;
+
+function clearQueueCoalesceTimer() {
+  if (queueCoalesceTimer) {
+    clearTimeout(queueCoalesceTimer);
+    queueCoalesceTimer = null;
+  }
+}
+
+function scheduleCoalescedRefresh() {
+  if (queueRefreshInFlight) {
+    queueRefreshPending = true;
+    return;
+  }
+  const elapsed = Date.now() - lastQueueRefreshAt;
+  if (elapsed >= QUEUE_SSE_COALESCE_MS) {
+    void runCoalescedRefresh();
+    return;
+  }
+  if (!queueCoalesceTimer) {
+    queueCoalesceTimer = setTimeout(() => {
+      queueCoalesceTimer = null;
+      void runCoalescedRefresh();
+    }, QUEUE_SSE_COALESCE_MS - elapsed);
+  }
+}
+
+async function runCoalescedRefresh() {
+  if (queueRefreshInFlight) {
+    queueRefreshPending = true;
+    return;
+  }
+  queueRefreshInFlight = true;
+  queueRefreshPending = false;
+  lastQueueRefreshAt = Date.now();
+  try {
+    await fetchQueue(false);
+  } finally {
+    queueRefreshInFlight = false;
+    if (queueRefreshPending) {
+      queueRefreshPending = false;
+      scheduleCoalescedRefresh();
+    }
+  }
+}
+
 onUnmounted(() => {
-  if (clockTimer) clearInterval(clockTimer);
-  clockTimer = null;
+  clearQueueCoalesceTimer();
+  queueRefreshPending = false;
 });
 
 async function fetchQueue(isInitial = false) {
@@ -98,13 +147,15 @@ useEventSource({
   url: sseUrl,
   scopeKey: cacheKey,
   onEvent: {
-    'queue:changed': async () => {
-      await fetchQueue(false);
-    } },
+    'queue:changed': () => {
+      scheduleCoalescedRefresh();
+    },
+  },
   fetchFn: async () => {
     await fetchQueue(false);
   },
-  fallbackIntervalMs: 2000 });
+  fallbackIntervalMs: 2000,
+});
 
 useSeoMeta({ title: '评测队列' });
 </script>
@@ -136,7 +187,8 @@ useSeoMeta({ title: '评测队列' });
     </AdminPageHeader>
 
     <!-- 实例范围说明：实例 stats 是全局数字，列表仅展示授权任务 -->
-    <UAlert v-if="scope === 'instance'" color="neutral" variant="subtle" icon="i-lucide-info" title="明细仅显示你有权查看的任务"
+    <UAlert v-if="scope === 'instance'" color="neutral" variant="subtle" icon="i-lucide-info"
+      title="明细仅显示你有权查看的任务"
       description="当前为实例全局队列视图。上方统计数字包含全站任务总量，下方任务明细仅展示你获授权访问的任务。" />
 
     <!-- 刷新失败提示：保留现有数据与更新时间 -->
@@ -185,9 +237,12 @@ useSeoMeta({ title: '评测队列' });
           </div>
           <div class="grid gap-3 sm:grid-cols-2">
             <UCard v-for="(pool, name) in data.stats.pools" :key="name">
-              <p class="text-sm font-semibold text-text">{{ name === 'ai' ? 'AI 评测池' : name === 'oi-native' ? '原生评测池' : name }}</p>
-              <p class="mt-2 text-xs tabular-nums text-text-secondary">排队 {{ pool.pending }} · 已领取 {{ pool.processing }}</p>
-              <p v-if="pool.task_capacity !== undefined" class="mt-1 text-xs tabular-nums text-text-secondary">活跃提交 {{ pool.active ?? 0 }} / {{ pool.task_capacity }}</p>
+              <p
+                class="text-sm font-semibold text-text">{{ name === 'ai' ? 'AI 评测池' : name === 'oi-native' ? '原生评测池' : name }}</p>
+              <p
+                class="mt-2 text-xs tabular-nums text-text-secondary">排队 {{ pool.pending }} · 已领取 {{ pool.processing }}</p>
+              <p v-if="pool.task_capacity !== undefined"
+                class="mt-1 text-xs tabular-nums text-text-secondary">活跃提交 {{ pool.active ?? 0 }} / {{ pool.task_capacity }}</p>
             </UCard>
           </div>
           <p v-if="data.stats.resource_memory?.budget_mb" class="text-xs tabular-nums text-text-muted">
@@ -204,12 +259,14 @@ useSeoMeta({ title: '评测队列' });
           <div v-if="data.judging.length === 0" class="p-6 text-center text-xs text-text-muted">
             暂无正在评测的任务
           </div>
-          <SubmissionQueueRow v-for="item in data.judging" :key="item.id" :item="item" :now="now" show-elapsed show-judge-node />
+          <SubmissionQueueRow v-for="item in data.judging" :key="item.id" :item="item" :now="now" show-elapsed
+            show-judge-node />
         </section>
 
         <!-- 排队中 -->
         <section class="overflow-x-auto rounded border border-border bg-bg-panel shadow-card">
-          <h2 class="m-0 flex items-center gap-2 border-b border-border px-4 py-3 text-sm font-bold text-text-secondary">
+          <h2
+            class="m-0 flex items-center gap-2 border-b border-border px-4 py-3 text-sm font-bold text-text-secondary">
             <UIcon name="i-lucide-clock" class="size-4" />
             排队中（{{ data.pending.length }}）
           </h2>
@@ -228,7 +285,8 @@ useSeoMeta({ title: '评测队列' });
           <div v-if="data.recently_completed.length === 0" class="p-6 text-center text-xs text-text-muted">
             暂无最近完成的任务
           </div>
-          <SubmissionQueueRow v-for="item in data.recently_completed" :key="item.id" :item="item" :now="now" show-score show-judge-node />
+          <SubmissionQueueRow v-for="item in data.recently_completed" :key="item.id" :item="item" :now="now" show-score
+            show-judge-node />
         </section>
       </div>
     </AsyncContent>

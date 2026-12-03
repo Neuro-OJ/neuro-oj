@@ -70,6 +70,8 @@ interface RedisPipeline {
   incr(key: string): RedisPipeline;
   pttl(key: string): RedisPipeline;
   pexpire(key: string, ms: number): RedisPipeline;
+  llen(key: string): RedisPipeline;
+  lrange(key: string, start: number, stop: number): RedisPipeline;
   exec(): Promise<[Error | null, unknown][]>;
 }
 

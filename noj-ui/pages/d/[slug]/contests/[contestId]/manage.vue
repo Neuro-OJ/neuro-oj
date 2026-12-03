@@ -10,14 +10,19 @@ const api = useDomainContests();
 const id = computed(() => String(route.params.contestId));
 const key = computed(() => workspaceCacheKey(slug.value!, user.value?.id ?? null, 'contest-manage', id.value));
 const { data, error, refresh } = await useAsyncData(key, () => api.detail(slug.value!, id.value));
-const { data: settlement, error: settlementError, refresh: refreshSettlement } = await useAsyncData(
-  computed(() => `${key.value}:settlement`),
-  () => data.value?.data.can_manage ? api.settlement(slug.value!, id.value) : Promise.resolve(null),
-);
-const { data: snapshots, refresh: refreshSnapshots } = await useAsyncData(
-  computed(() => `${key.value}:snapshots`),
-  () => data.value?.data.can_manage ? api.snapshots(slug.value!, id.value) : Promise.resolve(null),
-);
+const [
+  { data: settlement, error: settlementError, refresh: refreshSettlement },
+  { data: snapshots, refresh: refreshSnapshots },
+] = await Promise.all([
+  useAsyncData(
+    computed(() => `${key.value}:settlement`),
+    () => data.value?.data.can_manage ? api.settlement(slug.value!, id.value) : Promise.resolve(null),
+  ),
+  useAsyncData(
+    computed(() => `${key.value}:snapshots`),
+    () => data.value?.data.can_manage ? api.snapshots(slug.value!, id.value) : Promise.resolve(null),
+  ),
+]);
 const note = ref('');
 const allowFailed = ref(false);
 const publishing = ref(false);

@@ -200,7 +200,14 @@ export class LocalStorageProvider implements StorageProvider {
             );
           }
           hash.update(value);
-          await file.write(value);
+          let written = 0;
+          while (written < value.byteLength) {
+            const n = await file.write(value.subarray(written));
+            if (n <= 0) {
+              throw new Error("本地存储流式写入失败（0 字节）");
+            }
+            written += n;
+          }
         }
       }
     } catch (err) {

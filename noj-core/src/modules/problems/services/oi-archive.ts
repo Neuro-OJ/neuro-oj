@@ -48,3 +48,8 @@ export function buildOiArchive(
 ): Promise<Uint8Array> {
   return processArchive("zip", data);
 }
+
+/** 剥离题包元数据并在独立 Worker 内重打包，避免阻塞 HTTP 主线程。 */
+export function stripBundleArchive(data: Uint8Array): Promise<Uint8Array> {
+  return processArchive("strip", data);
+}

@@ -15,7 +15,7 @@ use crate::types::{JudgeResult, JudgeStatus, JudgeTaskLlm, RuntimeConfig};
 
 use super::config::{
     clamp_runtime_config, inject_support_package_to_evaluator, read_container_memory_peak_kb,
-    require_solution, validate_runtime_config,
+    require_solution, validate_runtime_config, CappedLog,
 };
 use super::frames::{drain_eval_tail, handle_eval_chunk, handle_sol_chunk};
 use super::payload::{self, ResultPayload};
@@ -339,8 +339,8 @@ async fn run_dual_loop(
     } = solution_exec;
 
     let mut eval_parser = LineParser::new();
-    let mut eval_stderr_buf = String::new();
-    let mut eval_stdout_full = String::new();
+    let mut eval_stderr_buf = CappedLog::new();
+    let mut eval_stdout_full = CappedLog::new();
 
     let mut sol_parser = LineParser::new();
     let mut solution_ready = false;

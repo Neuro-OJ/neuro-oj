@@ -192,14 +192,38 @@ export function csvResponse(
   filename: string,
 ): Response {
   const encoder = new TextEncoder();
+  const BATCH_ROWS = 256;
+  let iterator: Iterator<string> | null = null;
+  let bomSent = false;
   const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      // BOM 必须先于任何内容，否则 Excel 会把中文识别成乱码
-      controller.enqueue(encoder.encode("\uFEFF"));
-      for (const chunk of chunkIter) {
-        controller.enqueue(encoder.encode(chunk));
+    pull(controller) {
+      if (!bomSent) {
+        bomSent = true;
+        // BOM 必须先于任何内容，否则 Excel 会把中文识别成乱码
+        controller.enqueue(encoder.encode("\uFEFF"));
       }
-      controller.close();
+      if (!iterator) {
+        iterator = chunkIter[Symbol.iterator]();
+      }
+      let batch = "";
+      for (let i = 0; i < BATCH_ROWS; i++) {
+        const next = iterator.next();
+        if (next.done) {
+          if (batch.length > 0) {
+            controller.enqueue(encoder.encode(batch));
+          }
+          controller.close();
+          return;
+        }
+        batch += next.value;
+      }
+      if (batch.length > 0) {
+        controller.enqueue(encoder.encode(batch));
+      }
+    },
+    cancel() {
+      iterator?.return?.();
+      iterator = null;
     },
   });
   return new Response(stream, {

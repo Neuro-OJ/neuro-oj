@@ -1,6 +1,7 @@
 import { getClientNetworkHeaders } from '../utils/client-network.ts';
 import { cookieMaxAgeFromJwt, parseAuthSession } from '../utils/auth-session.ts';
 import { withSecurityHeaders } from '../utils/security-headers.ts';
+import { isSseRequest, proxySseRequest } from '../utils/sse-proxy.ts';
 import { authCookieNames } from '../../utils/auth/auth-cookies.ts';
 
 const FORWARDABLE_HEADERS = new Set([
@@ -89,86 +90,6 @@ function allowsInsecureHttp(): boolean {
  *   优先得到真实 socket IP，同时保留上游代理已写入的 XFF。
  * 如果 UI 前面有受信 edge，edge 写入的 XFF 会被保留，core 仍能取到真实客户端 IP。
  */
-
-const HOP_BY_HOP_HEADERS = new Set([
-  'transfer-encoding',
-  'connection',
-  'keep-alive',
-  'upgrade',
-  'proxy-authorization',
-  'proxy-authenticate',
-  'te',
-  'trailer',
-]);
-
-/** 判断是否为 SSE 流式请求：路径以 /events 结尾，或客户端显式要求 text/event-stream。 */
-function isSseRequest(event: { path: string; headers: Headers }): boolean {
-  if (event.path.endsWith('/events')) return true;
-  const accept = event.headers.get('accept') ?? '';
-  return accept.includes('text/event-stream');
-}
-
-/**
- * SSE 专用转发：直接返回 Web 标准的流式 Response。
- *
- * h3 的 proxyRequest/sendProxy 在 Deno 运行时下通过 event.node.res.write()
- * 转发流式响应，但 Deno 的 Node 兼容层不会在 handler 结束前真正 flush 响应头，
- * 导致 EventSource 一直等不到 open 事件而超时降级为轮询。
- * 这里改用 fetch + Response(body stream)，让 Nitro 按 Web Stream 方式透传 SSE。
- */
-async function proxySseRequest(
-  event: {
-    method: string;
-    path: string;
-    headers: Headers;
-  },
-  target: string,
-  token: string | undefined,
-  clientNetworkHeaders: Record<string, string>,
-): Promise<Response> {
-  const headers = new Headers();
-  for (const [name, value] of event.headers.entries()) {
-    const lower = name.toLowerCase();
-    if (
-      HOP_BY_HOP_HEADERS.has(lower) || lower === 'host' ||
-      lower === 'accept-encoding'
-    ) {
-      continue;
-    }
-    headers.set(name, value);
-  }
-  if (token) {
-    headers.set('authorization', `Bearer ${token}`);
-  }
-  for (const [name, value] of Object.entries(clientNetworkHeaders)) {
-    headers.set(name, value);
-  }
-
-  const upstream = await fetch(target, {
-    method: event.method,
-    headers,
-    redirect: 'manual',
-  });
-
-  const responseHeaders = new Headers();
-  for (const [name, value] of upstream.headers.entries()) {
-    const lower = name.toLowerCase();
-    if (
-      HOP_BY_HOP_HEADERS.has(lower) ||
-      lower === 'content-length' ||
-      lower === 'content-encoding'
-    ) {
-      continue;
-    }
-    responseHeaders.set(name, value);
-  }
-
-  return new Response(upstream.body, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers: responseHeaders,
-  });
-}
 
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig();

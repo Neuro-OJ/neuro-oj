@@ -18,8 +18,10 @@ import {
   ValidationError,
 } from "../../../../shared/base/errors.ts";
 import {
+  type CidrRange,
   isBannedIp,
   isValidIpOrCidr,
+  parseCidr,
 } from "../../../../shared/security/cidr.ts";
 import { getCached, invalidateBanCache } from "./security/banCache.ts";
 import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
@@ -177,7 +179,7 @@ export async function removeIpBan(
 }
 
 /**
- * 获取所有未过期 ip_or_cidr（给中间件用，60s LRU 缓存）。
+ * 获取所有未过期 ip_or_cidr（60s LRU 缓存）。
  * 已过期条目（expires_at < now）被自动过滤，避免过期封禁继续生效。
  */
 export function getBannedRanges(): Promise<string[]> {
@@ -195,6 +197,22 @@ export function getBannedRanges(): Promise<string[]> {
         ),
       );
     return rows.map((r) => r.ip_or_cidr);
+  });
+}
+
+/**
+ * 获取预解析后的未过期 CIDR 范围列表（给 banlistMiddleware 热路径用，60s 缓存）。
+ * 避免每次写请求重复对全部黑名单字符串做正则解析。
+ */
+export function getBannedCidrRanges(): Promise<CidrRange[]> {
+  return getCached("ip_bans:parsed", async () => {
+    const rawRanges = await getBannedRanges();
+    const parsed: CidrRange[] = [];
+    for (const raw of rawRanges) {
+      const range = parseCidr(raw);
+      if (range) parsed.push(range);
+    }
+    return parsed;
   });
 }
 

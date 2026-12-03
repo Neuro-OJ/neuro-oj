@@ -16,6 +16,7 @@ import {
 } from "../../assets/contracts/cross-module/services_registry.ts";
 import { getStorageProvider } from "../../assets/storage/mod.ts";
 import { parseStorageUrl } from "../../assets/storage/types.ts";
+import { getRedis } from "../../../shared/mq/connection.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["noj", "catalog"]);
@@ -357,6 +358,51 @@ export async function getSupportPackageBytes(
 }
 
 /**
+ * 流式获取题目的支持包（含字节长度），避免下载端点将 128 MiB 包整块缓冲入堆内存。
+ */
+export async function getSupportPackageStream(
+  problemId: string,
+  userId?: string,
+  userRole?: string,
+  _c?: Context,
+  options: { versionId?: string } = {},
+): Promise<
+  { stream: ReadableStream<Uint8Array>; sizeBytes: number | null } | null
+> {
+  const db = getDb();
+
+  const [problem] = await db
+    .select({
+      id: problems.id,
+      domain_id: problems.domain_id,
+      owner_id: problems.owner_id,
+      latestVersionId: problems.latest_version_id,
+    })
+    .from(problems)
+    .where(eq(problems.id, problemId))
+    .limit(1);
+
+  if (!problem) {
+    throw new NotFoundError("题目不存在");
+  }
+
+  await checkSupportPackagePermission(problemId, userId, userRole, problem);
+
+  const ref = await resolveSupportPackageRef(problemId, {
+    versionId: options.versionId,
+    latestVersionId: problem.latestVersionId,
+  });
+  if (!ref) return null;
+
+  const storage = await getStorageProvider();
+  const [stat, stream] = await Promise.all([
+    storage.stat(ref.storage_url),
+    storage.getStream(ref.storage_url),
+  ]);
+  return { stream, sizeBytes: stat.sizeBytes };
+}
+
+/**
  * 获取题目的初始代码模板（前端编辑器 starter code）——**本地源码目录回退路径**。
  *
  * 运行期入口是 {@link resolveProblemTemplate}，解析顺序为
@@ -666,6 +712,23 @@ export function extractUiHtmlFromPackage(
  *
  * @returns 界面 HTML；题目没有支持包或包内没有 `ui.html` 时返回 null
  */
+const UI_HTML_CACHE_PREFIX = "noj:cache:ui-html:";
+const UI_HTML_CACHE_TTL_SECONDS = 24 * 60 * 60;
+const UI_HTML_MISSING_SENTINEL = "\0__NOJ_UI_HTML_MISSING__";
+
+function uiHtmlCacheKey(storageUrl: string): string | null {
+  try {
+    const parsed = parseStorageUrl(storageUrl);
+    // 仅对带内容校验和的不可变存储 URL 走 24h Redis 缓存，避免无校验和的旧键被覆写后读到陈旧 HTML。
+    if (parsed.checksumSha256) {
+      return `${UI_HTML_CACHE_PREFIX}${parsed.checksumSha256}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveProblemUiHtml(
   problemId: string,
   options: { versionId?: string | null; latestVersionId?: string | null } = {},
@@ -675,7 +738,41 @@ export async function resolveProblemUiHtml(
     latestVersionId: options.latestVersionId,
   });
   if (!ref) return null;
+
+  const cacheKey = uiHtmlCacheKey(ref.storage_url);
+  if (cacheKey) {
+    try {
+      const redis = getRedis();
+      if (redis.status === "ready") {
+        const cached = await redis.get(cacheKey);
+        if (cached !== null) {
+          return cached === UI_HTML_MISSING_SENTINEL ? null : cached;
+        }
+      }
+    } catch {
+      // Redis 不可用时 fail-open 回退直接读取存储
+    }
+  }
+
   const storage = await getStorageProvider();
   const bytes = await storage.get(ref.storage_url);
-  return bytes ? extractUiHtmlFromPackage(bytes) : null;
+  const html = bytes ? extractUiHtmlFromPackage(bytes) : null;
+
+  if (cacheKey) {
+    try {
+      const redis = getRedis();
+      if (redis.status === "ready") {
+        await redis.set(
+          cacheKey,
+          html ?? UI_HTML_MISSING_SENTINEL,
+          "EX",
+          UI_HTML_CACHE_TTL_SECONDS,
+        );
+      }
+    } catch {
+      // 写缓存失败不影响正常返回
+    }
+  }
+
+  return html;
 }

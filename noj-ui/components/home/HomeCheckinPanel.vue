@@ -90,8 +90,9 @@ const todayDateStr = d.toLocaleDateString('zh-CN', {
   day: 'numeric',
 }) + ' ' + d.toLocaleDateString('zh-CN', { weekday: 'long' });
 
-const now = ref(Date.now());
-let clockTimer: ReturnType<typeof setInterval> | null = null;
+import { useSharedNow } from '~/composables/useSharedNow';
+
+const now = useSharedNow(1000);
 
 const todayTimeStr = computed(() =>
   new Date(now.value).toLocaleTimeString('zh-CN', {
@@ -102,17 +103,10 @@ const todayTimeStr = computed(() =>
 );
 
 onMounted(() => {
-  clockTimer = setInterval(() => {
-    now.value = Date.now();
-  }, 1000);
   if (checkedIn.value) playCheckInAnim(RESTORE_ANIM_DELAYS);
   if (isLoggedIn.value) {
     fetchTodayCheckIn();
   }
-});
-
-onUnmounted(() => {
-  if (clockTimer) clearInterval(clockTimer);
 });
 </script>
 

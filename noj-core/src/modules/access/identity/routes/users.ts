@@ -9,7 +9,7 @@ import {
 } from "../../../../shared/base/errors.ts";
 import {
   clearUserAvatar,
-  getUserAvatarBytes,
+  getUserAvatarConditional,
   resolveUserId,
   updateUserAvatar,
   updateUserProfile,
@@ -113,17 +113,29 @@ users.get("/me/data-export", authMiddleware, async (c) => {
 /**
  * 获取用户头像（公开）。
  * GET /api/v1/users/:id/avatar
- * 无头像 → 404；有 → 图片字节流 + 缓存头（ETag = 内容 checksum）。
+ * 无头像 → 404；If-None-Match 命中 → 304（不读存储）；否则返回图片字节流 + 缓存头。
  */
 users.get("/:id/avatar", async (c) => {
   const userId = await resolveUserId(c.req.param("id") as string);
-  const { bytes, contentType, etag } = await getUserAvatarBytes(userId);
-  return new Response(bytes as BodyInit, {
+  const result = await getUserAvatarConditional(
+    userId,
+    c.req.header("If-None-Match"),
+  );
+  if (result.notModified) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        "Cache-Control": "public, max-age=86400",
+        "ETag": result.etag,
+      },
+    });
+  }
+  return new Response(result.bytes as BodyInit, {
     status: 200,
     headers: {
-      "Content-Type": contentType,
+      "Content-Type": result.contentType,
       "Cache-Control": "public, max-age=86400",
-      "ETag": etag,
+      "ETag": result.etag,
     },
   });
 });

@@ -13,7 +13,7 @@ import {
   loadWorkspace,
 } from "../../modules/access/contracts/cross-module/workspace_services_access.ts";
 import { workspaceAudit } from "../../modules/access/contracts/cross-module/workspace_services_domains.ts";
-import { resolveDomainProblem } from "../../modules/problems/index.ts";
+import { resolveDomainProblemsInWorkspace } from "../../modules/problems/index.ts";
 
 import type { DomainTrainingInput } from "../../shared/api-contracts/features.ts";
 export type { DomainTrainingInput };
@@ -80,12 +80,11 @@ export async function saveDomainTraining(
         throw new ConflictError("题单已变化，请重新读取");
       }
     }
-    const resources = [];
-    for (const reference of input.problems) {
-      resources.push(
-        await resolveDomainProblem(slug, reference, actorId, { executor: tx }),
-      );
-    }
+    const resources = await resolveDomainProblemsInWorkspace(
+      access,
+      input.problems,
+      { executor: tx },
+    );
     if (
       new Set(resources.map((resource) => resource.problem.id)).size !==
         resources.length

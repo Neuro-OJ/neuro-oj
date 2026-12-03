@@ -464,7 +464,7 @@ export function stripMetadataEntries(data: Uint8Array): Uint8Array {
     }).entries;
   }
   for (const path of BUNDLE_METADATA_ENTRIES) delete files[path];
-  return zipSync(files, { level: 6 });
+  return zipSync(files, { level: 1 });
 }
 
 /** 读取题包内模板文件的结果。 */

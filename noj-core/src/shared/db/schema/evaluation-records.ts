@@ -373,6 +373,10 @@ export const submissions = pgTable(
       table.problem_id,
       table.user_id,
     ),
+    workspaceCreatedIdx: index("idx_submissions_domain_created").on(
+      table.domain_id,
+      table.created_at.desc(),
+    ),
     // 六个尝试指针（在途/最近/有效/通过/竞赛有效/竞赛通过）的外键
     // **故意不在此声明**：`evaluation_attempts.submission_id → submissions.id`
     // 与本表指针构成类型层面的互相引用，`foreignKey()` 立即求值列数组会让
@@ -564,5 +568,13 @@ export const objectiveSubmissions = pgTable(
     }),
     workspaceUserPaperIdx: index("idx_objective_submissions_domain_user_paper")
       .on(table.domain_id, table.user_id, table.paper_id, table.created_at),
+    workspaceCreatedIdx: index("idx_objective_submissions_domain_created").on(
+      table.domain_id,
+      table.created_at.desc(),
+    ),
+    contestCreatedIdx: index("idx_objective_submissions_contest_created").on(
+      table.contest_id,
+      table.created_at,
+    ),
   }),
 );

@@ -9,12 +9,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbRoot, DbTx } from "../../shared/db/executor.ts";
 import { getDb } from "../../shared/db/connection.ts";
-import {
-  domainMemberships,
-  domains,
-  userBans,
-  users,
-} from "../../shared/db/schema.ts";
+import { domainMemberships, domains, users } from "../../shared/db/schema.ts";
 import {
   ForbiddenError,
   NotFoundError,
@@ -78,27 +73,31 @@ function instanceAccessPolicy(): "public" | "authenticated" {
   return value;
 }
 
-/** 在当前连接上校验账号状态并返回平台角色（DB 是唯一事实源）。 */
+/** 在当前连接上校验账号状态并返回平台角色（单条 SQL 同时检查活跃封禁，DB 是唯一事实源）。 */
 async function loadActivePlatformRole(
   actor: UserActor,
   db: AccessReadDb,
 ): Promise<PlatformRole> {
-  const [account] = await db.select({ role: users.role }).from(users).where(
+  const [account] = await db.select({
+    role: users.role,
+    banned: sql<boolean>`EXISTS (
+      SELECT 1 FROM user_bans ub
+      WHERE ub.user_id = ${actor.userId}
+        AND ub.scope = 'platform'
+        AND ub.unbanned_at IS NULL
+        AND (ub.banned_until IS NULL OR ub.banned_until > ${
+      new Date().toISOString()
+    })
+    )`,
+  }).from(users).where(
     and(eq(users.id, actor.userId), isNull(users.deleted_at)),
-  );
+  ).limit(1);
   if (!account) throw new UnauthorizedError("账号不存在或已注销");
   if (!isPlatformRole(account.role)) {
     // 数据库 CHECK 应阻止非法值；这里 fail-closed，避免未知角色被当成管理员。
     throw new ServiceUnavailableError("账号平台角色无效，请联系管理员修复");
   }
-  const [ban] = await db.select({ until: userBans.banned_until }).from(
-    userBans,
-  ).where(and(
-    eq(userBans.user_id, actor.userId),
-    eq(userBans.scope, "platform"),
-    isNull(userBans.unbanned_at),
-  )).orderBy(sql`${userBans.banned_at} DESC`).limit(1);
-  if (ban && (!ban.until || Date.parse(ban.until) > Date.now())) {
+  if (account.banned) {
     throw new ForbiddenError("账号已被封禁", "USER_BANNED");
   }
   return account.role;
@@ -122,17 +121,67 @@ async function loadWorkspaceWithDb(
   if (instanceAccessPolicy() === "authenticated" && actor.kind === "guest") {
     throw new UnauthorizedError("此实例需要登录");
   }
-  const platformRole = isUserActor(actor)
-    ? await loadActivePlatformRole(actor, db)
-    : null;
+
+  let platformRole: PlatformRole | null = null;
+  let rawDomain: typeof domains.$inferSelect | undefined;
+  let membership: typeof domainMemberships.$inferSelect | null = null;
+
+  if (!options.lock) {
+    // 非加锁读路径：单条 LEFT JOIN 读取 domain + membership，并与账号/封禁校验并行。
+    const domainQuery = actor.kind === "user"
+      ? db.select({
+        domain: domains,
+        membership: domainMemberships,
+      }).from(domains).leftJoin(
+        domainMemberships,
+        and(
+          eq(domainMemberships.domain_id, domains.id),
+          eq(domainMemberships.user_id, actor.userId),
+          eq(domainMemberships.status, "active"),
+        ),
+      ).where(eq(domains.slug, slug)).limit(1)
+      : db.select({
+        domain: domains,
+      }).from(domains).where(eq(domains.slug, slug)).limit(1);
+
+    const [roleResult, domainRows] = await Promise.all([
+      isUserActor(actor)
+        ? loadActivePlatformRole(actor, db)
+        : Promise.resolve(null),
+      domainQuery,
+    ]);
+    platformRole = roleResult;
+    const first = domainRows[0] as
+      | {
+        domain: typeof domains.$inferSelect;
+        membership?: typeof domainMemberships.$inferSelect | null;
+      }
+      | undefined;
+    rawDomain = first?.domain;
+    membership = first?.membership ?? null;
+  } else {
+    platformRole = isUserActor(actor)
+      ? await loadActivePlatformRole(actor, db)
+      : null;
+    const query = db.select().from(domains).where(eq(domains.slug, slug));
+    [rawDomain] = await query.for(
+      options.lock === "share" ? "share" : "update",
+    );
+    if (rawDomain && actor.kind === "user") {
+      const [foundMembership] = await db.select().from(domainMemberships)
+        .where(and(
+          eq(domainMemberships.domain_id, rawDomain.id),
+          eq(domainMemberships.user_id, actor.userId),
+          eq(domainMemberships.status, "active"),
+        )).limit(1);
+      membership = foundMembership ?? null;
+    }
+  }
+
   const platformPermissions = platformRole
     ? platformRoleCapabilities(platformRole)
     : new Set<CapabilityName>();
   const platformAdmin = platformRole === "admin";
-  const query = db.select().from(domains).where(eq(domains.slug, slug));
-  const [rawDomain] = options.lock
-    ? await query.for(options.lock === "share" ? "share" : "update")
-    : await query;
   if (!rawDomain) throw new NotFoundError("工作空间不存在");
   const domain = {
     ...rawDomain,
@@ -145,13 +194,6 @@ async function loadWorkspaceWithDb(
   if (domain.status === "suspended" && !platformAdmin) {
     throw new NotFoundError("工作空间不可用");
   }
-  const [membership] = actor.kind === "user"
-    ? await db.select().from(domainMemberships).where(and(
-      eq(domainMemberships.domain_id, domain.id),
-      eq(domainMemberships.user_id, actor.userId),
-      eq(domainMemberships.status, "active"),
-    ))
-    : [];
   if (
     !platformAdmin && !membership && domain.configuration.access === "members"
   ) throw new NotFoundError("工作空间不存在或不可访问");
@@ -174,7 +216,7 @@ async function loadWorkspaceWithDb(
     domainRevision: domain.revision,
     platformAdmin,
   };
-  return { domain, membership: membership ?? null, context, platformAdmin };
+  return { domain, membership, context, platformAdmin };
 }
 
 /** 独立只读入口；DbRoot 只在此类应用查询入口使用。 */

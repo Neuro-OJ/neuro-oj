@@ -19,6 +19,8 @@ export interface UsageEntry {
   provider_id: string;
   model: string;
   request_messages: unknown;
+  /** 可选：调用方已序列化的 request_messages JSON 文本，避免重复 JSON.stringify。 */
+  request_messages_json?: string;
   request_params: unknown;
   prompt_tokens: number;
   completion_tokens: number;
@@ -37,27 +39,33 @@ export interface UsageEntry {
 /** 限制单条审计记录中 request_messages 大小，避免超大包塞爆 DB（GW-03）。 */
 const MAX_STORED_MESSAGES_BYTES = 64 * 1024;
 
-function sanitizeMessagesForStorage(messages: unknown): unknown {
+function serializeMessagesForStorage(
+  messages: unknown,
+  preSerialized?: string,
+): string {
   try {
-    const serialized = JSON.stringify(messages);
+    const serialized = preSerialized ?? JSON.stringify(messages);
     if (serialized.length <= MAX_STORED_MESSAGES_BYTES) {
-      return messages;
+      return serialized;
     }
-    return [
+    return JSON.stringify([
       {
         role: "system",
         content:
           `[messages_truncated: original size ${serialized.length} bytes exceeded 64KB limit]`,
       },
-    ];
+    ]);
   } catch {
-    return [];
+    return "[]";
   }
 }
 
 /** 写入一条 LLM 用量审计记录；调用方负责在成功/失败/拒绝各分支调用。 */
 export async function recordUsage(db: Db, entry: UsageEntry): Promise<void> {
-  const safeMessages = sanitizeMessagesForStorage(entry.request_messages);
+  const safeMessagesJson = serializeMessagesForStorage(
+    entry.request_messages,
+    entry.request_messages_json,
+  );
   await db`
     INSERT INTO llm_usage (
       id, domain_id, submission_id, attempt_id, problem_version_id, problem_id, user_id, provider_id, model,
@@ -71,9 +79,7 @@ export async function recordUsage(db: Db, entry: UsageEntry): Promise<void> {
   },
       ${entry.problem_version_id ?? null},
       ${entry.problem_id}, ${entry.user_id},
-      ${entry.provider_id}, ${entry.model}, ${
-    JSON.stringify(safeMessages)
-  }::text::jsonb,
+      ${entry.provider_id}, ${entry.model}, ${safeMessagesJson}::text::jsonb,
       ${
     JSON.stringify(entry.request_params)
   }::text::jsonb, ${entry.prompt_tokens},
@@ -195,6 +201,7 @@ export async function recordRejectedUsage(
   await recordUsage(db, {
     ...entry,
     request_messages: [],
+    request_messages_json: "[]",
   });
   return true;
 }

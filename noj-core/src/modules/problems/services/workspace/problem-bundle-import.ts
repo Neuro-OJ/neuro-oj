@@ -20,14 +20,14 @@ import {
   type DraftObjectRef,
   draftRevisionRequired,
 } from "../versioning/draft.ts";
-import { stripMetadataEntries } from "../bundle-parser.ts";
+import { stripBundleArchive } from "../oi-archive.ts";
 import { getTagIdsByNames } from "../../../../features/tags/index.ts";
 import { isOiRuntimeConfig } from "../../types/runtime-config.ts";
 import type { SubmissionMode } from "../../types/problems.ts";
 import { readDomainProblemDraft } from "./problem-edit.ts";
 import {
   importDomainProblemDraftBundle,
-  parseDomainDraftBundle,
+  parseDomainDraftBundleAsync,
 } from "./problem-bundle-edit.ts";
 import type { UserActor } from "../../../access/contracts/actor.ts";
 import { getLogger } from "@logtape/logtape";
@@ -43,7 +43,9 @@ export async function importDomainProblemBundle(
 ) {
   const workspace = await loadWorkspace(slug, actor.userId, { write: true });
   assertWorkspacePermission(workspace.context, "problem:create");
-  const { manifest, content, parsed } = parseDomainDraftBundle(bytes);
+  const { manifest, content, parsed } = await parseDomainDraftBundleAsync(
+    bytes,
+  );
   if (manifest.number !== undefined) {
     const [existing] = await getDb().select({ number: problems.number }).from(
       problems,
@@ -86,36 +88,44 @@ export async function importDomainProblemBundle(
   await assertPublishedRuntimeSafety(content);
   const objects: DraftObjectRef[] = [];
   try {
-    // OI 逐文件引用让首次导入后即能用文件编辑器；源包字节只属于此域。
+    // OI 逐文件引用让首次导入后即能用文件编辑器；源包字节只属于此域（有界并发上传）。
     if (runtime && isOiRuntimeConfig(runtime)) {
-      for (const [path, file] of Object.entries(parsed.entries)) {
-        if (
-          [
-            "problem.json",
-            "statement.md",
-            "README.md",
-            "problem.yaml",
-            "problem.md",
-            "problem_zh.md",
-          ].includes(path) || path.endsWith("/")
-        ) continue;
-        const uploaded = await uploadStorageObjectWithReservation({
-          key: `domain-oi-${crypto.randomUUID()}`,
-          bytes: file,
-          contentType: "application/octet-stream",
-          domainId: workspace.domain.id,
-        });
-        objects.push({
-          role: "oi_file",
-          path,
-          storage_url: uploaded.storageUrl,
-        });
-      }
+      const oiFiles = Object.entries(parsed.entries).filter(([path]) =>
+        ![
+          "problem.json",
+          "statement.md",
+          "README.md",
+          "problem.yaml",
+          "problem.md",
+          "problem_zh.md",
+        ].includes(path) && !path.endsWith("/")
+      );
+      const concurrency = 8;
+      let nextIndex = 0;
+      const workerCount = Math.min(concurrency, oiFiles.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (nextIndex < oiFiles.length) {
+            const [path, file] = oiFiles[nextIndex++]!;
+            const uploaded = await uploadStorageObjectWithReservation({
+              key: `domain-oi-${crypto.randomUUID()}`,
+              bytes: file,
+              contentType: "application/octet-stream",
+              domainId: workspace.domain.id,
+            });
+            objects.push({
+              role: "oi_file",
+              path,
+              storage_url: uploaded.storageUrl,
+            });
+          }
+        }),
+      );
     }
     if (content.kind !== "objective") {
       const uploaded = await uploadStorageObjectWithReservation({
         key: `domain-bundle-${crypto.randomUUID()}.zip`,
-        bytes: stripMetadataEntries(bytes),
+        bytes: await stripBundleArchive(bytes),
         contentType: "application/zip",
         domainId: workspace.domain.id,
       });

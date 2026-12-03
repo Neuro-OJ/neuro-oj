@@ -46,6 +46,20 @@ const PREFIX = "ratelimit";
 const MAX_FALLBACK_KEYS = 10_000;
 const FALLBACK_WARN_THROTTLE_MS = 30_000;
 
+/**
+ * 单次 RTT 原子固定窗口限流脚本：INCR 并在首次或无 TTL 时立即 PEXPIRE，
+ * 消除首次命中的二次往返与 INCR/PEXPIRE 之间崩溃导致的永不过期键窗口。
+ */
+const RATE_LIMIT_LUA = `
+local count = redis.call('INCR', KEYS[1])
+local ttl = redis.call('PTTL', KEYS[1])
+if count == 1 or ttl < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  ttl = tonumber(ARGV[1])
+end
+return { count, ttl }
+`;
+
 interface FallbackWindowEntry {
   count: number;
   expiresAt: number;
@@ -121,20 +135,31 @@ export async function checkRateLimitWith(
   let ttlMs: number;
   try {
     const redis = resolveRedis();
-    const pipe = redis.pipeline();
-    pipe.incr(fullKey);
-    pipe.pttl(fullKey);
-    const results = await pipe.exec();
-    // ioredis pipeline exec 返回 [err, value] 元组数组
-    const incrErr = results[0]?.[0];
-    if (incrErr) throw incrErr;
-    count = results[0][1] as number;
-    ttlMs = (results[1]?.[1] as number) ?? -1;
+    if (typeof redis.eval === "function") {
+      const raw = await redis.eval(RATE_LIMIT_LUA, 1, fullKey, windowMs) as
+        | unknown
+        | [number, number];
+      if (!Array.isArray(raw) || raw.length < 2) {
+        throw new Error("限流 Lua 返回格式异常");
+      }
+      count = Number(raw[0]);
+      ttlMs = Number(raw[1]);
+    } else {
+      const pipe = redis.pipeline();
+      pipe.incr(fullKey);
+      pipe.pttl(fullKey);
+      const results = await pipe.exec();
+      // ioredis pipeline exec 返回 [err, value] 元组数组
+      const incrErr = results[0]?.[0];
+      if (incrErr) throw incrErr;
+      count = results[0][1] as number;
+      ttlMs = (results[1]?.[1] as number) ?? -1;
 
-    // 首次 INCR（count=1）且无 TTL：设过期
-    if (count === 1 || ttlMs < 0) {
-      await redis.pexpire(fullKey, windowMs);
-      ttlMs = windowMs;
+      // 首次 INCR（count=1）且无 TTL：设过期
+      if (count === 1 || ttlMs < 0) {
+        await redis.pexpire(fullKey, windowMs);
+        ttlMs = windowMs;
+      }
     }
   } catch (err) {
     if (policy === "fail-closed") {

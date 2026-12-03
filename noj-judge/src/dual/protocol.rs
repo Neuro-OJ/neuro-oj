@@ -42,6 +42,24 @@ pub enum EvaluatorLine {
     Unknown(String),
 }
 
+/// 内部解析行（保留原始 trimmed JSON 行，供热路径零重序列化直接转发）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ParsedLine {
+    Frame { raw: String, value: Value },
+    ResultMarker,
+    Unknown(String),
+}
+
+impl ParsedLine {
+    fn into_evaluator_line(self) -> EvaluatorLine {
+        match self {
+            Self::Frame { value, .. } => EvaluatorLine::Frame(value),
+            Self::ResultMarker => EvaluatorLine::ResultMarker,
+            Self::Unknown(s) => EvaluatorLine::Unknown(s),
+        }
+    }
+}
+
 /// 把字节流切分为行的解析器。
 ///
 /// docker exec 的 stdout 是字节流，帧可能跨多个 chunk，因此需要缓冲。
@@ -67,6 +85,15 @@ impl LineParser {
     /// 若缓冲将超过 [`MAX_BUFFER_BYTES`]，丢弃头部、保留尾部
     /// （诊断信息优先；避免恶意超长输出拖垮 judge 进程）。
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<EvaluatorLine> {
+        self.feed_with_raw(chunk)
+            .into_iter()
+            .map(ParsedLine::into_evaluator_line)
+            .collect()
+    }
+
+    /// 单遍游标扫描切分所有完整行，并在帧变体中保留原始 trimmed JSON 行，
+    /// 避免每行 `Vec::drain(..=pos)` O(N²) 搬移与下游 `serde_json::to_string` 重复序列化。
+    pub(crate) fn feed_with_raw(&mut self, chunk: &[u8]) -> Vec<ParsedLine> {
         if self.buf.len() + chunk.len() > MAX_BUFFER_BYTES {
             warn!(
                 "LineParser 缓冲超过上限 {} 字节，丢弃头部（恶意超长输出？）",
@@ -91,23 +118,39 @@ impl LineParser {
         }
         self.buf.extend_from_slice(chunk);
         let mut out = Vec::new();
-        while let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
-            let line_bytes: Vec<u8> = self.buf.drain(..=pos).collect();
-            // 去掉末尾 \n；保留前导空格在 classify 中 trim
-            let trimmed = String::from_utf8_lossy(&line_bytes[..line_bytes.len() - 1]);
-            out.push(classify_line(&trimmed));
+        let mut cursor = 0usize;
+        while let Some(rel) = self.buf[cursor..].iter().position(|&b| b == b'\n') {
+            let line_end = cursor + rel;
+            let line_str = String::from_utf8_lossy(&self.buf[cursor..line_end]);
+            out.push(classify_line_with_raw(&line_str));
+            cursor = line_end + 1;
+        }
+        if cursor > 0 {
+            if cursor == self.buf.len() {
+                self.buf.clear();
+            } else {
+                self.buf.drain(..cursor);
+            }
         }
         out
     }
 
     /// 取走当前缓冲区剩余内容（不含换行）。用于 EOF 后的尾部残留。
     pub fn drain_remaining(&mut self) -> Vec<EvaluatorLine> {
+        self.drain_remaining_with_raw()
+            .into_iter()
+            .map(ParsedLine::into_evaluator_line)
+            .collect()
+    }
+
+    /// 内部版 `drain_remaining`，保留原始帧文本。
+    pub(crate) fn drain_remaining_with_raw(&mut self) -> Vec<ParsedLine> {
         if self.buf.is_empty() {
             return Vec::new();
         }
-        let s = String::from_utf8_lossy(&self.buf).to_string();
+        let s = String::from_utf8_lossy(&self.buf).into_owned();
         self.buf.clear();
-        vec![classify_line(&s)]
+        vec![classify_line_with_raw(&s)]
     }
 }
 
@@ -119,20 +162,31 @@ impl LineParser {
     }
 }
 
+#[cfg(test)]
 fn classify_line(line: &str) -> EvaluatorLine {
+    classify_line_with_raw(line).into_evaluator_line()
+}
+
+fn classify_line_with_raw(line: &str) -> ParsedLine {
     let trimmed = line.trim();
     if trimmed == RESULT_MARKER {
-        return EvaluatorLine::ResultMarker;
+        return ParsedLine::ResultMarker;
     }
     if trimmed.is_empty() {
-        return EvaluatorLine::Unknown(String::new());
+        return ParsedLine::Unknown(String::new());
     }
-    if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
-        if v.is_object() && v.get("type").is_some() {
-            return EvaluatorLine::Frame(v);
+    // 快速路径：协议帧必为 JSON 对象（以 `{` 开头），普通日志直接跳过 JSON 解析器。
+    if trimmed.as_bytes().first() == Some(&b'{') {
+        if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+            if v.is_object() && v.get("type").is_some() {
+                return ParsedLine::Frame {
+                    raw: trimmed.to_string(),
+                    value: v,
+                };
+            }
         }
     }
-    EvaluatorLine::Unknown(line.to_string())
+    ParsedLine::Unknown(line.to_string())
 }
 
 /// 从帧中取出 `type` 字段（不存在则返回 None）。
@@ -314,5 +368,24 @@ mod tests {
         let lines = p.feed(&chunk);
         assert!(lines.is_empty());
         assert_eq!(p.buf.len(), MAX_BUFFER_BYTES - 1024);
+    }
+
+    #[test]
+    fn test_feed_with_raw_preserves_exact_frame_and_handles_multiline_batch() {
+        let mut p = LineParser::new();
+        let raw_call = r#"{"type":"call","id":"c1","fn":"solve","args":[1,2]}"#;
+        let payload = format!("plain log\n  {raw_call}  \n---RESULT---\npartial");
+        let parsed = p.feed_with_raw(payload.as_bytes());
+        assert_eq!(parsed.len(), 3);
+        assert!(matches!(&parsed[0], ParsedLine::Unknown(s) if s == "plain log"));
+        match &parsed[1] {
+            ParsedLine::Frame { raw, value } => {
+                assert_eq!(raw, raw_call);
+                assert_eq!(frame_type(value), Some(FRAME_CALL));
+            }
+            other => panic!("expected Frame, got {:?}", other),
+        }
+        assert_eq!(parsed[2], ParsedLine::ResultMarker);
+        assert_eq!(p.buf, b"partial");
     }
 }

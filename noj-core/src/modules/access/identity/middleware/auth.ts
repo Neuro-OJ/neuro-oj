@@ -19,13 +19,32 @@ import {
   guestActor,
   userActorFromAuthenticatedId,
 } from "../../contracts/actor.ts";
-import { isUserAdmin } from "../services/security/permissions.ts";
+import { isCurrentUserAdmin } from "../services/security/permissions.ts";
+import {
+  isPlatformRole,
+  type PlatformRole,
+} from "../../../../shared/access/roles.ts";
 import type {
   AuthEnv,
   OptionalAuthEnv,
 } from "../../../../shared/http/hono-env.ts";
 
 export type { AuthEnv, OptionalAuthEnv };
+
+/** 与 permissions.ts 共享的同请求平台角色缓存槽，由 DB 查询结果填充（绝不读 JWT role）。 */
+const PLATFORM_ROLE_CACHE = Symbol.for("noj.platformRole");
+/** 同请求认证解析缓存槽：避免 instanceAccessMiddleware 与路由级认证中间件重复验签/查库。 */
+const AUTH_RESOLVED_CACHE = Symbol.for("noj.authResolved");
+
+interface AuthResolvedState {
+  authenticated: boolean;
+  mustChangePassword: boolean;
+}
+
+interface AuthContextCarrier {
+  [PLATFORM_ROLE_CACHE]?: PlatformRole;
+  [AUTH_RESOLVED_CACHE]?: AuthResolvedState;
+}
 
 /**
  * 强制改密白名单（issue #75）。
@@ -96,36 +115,20 @@ export interface UserBanState {
  * 方法限制：GET/HEAD/OPTIONS 放行（被封用户可浏览、查状态）
  * 白名单：写操作中豁免的路径（如 logout）
  */
-async function checkBanStatus(c: Context, userId: string): Promise<void> {
-  // 仅 platform 封禁在此拦截（限制使用平台：登录/评测/一切写操作）。
-  // social 封禁只限制社区发布，由 assertCommunityWritable 在社区写操作时拦截，
-  // 不影响登录与评测（用户仍可使用平台）。
-  if (!BAN_WHITELIST.includes(c.req.path)) {
-    const banState = await getUserBanState(userId);
-    const stillBanned = banState.banned &&
-      banState.scope === "platform" &&
-      (!banState.until || Date.parse(banState.until) > Date.now());
-    if (stillBanned) {
-      throw new ForbiddenError("账号已被封禁", "USER_BANNED", {
-        reason: banState.reason,
-        until: banState.until,
-      });
-    }
+function assertNotPlatformBanned(banState: UserBanState): void {
+  const stillBanned = banState.banned &&
+    banState.scope === "platform" &&
+    (!banState.until || Date.parse(banState.until) > Date.now());
+  if (stillBanned) {
+    throw new ForbiddenError("账号已被封禁", "USER_BANNED", {
+      reason: banState.reason,
+      until: banState.until,
+    });
   }
 }
 
-/**
- * 解析并验证 JWT token，返回 payload 或 null。
- *
- * 共享逻辑：authMiddleware 与 optionalAuthMiddleware 共用。
- * - 从 Authorization header 提取 Bearer token
- * - 调用 verifyToken 验证签名+有效期
- * - 检查 JTI 是否已撤销
- *
- * @param c Hono Context
- * @returns payload（验证通过）或 null（无 token / token 无效）
- */
-async function resolveToken(
+/** 仅解析并校验 JWT 签名/有效期，不执行 Redis/DB IO。 */
+async function decodeBearerToken(
   c: Context,
 ): Promise<Awaited<ReturnType<typeof verifyToken>> | null> {
   const authHeader = c.req.header("Authorization");
@@ -134,21 +137,34 @@ async function resolveToken(
   }
 
   const token = authHeader.slice(7);
-  let payload: Awaited<ReturnType<typeof verifyToken>> | null = null;
   try {
-    payload = await verifyToken(token);
+    return await verifyToken(token);
   } catch {
     return null;
   }
+}
 
-  if (!payload) return null;
-
-  // 撤销检查
-  if (payload.jti && await isJtiRevoked(payload.jti)) {
-    return null;
+function applyAuthenticatedContext(
+  c: Context,
+  payload: Awaited<ReturnType<typeof verifyToken>>,
+  account: AuthUserSnapshot,
+): void {
+  c.set("userId", payload.sub);
+  // 平台角色以数据库为准；token 中的 role 仅作客户端展示，不参与授权。
+  c.set("userRole", account.role);
+  c.set("actor", userActorFromAuthenticatedId(payload.sub));
+  c.set("mustChangePassword", payload.must_change_password ?? false);
+  c.set("emailVerified", account.emailVerified);
+  if (payload.jti) c.set("jti", payload.jti);
+  if (payload.exp) c.set("tokenExp", payload.exp);
+  const carrier = c as unknown as AuthContextCarrier;
+  if (isPlatformRole(account.role)) {
+    carrier[PLATFORM_ROLE_CACHE] = account.role;
   }
-
-  return payload;
+  carrier[AUTH_RESOLVED_CACHE] = {
+    authenticated: true,
+    mustChangePassword: payload.must_change_password === true,
+  };
 }
 
 /**
@@ -165,28 +181,43 @@ export async function optionalAuthMiddleware(
   c: Context,
   next: Next,
 ): Promise<void> {
-  const payload = await resolveToken(c);
+  const carrier = c as unknown as AuthContextCarrier;
+  if (carrier[AUTH_RESOLVED_CACHE]) {
+    await next();
+    return;
+  }
+
+  const payload = await decodeBearerToken(c);
 
   if (payload) {
-    const account = await getActiveAccount(payload.sub);
-    if (!account || account.sessionVersion !== payload.session_version) {
+    const checkBan = !BAN_WHITELIST.includes(c.req.path);
+    const [revoked, account, banState] = await Promise.all([
+      payload.jti ? isJtiRevoked(payload.jti) : Promise.resolve(false),
+      getActiveAccount(payload.sub),
+      checkBan ? getUserBanState(payload.sub) : Promise.resolve(null),
+    ]);
+    if (
+      revoked || !account || account.sessionVersion !== payload.session_version
+    ) {
       // 可选认证对无效或已注销 token 仍按匿名请求继续；下游不得看到悬空身份。
       c.set("actor", guestActor());
+      carrier[AUTH_RESOLVED_CACHE] = {
+        authenticated: false,
+        mustChangePassword: false,
+      };
       await next();
       return;
     }
-    c.set("userId", payload.sub);
-    // 平台角色以数据库为准；token 中的 role 仅作客户端展示，不参与授权。
-    c.set("userRole", account.role);
-    c.set("actor", userActorFromAuthenticatedId(payload.sub));
-    c.set("mustChangePassword", payload.must_change_password ?? false);
-    c.set("emailVerified", account.emailVerified);
-    if (payload.jti) c.set("jti", payload.jti);
-    if (payload.exp) c.set("tokenExp", payload.exp);
-
-    await checkBanStatus(c, payload.sub);
+    applyAuthenticatedContext(c, payload, account);
+    if (banState) {
+      assertNotPlatformBanned(banState);
+    }
   } else {
     c.set("actor", guestActor());
+    carrier[AUTH_RESOLVED_CACHE] = {
+      authenticated: false,
+      mustChangePassword: false,
+    };
   }
   await next();
 }
@@ -209,19 +240,41 @@ export async function optionalAuthMiddleware(
  * `banUser`/`unbanUser` 写操作会调 `invalidateBanCache` 立即失效。
  */
 export async function authMiddleware(c: Context, next: Next): Promise<void> {
+  const carrier = c as unknown as AuthContextCarrier;
+  const cached = carrier[AUTH_RESOLVED_CACHE];
+  if (cached?.authenticated) {
+    if (
+      cached.mustChangePassword &&
+      !PASSWORD_CHANGE_WHITELIST.includes(c.req.path)
+    ) {
+      throw new ForbiddenError("请先修改密码", "PASSWORD_CHANGE_REQUIRED");
+    }
+    await next();
+    return;
+  }
+
   // 先检查请求头是否存在（提供精确的错误信息）
   const authHeader = c.req.header("Authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     throw new UnauthorizedError("未提供认证令牌");
   }
 
-  const payload = await resolveToken(c);
+  const payload = await decodeBearerToken(c);
 
   if (!payload) {
     throw new UnauthorizedError("认证令牌无效或已过期");
   }
 
-  const account = await getActiveAccount(payload.sub);
+  const checkBan = !BAN_WHITELIST.includes(c.req.path);
+  const [revoked, account, banState] = await Promise.all([
+    payload.jti ? isJtiRevoked(payload.jti) : Promise.resolve(false),
+    getActiveAccount(payload.sub),
+    checkBan ? getUserBanState(payload.sub) : Promise.resolve(null),
+  ]);
+
+  if (revoked) {
+    throw new UnauthorizedError("认证令牌无效或已过期");
+  }
   if (!account) throw new UnauthorizedError("账号不存在或已注销");
   if (account.sessionVersion !== payload.session_version) {
     throw new UnauthorizedError("登录会话已失效，请重新登录");
@@ -236,16 +289,11 @@ export async function authMiddleware(c: Context, next: Next): Promise<void> {
   }
 
   // 封禁校验
-  await checkBanStatus(c, payload.sub);
+  if (banState) {
+    assertNotPlatformBanned(banState);
+  }
 
-  c.set("userId", payload.sub);
-  // 平台角色以数据库为准；token 中的 role 仅作客户端展示，不参与授权。
-  c.set("userRole", account.role);
-  c.set("actor", userActorFromAuthenticatedId(payload.sub));
-  c.set("mustChangePassword", payload.must_change_password ?? false);
-  c.set("emailVerified", account.emailVerified);
-  if (payload.jti) c.set("jti", payload.jti);
-  if (payload.exp) c.set("tokenExp", payload.exp);
+  applyAuthenticatedContext(c, payload, account);
   await next();
 }
 
@@ -297,7 +345,7 @@ export async function adminMiddleware(
   next: Next,
 ): Promise<Response | void> {
   const userId = c.get("userId") as string | undefined;
-  if (!userId || !(await isUserAdmin(userId))) {
+  if (!userId || !(await isCurrentUserAdmin(c))) {
     throw new ForbiddenError("需要管理员权限");
   }
 

@@ -129,4 +129,25 @@ describe('认证退出与草稿清理', () => {
     expect(localStorage.getItem(key('first'))).toBeNull();
     expect(localStorage.getItem(key('second'))).toContain('second work');
   });
+  it('多次调用 useAuth（模拟路由守卫与多组件）只对共享 ref 注册一次清理 watcher', () => {
+    const freshUser = ref<AuthUser | null>({ ...student });
+    const freshSession = ref<{ userId: string; username: string } | null>({
+      userId: student.id,
+      username: student.username,
+    });
+    const watchSpy = vi.fn(watch);
+    vi.stubGlobal('watch', watchSpy);
+    vi.stubGlobal('useState', (name: string) => name === 'auth:user' ? freshUser : ref(false));
+    vi.stubGlobal('useCookie', () => freshSession);
+
+    for (let i = 0; i < 10; i++) {
+      useAuth();
+    }
+
+    // 仅注册 user.id 与 session.userId 各 1 个 watcher，不会随 10 次调用增长为 20 个
+    expect(watchSpy).toHaveBeenCalledTimes(2);
+    freshSession.value = null;
+    expect(freshUser.value).toBeNull();
+    expect(localStorage.getItem(key('first'))).toBeNull();
+  });
 });

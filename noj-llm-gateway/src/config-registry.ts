@@ -98,6 +98,13 @@ export const GATEWAY_CONFIG_DEFINITIONS: GatewayEnvDefinition[] = [
     readMode: "static",
   },
   {
+    key: "NOJ_LLM_DB_MAX_CONNECTIONS",
+    description: "PostgreSQL 连接池最大连接数（默认 20，范围 1..200）",
+    isSecret: false,
+    readMode: "static",
+    defaultValue: "20",
+  },
+  {
     key: "NOJ_LLM_PORT",
     description: "监听端口",
     isSecret: false,

@@ -181,11 +181,14 @@ export async function applyLoginBackoff(
   inMemoryBackoff.delete(key);
 }
 
+const MAX_BACKOFF_ENTRIES = 10_000;
+
 /**
  * 失败时记录退避 deadline（不阻塞响应）。
  * 调用方应传入 recordLoginFailure() 返回的失败计数。
  *
  * 限流关闭时跳过记录，避免后续 sleep。
+ * 不为每条失败分配 setTimeout，改为惰性驱逐与容量上限控制，避免凭证撞库引发定时器风暴。
  */
 export function recordLoginBackoff(
   username: string,
@@ -197,10 +200,23 @@ export function recordLoginBackoff(
   if (!isRateLimitEnabled()) return;
   if (failCount <= 0) return;
   const key = backoffMapKey(username, clientIp, namespace);
+  const now = Date.now();
   const ms = backoffMs(failCount);
-  inMemoryBackoff.set(key, Date.now() + ms);
-  // 兜底清理：deadline 之后 1 秒自动清除
-  setTimeout(() => inMemoryBackoff.delete(key), ms + 1000);
+  inMemoryBackoff.set(key, now + ms);
+
+  if (inMemoryBackoff.size > MAX_BACKOFF_ENTRIES) {
+    for (const [k, deadline] of inMemoryBackoff) {
+      if (deadline <= now) inMemoryBackoff.delete(k);
+    }
+    if (inMemoryBackoff.size > MAX_BACKOFF_ENTRIES) {
+      const toDelete = Math.ceil(MAX_BACKOFF_ENTRIES * 0.25);
+      let removed = 0;
+      for (const k of inMemoryBackoff.keys()) {
+        inMemoryBackoff.delete(k);
+        if (++removed >= toDelete) break;
+      }
+    }
+  }
 }
 
 /** 测试用：清空内存退避 Map */

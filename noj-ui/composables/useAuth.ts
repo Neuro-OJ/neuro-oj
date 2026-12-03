@@ -1,8 +1,12 @@
+import { effectScope } from 'vue';
 import { extractApiError } from '~/utils/server/apiError';
 import { authCookieNames } from '~/utils/auth/auth-cookies';
 import { clearUserDrafts } from '~/utils/draft-storage';
 
 import type { AuthUser as UserResponse } from '~/utils/auth/auth-user';
+
+const watchedAuthUsers = new WeakSet<object>();
+const watchedAuthSessions = new WeakSet<object>();
 
 interface SessionData {
   userId: string;
@@ -54,16 +58,29 @@ export function useAuth(targetRoute?: { path: string; fullPath: string }) {
   }
 
   if (import.meta.client) {
-    // 账号被替换时同样清理，覆盖登录切换和其他会话状态更新。
-    watch(() => user.value?.id, (next, previous) => {
-      if (previous && previous !== next) clearUserDrafts(previous);
-    }, { flush: 'sync' });
-    watch(() => session.value?.userId, (next, previous) => {
-      if (previous && !next) {
-        clearUserDrafts(previous);
-        user.value = null;
-      }
-    }, { flush: 'sync' });
+    // 账号被替换或会话被清除时清理草稿；按共享 ref 实例只注册一次（脱离当前组件 scope），
+    // 避免路由中间件/多组件反复调用 useAuth() 累积泄漏 sync watcher。
+    if (!watchedAuthUsers.has(user)) {
+      watchedAuthUsers.add(user);
+      const scope = effectScope(true);
+      scope.run(() => {
+        watch(() => user.value?.id, (next, previous) => {
+          if (previous && previous !== next) clearUserDrafts(previous);
+        }, { flush: 'sync' });
+      });
+    }
+    if (!watchedAuthSessions.has(session)) {
+      watchedAuthSessions.add(session);
+      const scope = effectScope(true);
+      scope.run(() => {
+        watch(() => session.value?.userId, (next, previous) => {
+          if (previous && !next) {
+            clearUserDrafts(previous);
+            user.value = null;
+          }
+        }, { flush: 'sync' });
+      });
+    }
   }
 
   // `token` 不再由客户端管理，Nitro 代理从 HTTP-only cookie 自动注入

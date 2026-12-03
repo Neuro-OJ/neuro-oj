@@ -33,13 +33,21 @@ export async function assertEvalTokenActive(
     throw new EvalTokenAdmissionError("invalid_token");
   }
   try {
-    if (await redis.get(evalTokenRevokedKey(payload)) !== null) {
+    if (!redis.serverId) {
+      if (await redis.get(evalTokenRevokedKey(payload)) !== null) {
+        throw new EvalTokenAdmissionError("token_revoked");
+      }
+      throw new EvalTokenAdmissionError("revocations_unavailable");
+    }
+    const [revoked, readyEpoch, currentEpoch] = await Promise.all([
+      redis.get(evalTokenRevokedKey(payload)),
+      redis.get(TOKEN_REVOCATIONS_READY_KEY),
+      redis.serverId(),
+    ]);
+    if (revoked !== null) {
       throw new EvalTokenAdmissionError("token_revoked");
     }
-    if (
-      !redis.serverId ||
-      await redis.get(TOKEN_REVOCATIONS_READY_KEY) !== await redis.serverId()
-    ) {
+    if (readyEpoch !== currentEpoch) {
       throw new EvalTokenAdmissionError("revocations_unavailable");
     }
   } catch (error) {

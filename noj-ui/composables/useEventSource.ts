@@ -61,6 +61,7 @@ export function useEventSource(options: UseEventSourceOptions) {
   let fallbackTimer: ReturnType<typeof setInterval> | null = null;
   let connectTimeout: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let fallbackInFlight = false;
 
   const urlRef = typeof options.url === 'string' ? ref(options.url) : options.url;
 
@@ -109,6 +110,22 @@ export function useEventSource(options: UseEventSourceOptions) {
   }
 
   /**
+   * 单次 fallback 拉取（防重入 + 标签页隐藏时跳过，避免慢响应堆叠并发请求）。
+   */
+  async function runFallbackFetch() {
+    if (!fetchFn || fallbackInFlight) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fallbackInFlight = true;
+    try {
+      await fetchFn();
+    } catch {
+      // fallback 轮询静默容错，等待下一轮重试
+    } finally {
+      fallbackInFlight = false;
+    }
+  }
+
+  /**
    * 启动 fallback 轮询，并安排 SSE 重试。
    */
   function startFallback() {
@@ -117,15 +134,13 @@ export function useEventSource(options: UseEventSourceOptions) {
 
     // 立即执行一次
     if (fetchFn) {
-      fetchFn();
+      void runFallbackFetch();
     }
 
     // 定时执行
-    if (fallbackIntervalMs > 0) {
+    if (fallbackIntervalMs > 0 && fetchFn) {
       fallbackTimer = setInterval(() => {
-        if (fetchFn) {
-          fetchFn();
-        }
+        void runFallbackFetch();
       }, fallbackIntervalMs);
     }
 
@@ -259,8 +274,22 @@ export function useEventSource(options: UseEventSourceOptions) {
     { immediate: true },
   );
 
+  function onVisibilityChange() {
+    if (typeof document === 'undefined' || document.hidden) return;
+    if (state.value === 'fallback' && enabled.value && fetchFn) {
+      void runFallbackFetch();
+    }
+  }
+
+  if (isClient && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
   // 组件卸载时清理
   onUnmounted(() => {
+    if (isClient && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
     disconnect();
   });
 

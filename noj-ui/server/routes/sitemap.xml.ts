@@ -7,33 +7,52 @@ const MAX_PAGES = 10;
 const PER_PAGE = 100;
 
 async function publicProblems(apiBase: string) {
-  const items: { reference: DomainProblemReference }[] = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const result = await $fetch<{ items: typeof items; total: number }>(
-      `${apiBase}/api/v1/domains/main/problems?page=${page}&limit=${PER_PAGE}`,
-    );
-    items.push(...result.items);
-    if (!result.items.length || items.length >= result.total) break;
-  }
+  const first = await $fetch<{ items: { reference: DomainProblemReference }[]; total: number }>(
+    `${apiBase}/api/v1/domains/main/problems?page=1&limit=${PER_PAGE}`,
+  );
+  const items = [...first.items];
+  if (!first.items.length || items.length >= first.total) return items;
+  const totalPages = Math.min(MAX_PAGES, Math.ceil(first.total / PER_PAGE));
+  if (totalPages <= 1) return items;
+  const rest = await Promise.all(
+    Array.from(
+      { length: totalPages - 1 },
+      (_, i) =>
+        $fetch<{ items: { reference: DomainProblemReference }[]; total: number }>(
+          `${apiBase}/api/v1/domains/main/problems?page=${i + 2}&limit=${PER_PAGE}`,
+        ),
+    ),
+  );
+  for (const page of rest) items.push(...page.items);
   return items;
 }
 
 /** 比赛返回 pagination，公告返回 meta；两者均不携带访问者 Cookie。 */
 async function publicPages<T extends { id: string }>(apiBase: string, path: string) {
-  const items: T[] = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const result = await $fetch<
-      & { data: T[] }
-      & (
-        { pagination: { total_pages: number } } | { meta: { total_pages: number } }
-      )
-    >(
-      `${apiBase}${path}?page=${page}&per_page=${PER_PAGE}`,
-    );
-    items.push(...result.data);
-    const pagination = 'pagination' in result ? result.pagination : result.meta;
-    if (!result.data.length || page >= pagination.total_pages) break;
-  }
+  const first = await $fetch<
+    & { data: T[] }
+    & (
+      { pagination: { total_pages: number } } | { meta: { total_pages: number } }
+    )
+  >(
+    `${apiBase}${path}?page=1&per_page=${PER_PAGE}`,
+  );
+  const items = [...first.data];
+  const pagination = 'pagination' in first ? first.pagination : first.meta;
+  const totalPages = Math.min(MAX_PAGES, pagination.total_pages);
+  if (!first.data.length || totalPages <= 1) return items;
+  const rest = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, i) =>
+      $fetch<
+        & { data: T[] }
+        & (
+          { pagination: { total_pages: number } } | { meta: { total_pages: number } }
+        )
+      >(
+        `${apiBase}${path}?page=${i + 2}&per_page=${PER_PAGE}`,
+      )),
+  );
+  for (const page of rest) items.push(...page.data);
   return items;
 }
 

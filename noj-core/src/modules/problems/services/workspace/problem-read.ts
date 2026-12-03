@@ -25,7 +25,10 @@ import { loadWorkspace } from "../../../access/contracts/cross-module/workspace_
 import {
   domainProblemProgressWhere,
   getProblemSubmissionSummaries,
+  submissionQueryVisibility,
 } from "../../../access/submission-policy.ts";
+import { unifiedSubmissionSources } from "../../../../shared/versioning/submission-sources.ts";
+import { unwrapRows } from "../../../../shared/base/sql-rows.ts";
 import { isValidDifficulty } from "../../types/problems.ts";
 import { loadDomainProblemProtection } from "../../../access/contest-policy.ts";
 import type { ProblemContentV1 } from "../../types/problem-content.ts";
@@ -89,12 +92,33 @@ export async function listDomainProblems(
     : actorId
     ? eq(problems.owner_id, actorId)
     : sql`false`;
-  const algorithmVisible = or(
-    ownEditable,
-    actorId
-      ? domainProblemProgressWhere(scope, problems.id, actorId, "solved")
-      : sql`false`,
-  );
+  // 预先单次查询当前用户在域内已通过的题目 ID，替代列表/标签聚合中的逐题相关 EXISTS 子查询。
+  let solvedProblemIds: string[] = [];
+  if (!canEdit && actorId) {
+    const solvedScope = { ...scope, includeAllEndedContests: true };
+    const solvedRows = unwrapRows<{ problem_id: string }>(
+      await db.execute(sql`
+        SELECT DISTINCT s.problem_id
+        FROM (SELECT * FROM ${unifiedSubmissionSources}) s
+        WHERE s.user_id = ${actorId}
+          AND s.is_valid
+          AND s.is_accepted
+          AND ${
+        submissionQueryVisibility(solvedScope, {
+          domainId: sql`s.domain_id`,
+          bindingId: sql`s.domain_problem_binding_id`,
+          contestId: sql`s.contest_id`,
+        })
+      }
+      `) as never,
+    );
+    solvedProblemIds = solvedRows.map((r) => r.problem_id);
+  }
+  const algorithmVisible = canEdit
+    ? sql`true`
+    : solvedProblemIds.length > 0
+    ? or(ownEditable, inArray(problems.id, solvedProblemIds))
+    : ownEditable;
   const keyword = query.keyword?.trim();
   const backend = sql<
     string | null
@@ -134,6 +158,13 @@ export async function listDomainProblems(
       AND (filtered_tag.kind='problem' OR ${algorithmVisible}))`
       : undefined,
   );
+  const versionJoin = and(
+    eq(problemVersions.problem_id, problems.id),
+    eq(
+      problemVersions.id,
+      sql`CASE WHEN ${problems.effective_version_mode} = 'exact' THEN ${problems.required_version_id} ELSE ${problems.latest_version_id} END`,
+    ),
+  );
   const join = (where = visible) =>
     db.select({
       problem_id: sql<string>`${problems.id}`.as("problem_id"),
@@ -164,21 +195,25 @@ export async function listDomainProblems(
       revision: binding.revision,
     }).from(binding).innerJoin(problems, eq(problems.id, binding.problem_id))
       .innerJoin(source, eq(source.id, problems.domain_id))
-      .innerJoin(
-        problemVersions,
-        and(
-          eq(problemVersions.problem_id, problems.id),
-          eq(
-            problemVersions.id,
-            sql`CASE WHEN ${problems.effective_version_mode} = 'exact' THEN ${problems.required_version_id} ELSE ${problems.latest_version_id} END`,
-          ),
-        ),
-      )
+      .innerJoin(problemVersions, versionJoin)
       .where(where);
-  const candidates = join().as("authorized_domain_problems");
-  const accessible = join(authorized).as("accessible_domain_problems");
+  const accessible = db.select({
+    problem_id: sql<string>`${problems.id}`.as("problem_id"),
+    can_view_algorithm_tags: sql<boolean>`${algorithmVisible}`.as(
+      "can_view_algorithm_tags",
+    ),
+  }).from(binding).innerJoin(problems, eq(problems.id, binding.problem_id))
+    .innerJoin(source, eq(source.id, problems.domain_id))
+    .innerJoin(problemVersions, versionJoin)
+    .where(authorized)
+    .as("accessible_domain_problems");
   const [[total], rows, availableTags] = await Promise.all([
-    db.select({ total: count() }).from(candidates),
+    db.select({ total: count() })
+      .from(binding)
+      .innerJoin(problems, eq(problems.id, binding.problem_id))
+      .innerJoin(source, eq(source.id, problems.domain_id))
+      .innerJoin(problemVersions, versionJoin)
+      .where(visible),
     join().orderBy(asc(source.slug), asc(problems.number), asc(problems.id))
       .limit(query.limit).offset((query.page - 1) * query.limit),
     db.selectDistinct({ id: tags.id, name: tags.name, kind: tags.kind }).from(

@@ -28,6 +28,14 @@ export type ServerSanitizer = (
 ) => string;
 
 let serverSanitizer: ServerSanitizer | null = null;
+const serverOptionsCache = {
+  strict: buildServerOptions({ allowExternalImages: false }),
+  externalImages: buildServerOptions({ allowExternalImages: true }),
+};
+const clientConfigCache = {
+  strict: buildClientConfig({ allowExternalImages: false }).config,
+  externalImages: buildClientConfig({ allowExternalImages: true }).config,
+};
 
 /**
  * 注册服务端净化器（只允许 Nitro 启动插件调用）。
@@ -62,9 +70,7 @@ export function sanitizeHtmlSync(
   try {
     return serverSanitizer(
       raw,
-      buildServerOptions({
-        allowExternalImages: input.allowExternalImages === true,
-      }),
+      input.allowExternalImages === true ? serverOptionsCache.externalImages : serverOptionsCache.strict,
     );
   } catch {
     return `<p>${escapeHtmlText(raw)}</p>`;
@@ -110,7 +116,7 @@ export async function sanitizeHtmlAsync(
   const allowExternalImages = input.allowExternalImages === true;
   try {
     const purify = await loadDompurify();
-    const { config } = buildClientConfig({ allowExternalImages });
+    const config = allowExternalImages ? clientConfigCache.externalImages : clientConfigCache.strict;
     purify.removeHook('afterSanitizeAttributes');
     const applyImagePolicy = (raw: unknown): void => {
       const node = raw as DomNodeLike;

@@ -178,9 +178,9 @@ export async function listProblems(
   const limit = Math.min(100, Math.max(1, query.limit ?? 20));
   const offset = (page - 1) * limit;
 
-  // 构建筛选条件
+  // 构建筛选条件（problems.domain_id NOT NULL，直接等值命中域复合索引）
   const conditions: SQL[] = [
-    or(eq(problems.domain_id, DEFAULT_DOMAIN_ID), isNull(problems.domain_id))!,
+    eq(problems.domain_id, DEFAULT_DOMAIN_ID),
   ];
   if (query.judge_type) {
     if (!["oi", "dual", "objective"].includes(query.judge_type)) {
@@ -280,29 +280,48 @@ export async function listProblems(
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-  // 查询列表（SQL 层完成全部过滤+分页；JOIN users 获取创建者用户名）
-  const rows = await db
-    .select({
-      problem: problems,
-      owner_username: users.username,
-      owner_avatar_url: users.avatar_url,
-      is_contest_hidden: sql<boolean>`${
-        unendedPublicContestForProblem(problems.id, sql`${DEFAULT_DOMAIN_ID}`)
-      }`
-        .as("is_contest_hidden"),
-    })
-    .from(problems)
-    .leftJoin(users, eq(problems.owner_id, users.id))
-    .where(whereClause)
-    .orderBy(asc(problems.id))
-    .limit(limit)
-    .offset(offset);
-
-  // 查询总数
-  const countResult = await db
-    .select({ count: count() })
-    .from(problems)
-    .where(whereClause);
+  // 并行查询列表与总数；显式投影所需列，跳过 searchVector / oi_data_files / template_content 等大字段
+  const [rows, countResult] = await Promise.all([
+    db
+      .select({
+        problem: {
+          id: problems.id,
+          domain_id: problems.domain_id,
+          title: problems.title,
+          description: problems.description,
+          samples: problems.samples,
+          difficulty: problems.difficulty,
+          support_package_storage_url: problems.support_package_storage_url,
+          runtime_config: problems.runtime_config,
+          judge_type: problems.judge_type,
+          number: problems.number,
+          owner_id: problems.owner_id,
+          is_objective: problems.is_objective,
+          visibility: problems.visibility,
+          submission_mode: problems.submission_mode,
+          artifact_max_size_mb: problems.artifact_max_size_mb,
+          llm_config: problems.llm_config,
+          created_at: problems.created_at,
+          updated_at: problems.updated_at,
+        },
+        owner_username: users.username,
+        owner_avatar_url: users.avatar_url,
+        is_contest_hidden: sql<boolean>`${
+          unendedPublicContestForProblem(problems.id, sql`${DEFAULT_DOMAIN_ID}`)
+        }`
+          .as("is_contest_hidden"),
+      })
+      .from(problems)
+      .leftJoin(users, eq(problems.owner_id, users.id))
+      .where(whereClause)
+      .orderBy(asc(problems.id))
+      .limit(limit)
+      .offset(offset),
+    db
+      .select({ count: count() })
+      .from(problems)
+      .where(whereClause),
+  ]);
   const total = Number(countResult[0]?.count ?? 0);
 
   // 注入关联标签（列表只返回题目标签，算法标签仅详情页出现）
@@ -313,7 +332,7 @@ export async function listProblems(
   return {
     items: rows.map((r) => ({
       ...toProblemResponse({
-        ...r.problem,
+        ...(r.problem as typeof problems.$inferSelect),
         description: r.is_contest_hidden ? "" : r.problem.description,
         samples: r.is_contest_hidden ? [] : r.problem.samples,
       }, {

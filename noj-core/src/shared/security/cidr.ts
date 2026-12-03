@@ -65,14 +65,33 @@ export function isValidIpOrCidr(value: string): boolean {
 }
 
 /**
+ * 主入口：检查 clientIp 是否被预解析 CIDR 列表任一条目命中。
+ * 仅对 clientIp 执行一次 IPv4 解析，避免循环内重复正则匹配。
+ */
+export function isBannedIpParsed(
+  clientIp: string,
+  ranges: readonly CidrRange[],
+): boolean {
+  if (!clientIp || clientIp === "unknown" || ranges.length === 0) return false;
+  const ipInt = ipv4ToInt(clientIp);
+  if (ipInt === null) return false;
+  for (const range of ranges) {
+    if ((ipInt & range.mask) === range.base) return true;
+  }
+  return false;
+}
+
+/**
  * 主入口：检查 clientIp 是否被 ban 列表中任一条目命中。
  * 无效 IP 永不命中（避免 false positive）。
  */
 export function isBannedIp(clientIp: string, bans: string[]): boolean {
-  if (!clientIp || clientIp === "unknown") return false;
+  if (!clientIp || clientIp === "unknown" || bans.length === 0) return false;
+  const ipInt = ipv4ToInt(clientIp);
+  if (ipInt === null) return false;
   for (const b of bans) {
     const range = parseCidr(b);
-    if (range && ipInRange(clientIp, range)) return true;
+    if (range && (ipInt & range.mask) === range.base) return true;
   }
   return false;
 }

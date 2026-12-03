@@ -4,7 +4,7 @@
  * 所有 SSE 频道共享 `sse_events` 表，全局单调 `id` 作为 Last-Event-ID。
  * 事件在状态变更处写入，随后发布 Redis Pub/Sub 通知。
  */
-import { and, asc, gt, inArray, lte } from "drizzle-orm";
+import { and, asc, gt, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/connection.ts";
 import type { DbTx, Executor } from "../db/executor.ts";
 import { sseEvents } from "../db/schema.ts";
@@ -85,8 +85,11 @@ export async function replaySseEvents(
   return rows;
 }
 
+const SSE_CLEANUP_BATCH_SIZE = 5_000;
+
 /**
  * 清理超过保留天数的 SSE 事件，返回删除行数。
+ * 按批删除（命中 idx_sse_events_created_at），避免单事务锁表与 WAL 峰值。
  * 保留策略默认 7 天；超过保留期的客户端以 REST 全量校准。
  */
 export async function cleanupOldSseEvents(
@@ -97,15 +100,23 @@ export async function cleanupOldSseEvents(
     Date.now() - retentionDays * 86400 * 1000,
   ).toISOString();
   const db = getDb();
-  const result = await db.delete(sseEvents).where(
-    lte(sseEvents.created_at, cutoff),
-  );
-  const r = result as unknown as {
-    affectedRows?: number;
-    rowCount?: number;
-    count?: number;
-  };
-  return r.affectedRows ?? r.rowCount ?? r.count ?? 0;
+  let totalRemoved = 0;
+  while (true) {
+    const deleted = await db.execute<{ id: number }>(sql`
+      DELETE FROM sse_events
+      WHERE id IN (
+        SELECT id FROM sse_events
+        WHERE created_at <= ${cutoff}
+        ORDER BY created_at ASC
+        LIMIT ${SSE_CLEANUP_BATCH_SIZE}
+      )
+      RETURNING id
+    `);
+    const count = Array.isArray(deleted) ? deleted.length : 0;
+    totalRemoved += count;
+    if (count < SSE_CLEANUP_BATCH_SIZE) break;
+  }
+  return totalRemoved;
 }
 
 /** 当前保留任务句柄（幂等启动；关闭流程统一停止并等待在途清理）。 */
