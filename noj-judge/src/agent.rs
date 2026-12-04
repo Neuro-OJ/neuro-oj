@@ -309,6 +309,7 @@ impl AgentClient {
         if node_token.is_empty() {
             bail!("JUDGE_NODE_TOKEN 不能为空");
         }
+        crate::tls::init_pqc_tls_provider();
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(15))

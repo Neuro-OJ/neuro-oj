@@ -23,8 +23,8 @@
 生产环境使用 `docker-compose.prod.yml`：
 
 - 必须设置 `NOJ_LLM_SERVICE_TOKEN`（core↔gateway 服务间鉴权 + eval_token
-  签发/校验，≥16 字符）。
-- 必须设置 `NOJ_LLM_STORE_KEY`（加密 Provider API Key，≥16 字符）。
+  签发/校验，≥32 字符）。
+- 必须设置 `NOJ_LLM_STORE_KEY`（加密 Provider API Key，≥32 字符）。
 - `llm-gateway` 容器加入 `noj-net`，core 通过 `http://llm-gateway:8001` 访问。
 - Compose 会先运行一次性 `gateway-migrate` 服务，显式执行 Gateway DDL 与默认配额
   seed；HTTP 网关启动只读核对打包 journal/SQL 与数据库 ledger。若发现 schema

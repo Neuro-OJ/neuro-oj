@@ -32,6 +32,7 @@ const STREAM_BUF_BYTES: usize = 256 * 1024;
 fn shared_http_client() -> Result<&'static reqwest::Client> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     let res = CLIENT.get_or_init(|| {
+        crate::tls::init_pqc_tls_provider();
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .pool_max_idle_per_host(8)

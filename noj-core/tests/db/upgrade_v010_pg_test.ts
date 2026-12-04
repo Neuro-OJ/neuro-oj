@@ -73,7 +73,7 @@ async function runGatewayMigrateTask(
     cwd: GATEWAY_ROOT,
     env: {
       DATABASE_URL: databaseUrl,
-      NOJ_LLM_SERVICE_TOKEN: "upgrade-test-service-token",
+      NOJ_LLM_SERVICE_TOKEN: "upgrade-test-service-token-0123456789",
       NOJ_LLM_STORE_KEY: "upgrade-test-store-key-0123456789",
       REDIS_URL: "redis://127.0.0.1:6379/15",
       LOG_LEVEL: "warn",

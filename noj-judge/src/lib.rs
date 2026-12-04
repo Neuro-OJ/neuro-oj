@@ -14,6 +14,7 @@ pub mod metrics;
 pub mod oi;
 pub mod prediction;
 pub mod sandbox;
+pub mod tls;
 pub mod types;
 
 /// stdout/stderr 合并分隔符。
