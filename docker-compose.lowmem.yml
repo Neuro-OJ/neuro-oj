@@ -5,40 +5,45 @@
 #   # 含同机评测：
 #   docker compose --env-file .env.prod -f docker-compose.prod.yml -f docker-compose.lowmem.yml --profile judge up -d
 #
-# 总 mem_limit 从 14.75 GiB（默认）压降至 ~2.56 GiB（含 judge）或 ~1.12 GiB（不含 judge）。
+# 总 mem_limit 从 14.75 GiB（默认）压降至 ~2.44 GiB（含 judge）或 ~0.99 GiB（不含 judge 常驻服务）。
 
 services:
   migrate:
-    mem_limit: "${MIGRATE_MEM_LIMIT:-384m}"
+    mem_limit: "${MIGRATE_MEM_LIMIT:-320m}"
     environment:
-      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=192}"
+      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=160,--optimize-for-size}"
 
   check-upgrade:
-    mem_limit: "${MIGRATE_MEM_LIMIT:-384m}"
+    mem_limit: "${MIGRATE_MEM_LIMIT:-320m}"
     environment:
-      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=192}"
+      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=160,--optimize-for-size}"
 
   gateway-migrate:
-    mem_limit: "${GATEWAY_MIGRATE_MEM_LIMIT:-256m}"
+    mem_limit: "${GATEWAY_MIGRATE_MEM_LIMIT:-224m}"
     environment:
-      DENO_V8_FLAGS: "${GATEWAY_MIGRATE_DENO_V8_FLAGS:---max-old-space-size=128}"
+      DENO_V8_FLAGS: "${GATEWAY_MIGRATE_DENO_V8_FLAGS:---max-old-space-size=112,--optimize-for-size}"
 
   core:
-    mem_limit: "${CORE_MEM_LIMIT:-320m}"
+    mem_limit: "${CORE_MEM_LIMIT:-256m}"
     environment:
-      DENO_V8_FLAGS: "${CORE_DENO_V8_FLAGS:---max-old-space-size=192}"
+      DENO_V8_FLAGS: "${CORE_DENO_V8_FLAGS:---max-old-space-size=160,--optimize-for-size}"
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_MMAP_THRESHOLD_: "131072"
       DATABASE_POOL_MAX: "${DATABASE_POOL_MAX:-5}"
       OI_ARCHIVE_WORKER_CONCURRENCY: "${OI_ARCHIVE_WORKER_CONCURRENCY:-1}"
+      SSE_MAX_CONNECTIONS: "${SSE_MAX_CONNECTIONS:-200}"
 
   ui:
-    mem_limit: "${UI_MEM_LIMIT:-256m}"
+    mem_limit: "${UI_MEM_LIMIT:-224m}"
     environment:
-      DENO_V8_FLAGS: "${UI_DENO_V8_FLAGS:---max-old-space-size=160}"
+      DENO_V8_FLAGS: "${UI_DENO_V8_FLAGS:---max-old-space-size=128,--optimize-for-size}"
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_MMAP_THRESHOLD_: "131072"
 
   llm-gateway:
-    mem_limit: "${LLM_GATEWAY_MEM_LIMIT:-192m}"
+    mem_limit: "${LLM_GATEWAY_MEM_LIMIT:-160m}"
     environment:
-      DENO_V8_FLAGS: "${LLM_GATEWAY_DENO_V8_FLAGS:---max-old-space-size=112}"
+      DENO_V8_FLAGS: "${LLM_GATEWAY_DENO_V8_FLAGS:---max-old-space-size=96,--optimize-for-size}"
 
   judge:
     mem_limit: "${JUDGE_MEM_LIMIT:-1536m}"

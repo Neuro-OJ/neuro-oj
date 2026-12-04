@@ -138,7 +138,6 @@ domainProblemFilesRouter.post(`${prefix}/save`, async (c) => {
     (metadata.removed?.length ?? 0) > 0;
   let entries: Record<string, Uint8Array> | undefined;
   if (changing) {
-    entries = await loadOiDataFromDraft(access.problem.id);
     if (form.file !== undefined) {
       if (
         !(form.file instanceof File) ||
@@ -158,6 +157,8 @@ domainProblemFilesRouter.post(`${prefix}/save`, async (c) => {
           "statement.md",
         ]
       ) delete entries[path];
+    } else {
+      entries = await loadOiDataFromDraft(access.problem.id);
     }
     for (const path of metadata.removed ?? []) {
       validateOiDataPath(path);

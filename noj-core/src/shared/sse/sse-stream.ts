@@ -21,6 +21,14 @@ const logger = getLogger(["noj", "sse"]);
 const KEEPALIVE_INTERVAL_MS = 30_000;
 /** SSE 兜底超时（5 分钟，防止 onAbort 不触发时泄漏定时器与订阅）。 */
 const SAFETY_TIMEOUT_MS = 300_000;
+/** 单进程默认最大并发 SSE 连接数，防止海量长连接打爆进程内存。 */
+const DEFAULT_MAX_SSE_CONNECTIONS = 2000;
+
+function maxSseConnections(): number {
+  const raw = Number(Deno.env.get("SSE_MAX_CONNECTIONS"));
+  if (Number.isFinite(raw) && raw >= 1) return Math.floor(raw);
+  return DEFAULT_MAX_SSE_CONNECTIONS;
+}
 
 /** 单条活跃流在 scope 中的句柄。 */
 export interface SseStreamHandle {
@@ -156,6 +164,18 @@ export function createSseStream(
 ): Response {
   const { safetyTimeoutMs = SAFETY_TIMEOUT_MS } = options;
   const scope = options.scope ?? scopedFromContext(c) ?? defaultScope;
+  if (!scope.closed && scope.activeCount() >= maxSseConnections()) {
+    return c.json(
+      {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "实时连接数已达上限，请稍后重试",
+        },
+      },
+      503,
+      { "Retry-After": "5" },
+    );
+  }
   return streamSSE(c, async (stream) => {
     observability.add("noj_http_sse_connections", 1);
     let metricsReleased = false;
