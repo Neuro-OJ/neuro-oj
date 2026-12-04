@@ -53,11 +53,9 @@ export async function listSubmissions(
     perPage,
   } = params;
 
-  // 动态构建筛选条件（仅对提供的参数添加条件）
+  // 动态构建筛选条件（submissions.domain_id NOT NULL，直接等值命中 domain 复合索引）
   const conditions: ReturnType<typeof eq>[] = [
-    params.domainId
-      ? eq(submissions.domain_id, params.domainId)
-      : sql`(${submissions.domain_id} = ${DEFAULT_DOMAIN_ID} OR ${submissions.domain_id} IS NULL)`,
+    eq(submissions.domain_id, params.domainId ?? DEFAULT_DOMAIN_ID),
   ];
   if (
     params.platformAdmin !== "forensics" &&
@@ -136,28 +134,26 @@ export async function listSubmissions(
   }
 
   const where = conditions.length > 0 ? and(...conditions) : undefined;
-
-  // COUNT 总数（需 LEFT JOIN problems 以支持 problemSearch，users 以支持 userSearch）
-  let countQuery = db
-    .select({ total: sql<number>`count(*)::int` })
-    .from(submissions)
-    .leftJoin(problems, eq(submissions.problem_id, problems.id));
-  // userSearch 需要关联 users 表
-  if (userSearch) {
-    countQuery = countQuery.leftJoin(users, eq(submissions.user_id, users.id));
-  }
-  const [countRow] = await countQuery.where(where);
-
-  const total = Number(countRow?.total ?? 0);
-
-  // 无数据时提前返回，避免无效查询
-  if (total === 0) {
-    return { data: [], total: 0 };
-  }
-
   const offset = (page - 1) * perPage;
 
-  // 数据查询：LEFT JOIN problems + evaluation_results（+ users 当需要 userSearch 时）
+  // COUNT 总数：仅在筛选条件依赖 problems/users 时才 JOIN，避免无意义连接
+  let countQuery = db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(submissions);
+  if (problemSearch || upgradable) {
+    countQuery = countQuery.leftJoin(
+      problems,
+      eq(submissions.problem_id, problems.id),
+    ) as unknown as typeof countQuery;
+  }
+  if (userSearch) {
+    countQuery = countQuery.leftJoin(
+      users,
+      eq(submissions.user_id, users.id),
+    ) as unknown as typeof countQuery;
+  }
+
+  // 数据查询：LEFT JOIN problems + evaluation_attempts（+ users 当需要 userSearch 时）
   let dataQuery = db
     .select({
       id: submissions.id,
@@ -202,10 +198,18 @@ export async function listSubmissions(
       eq(submissions.user_id, users.id),
     );
   }
-  const rows = await dataQuery.where(where)
-    .orderBy(sql`${submissions.created_at} DESC`)
-    .offset(offset)
-    .limit(perPage);
+  const [[countRow], rows] = await Promise.all([
+    countQuery.where(where),
+    dataQuery.where(where)
+      .orderBy(sql`${submissions.created_at} DESC`)
+      .offset(offset)
+      .limit(perPage),
+  ]);
+
+  const total = Number(countRow?.total ?? 0);
+  if (total === 0 || rows.length === 0) {
+    return { data: [], total };
+  }
 
   // 仅当存在无结果的 in-progress 提交时才查 Redis 队列
   // （避免每次列表请求都 LRANGE 整个队列）

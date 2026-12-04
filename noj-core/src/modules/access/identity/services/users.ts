@@ -11,6 +11,7 @@ export {
   clearUserAvatar,
   deleteAvatarIfUnreferenced,
   getUserAvatarBytes,
+  getUserAvatarConditional,
   MAX_AVATAR_SIZE,
   sameStorageObject,
   updateUserAvatar,

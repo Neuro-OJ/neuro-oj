@@ -36,16 +36,27 @@ Deno.test({
       if (strings.join("").includes("llm_policy")) {
         return Promise.resolve([]);
       }
-      const [, scope, , window] = values;
-      return Promise.resolve([{
-        max_calls: scope === "global" && window === "day"
-          ? instanceCalls
-          : scope === "domain" && window === "day"
-          ? 1
-          : null,
-        max_tokens: null,
-        max_cost: null,
-      }]);
+      const domainId = String(values[0] ?? "");
+      return Promise.resolve([
+        {
+          domain_id: "",
+          scope_type: "global",
+          scope_id: "",
+          window_type: "day",
+          max_calls: instanceCalls,
+          max_tokens: null,
+          max_cost: null,
+        },
+        {
+          domain_id: domainId,
+          scope_type: "domain",
+          scope_id: "",
+          window_type: "day",
+          max_calls: 1,
+          max_tokens: null,
+          max_cost: null,
+        },
+      ]);
     }) as unknown as Db;
     const payload: EvalTokenPayload = {
       domain_id: "school-a",

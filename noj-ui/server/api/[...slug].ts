@@ -1,6 +1,7 @@
 import { getClientNetworkHeaders } from '../utils/client-network.ts';
 import { cookieMaxAgeFromJwt, parseAuthSession } from '../utils/auth-session.ts';
 import { withSecurityHeaders } from '../utils/security-headers.ts';
+import { isSseRequest, proxySseRequest } from '../utils/sse-proxy.ts';
 import { authCookieNames } from '../../utils/auth/auth-cookies.ts';
 
 const FORWARDABLE_HEADERS = new Set([
@@ -90,84 +91,26 @@ function allowsInsecureHttp(): boolean {
  * 如果 UI 前面有受信 edge，edge 写入的 XFF 会被保留，core 仍能取到真实客户端 IP。
  */
 
-const HOP_BY_HOP_HEADERS = new Set([
-  'transfer-encoding',
-  'connection',
-  'keep-alive',
-  'upgrade',
-  'proxy-authorization',
-  'proxy-authenticate',
-  'te',
-  'trailer',
-]);
-
-/** 判断是否为 SSE 流式请求：路径以 /events 结尾，或客户端显式要求 text/event-stream。 */
-function isSseRequest(event: { path: string; headers: Headers }): boolean {
-  if (event.path.endsWith('/events')) return true;
-  const accept = event.headers.get('accept') ?? '';
-  return accept.includes('text/event-stream');
-}
+const STREAM_BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
+const STREAM_BODY_THRESHOLD_BYTES = 1024 * 1024; // 1 MiB
 
 /**
- * SSE 专用转发：直接返回 Web 标准的流式 Response。
- *
- * h3 的 proxyRequest/sendProxy 在 Deno 运行时下通过 event.node.res.write()
- * 转发流式响应，但 Deno 的 Node 兼容层不会在 handler 结束前真正 flush 响应头，
- * 导致 EventSource 一直等不到 open 事件而超时降级为轮询。
- * 这里改用 fetch + Response(body stream)，让 Nitro 按 Web Stream 方式透传 SSE。
+ * 判断代理请求是否应以流式透传请求体，避免 h3 proxyRequest 默认 readRawBody
+ * 将 128 MiB 题包或 2 GiB 产物完整缓存在 noj-ui 堆内存中导致 OOM。
  */
-async function proxySseRequest(
-  event: {
-    method: string;
-    path: string;
-    headers: Headers;
-  },
-  target: string,
-  token: string | undefined,
-  clientNetworkHeaders: Record<string, string>,
-): Promise<Response> {
-  const headers = new Headers();
-  for (const [name, value] of event.headers.entries()) {
-    const lower = name.toLowerCase();
-    if (
-      HOP_BY_HOP_HEADERS.has(lower) || lower === 'host' ||
-      lower === 'accept-encoding'
-    ) {
-      continue;
-    }
-    headers.set(name, value);
+function shouldStreamRequest(event: { method: string; headers: Headers }): boolean {
+  if (!STREAM_BODY_METHODS.has(event.method.toUpperCase())) return false;
+  const contentType = (event.headers.get('content-type') ?? '').toLowerCase();
+  if (
+    contentType.startsWith('multipart/form-data') ||
+    contentType.startsWith('application/octet-stream')
+  ) {
+    return true;
   }
-  if (token) {
-    headers.set('authorization', `Bearer ${token}`);
-  }
-  for (const [name, value] of Object.entries(clientNetworkHeaders)) {
-    headers.set(name, value);
-  }
-
-  const upstream = await fetch(target, {
-    method: event.method,
-    headers,
-    redirect: 'manual',
-  });
-
-  const responseHeaders = new Headers();
-  for (const [name, value] of upstream.headers.entries()) {
-    const lower = name.toLowerCase();
-    if (
-      HOP_BY_HOP_HEADERS.has(lower) ||
-      lower === 'content-length' ||
-      lower === 'content-encoding'
-    ) {
-      continue;
-    }
-    responseHeaders.set(name, value);
-  }
-
-  return new Response(upstream.body, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers: responseHeaders,
-  });
+  const transferEncoding = (event.headers.get('transfer-encoding') ?? '').toLowerCase();
+  if (transferEncoding.includes('chunked')) return true;
+  const contentLength = Number(event.headers.get('content-length'));
+  return Number.isFinite(contentLength) && contentLength >= STREAM_BODY_THRESHOLD_BYTES;
 }
 
 export default defineEventHandler(async (event) => {
@@ -365,6 +308,7 @@ export default defineEventHandler(async (event) => {
     // （state 校验与 Set-Cookie 都在回调响应里）→ OAuth 登录 100% 失败。
     // SSE 分支此前已显式设置该语义（proxySseRequest），这里补齐非 SSE 分支。
     await proxyRequest(event, target, {
+      streamRequest: shouldStreamRequest(event),
       fetchOptions: { redirect: 'manual' },
     });
     return;

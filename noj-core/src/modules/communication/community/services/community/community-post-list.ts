@@ -9,7 +9,11 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { communityPosts, users } from "../../../../../shared/db/schema.ts";
+import {
+  communityComments,
+  communityPosts,
+  users,
+} from "../../../../../shared/db/schema.ts";
 import type { CommunityPostType } from "../../types/community.ts";
 import {
   assertCommunityEnabled,
@@ -19,10 +23,7 @@ import {
   notGatedContestContent,
   resolveProblemId,
 } from "./community-post-common.ts";
-import {
-  authorProjection,
-  postStatsProjection,
-} from "./community-post-select.ts";
+import { authorProjection } from "./community-post-select.ts";
 import {
   communityDb,
   communityDomainWhere,
@@ -163,7 +164,6 @@ export async function listPosts(
     await db.select({
       post: communityPosts,
       author: authorProjection,
-      ...postStatsProjection,
     }).from(communityPosts).innerJoin(
       users,
       eq(users.id, communityPosts.author_id),
@@ -201,7 +201,26 @@ export async function listPosts(
     collected.push(...rows);
   }
   const hasMore = collected.length > limit;
-  const data = hasMore ? collected.slice(0, limit) : collected;
+  const pageRows = hasMore ? collected.slice(0, limit) : collected;
+  const postIds = pageRows.map((row) => row.post.id);
+  const commentCounts = new Map<string, number>();
+  if (postIds.length > 0) {
+    // 批量聚合本页帖子的已发布评论数（命中部分索引 idx_community_comments_post_published）
+    const countRows = await db.select({
+      post_id: communityComments.post_id,
+      count: sql<number>`count(*)::int`,
+    }).from(communityComments).where(and(
+      inArray(communityComments.post_id, postIds),
+      eq(communityComments.status, "published"),
+    )).groupBy(communityComments.post_id);
+    for (const row of countRows) {
+      commentCounts.set(row.post_id, Number(row.count));
+    }
+  }
+  const data = pageRows.map((row) => ({
+    ...row,
+    comments: commentCounts.get(row.post.id) ?? 0,
+  }));
   const last = data.at(-1)?.post;
   let next_cursor: string | null = null;
   if (hasMore && last) {

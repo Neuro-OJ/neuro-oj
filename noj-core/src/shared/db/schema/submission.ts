@@ -455,5 +455,6 @@ export const sseEvents = pgTable(
   },
   (table) => ({
     channelIdx: index("idx_sse_events_channel_id").on(table.channel, table.id),
+    createdAtIdx: index("idx_sse_events_created_at").on(table.created_at),
   }),
 );

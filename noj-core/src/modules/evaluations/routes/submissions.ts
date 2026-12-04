@@ -10,6 +10,7 @@ import {
   listSubmissions,
   resolveSubmissionId,
 } from "../services/submissions/submissions.ts";
+import { getArtifactHardLimit } from "../services/submissions/artifact-submissions.ts";
 import { applySubmissionProjection } from "../services/submissions/submission-projection.ts";
 import { versionRequired } from "../services/versioning/submission-version.ts";
 import { verifyContestAccess } from "../../contests/contracts/cross-module/services_contest-access.ts";
@@ -175,7 +176,10 @@ export function parseArtifactMultipart(
     bb.on("file", (name: string, file: unknown, info: { filename: string }) => {
       if (name === "file") {
         fileName = info.filename;
-        fileStream = createFileStream(file as import("node:stream").Readable);
+        fileStream = createFileStream(
+          file as import("node:stream").Readable,
+          getArtifactHardLimit(),
+        );
         maybeResolve();
       } else {
         (file as import("node:stream").Readable).resume();

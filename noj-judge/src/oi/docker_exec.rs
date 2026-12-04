@@ -277,7 +277,8 @@ async fn collect_output_limited(
 }
 
 async fn inspect_exec_exit(docker: &Docker, exec_id: &str) -> Result<i64> {
-    for _ in 0..EXEC_INSPECT_ATTEMPTS {
+    const BACKOFF_MS: [u64; 5] = [5, 10, 25, 50, 100];
+    for attempt in 0..EXEC_INSPECT_ATTEMPTS {
         let inspection = timeout(EXEC_INSPECT_TIMEOUT, docker.inspect_exec(exec_id))
             .await
             .context("查询 OI exec 状态超时")?
@@ -285,7 +286,8 @@ async fn inspect_exec_exit(docker: &Docker, exec_id: &str) -> Result<i64> {
         if inspection.running == Some(false) {
             return Ok(inspection.exit_code.unwrap_or(-1));
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        let sleep_ms = BACKOFF_MS[attempt.min(BACKOFF_MS.len() - 1)];
+        tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
     }
     bail!("OI exec 未在状态查询窗口内退出")
 }

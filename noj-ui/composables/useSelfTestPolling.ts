@@ -37,18 +37,25 @@ export function useSelfTestPolling(selfTestIdRef: Ref<string | null>) {
   const error = ref<string | null>(null);
 
   let timer: ReturnType<typeof setInterval> | null = null;
+  let inFlight = false;
 
-  function stop() {
+  function clearTimer() {
     if (timer) {
       clearInterval(timer);
       timer = null;
     }
+  }
+
+  function stop() {
+    clearTimer();
     isPolling.value = false;
   }
 
   async function fetchOnce() {
     const id = selfTestIdRef.value;
-    if (!id) return;
+    if (!id || inFlight) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    inFlight = true;
     try {
       const res = await api.get<{ data: PolledSelfTest }>(
         `/api/v1/self-tests/${id}`,
@@ -63,6 +70,27 @@ export function useSelfTestPolling(selfTestIdRef: Ref<string | null>) {
       error.value = extractApiError(e).message;
       // 避免无限 spinner：轮询出错时停止，错误信息由页面展示
       stop();
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  function scheduleTimer() {
+    clearTimer();
+    if (!isPolling.value) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    timer = setInterval(() => {
+      void fetchOnce();
+    }, POLL_INTERVAL_MS);
+  }
+
+  function onVisibilityChange() {
+    if (typeof document === 'undefined' || !isPolling.value) return;
+    if (document.hidden) {
+      clearTimer();
+    } else {
+      void fetchOnce();
+      scheduleTimer();
     }
   }
 
@@ -73,10 +101,19 @@ export function useSelfTestPolling(selfTestIdRef: Ref<string | null>) {
     isPolling.value = true;
     selfTestIdRef.value = id;
     void fetchOnce();
-    timer = setInterval(fetchOnce, POLL_INTERVAL_MS);
+    scheduleTimer();
   }
 
-  onUnmounted(stop);
+  if (import.meta.client && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  onUnmounted(() => {
+    if (import.meta.client && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+    stop();
+  });
 
   return {
     selfTest,

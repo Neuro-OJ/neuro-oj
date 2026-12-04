@@ -111,3 +111,19 @@ Deno.test("config: llm_usage 保留期默认 90 天，可设为 0 关闭", () =>
     "非负整数",
   );
 });
+
+Deno.test("config: NOJ_LLM_DB_MAX_CONNECTIONS 默认 20，校验 1..200 范围", () => {
+  assertEquals(loadConfig(baseEnv).dbMaxConnections, 20);
+  assertEquals(
+    loadConfig({ ...baseEnv, NOJ_LLM_DB_MAX_CONNECTIONS: "50" })
+      .dbMaxConnections,
+    50,
+  );
+  for (const bad of ["0", "-5", "201", "abc"]) {
+    assertThrows(
+      () => loadConfig({ ...baseEnv, NOJ_LLM_DB_MAX_CONNECTIONS: bad }),
+      Error,
+      "NOJ_LLM_DB_MAX_CONNECTIONS",
+    );
+  }
+});

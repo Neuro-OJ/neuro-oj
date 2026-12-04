@@ -231,6 +231,9 @@ export const communityComments = pgTable(
       table.post_id,
       table.created_at,
     ),
+    postPublishedIdx: index("idx_community_comments_post_published").on(
+      table.post_id,
+    ).where(sql`${table.status} = 'published'`),
     authorIdx: index("idx_community_comments_author").on(table.author_id),
     parentIdx: index("idx_community_comments_parent").on(table.parent_id),
   }),

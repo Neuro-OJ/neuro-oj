@@ -97,6 +97,9 @@ export default defineNuxtConfig({
   // --ui-text-inverted 等变量也会半切换成暗色。正式支持全站暗色前保持关闭。
   ui: {
     colorMode: false,
+    // Geist 字体经 @fontsource-variable 包随 css 自托管，直接关闭 Nuxt UI 内置 @nuxt/fonts 模块，
+    // 省去构建期与 SSR 启动期的字体模块开销与远程 provider 注册。
+    fonts: false,
   },
 
   // @nuxt/icon：lucide 集合本地打包，SSR/单二进制离线渲染图标
@@ -111,21 +114,6 @@ export default defineNuxtConfig({
         'lucide:bot',
         'lucide:user-round-cog',
       ],
-    },
-  },
-
-  // @nuxt/fonts：关闭全部 provider。Geist 字体经 @fontsource-variable 包随 css 自托管；
-  // 远程 provider 在大陆/CI 网络不可达，npm、fontsource provider 也会从 jsdelivr 拉取
-  // woff2，导致构建期 fetch 失败或 SSR 模块加载挂起。
-  fonts: {
-    providers: {
-      npm: false,
-      fontsource: false,
-      google: false,
-      googleicons: false,
-      bunny: false,
-      adobe: false,
-      fontshare: false,
     },
   },
 
@@ -208,6 +196,8 @@ export default defineNuxtConfig({
   // 导致请求挂起、复用错误响应，甚至把一个用户的数据暴露给另一个用户。需要缓存时，
   // 应在明确的、非个性化 server handler 中单独实现。
   routeRules: withClientOnlyRouteRules({
+    // Monaco worker 文件名带构建 hash，强缓存避免浏览器重复校验 6.7MB ts.worker
+    '/monaco/assets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/api/bff/**': { headers: { 'cache-control': 'private, no-store' } },
     '/workspaces': { headers: { 'cache-control': 'no-store' } },
     '/my/submissions': { ssr: true, headers: { 'cache-control': 'no-store' } },
@@ -222,6 +212,11 @@ export default defineNuxtConfig({
     '/api/v1/community/**': { headers: { 'cache-control': 'no-store' } },
     '/api/v1/users/me/**': { headers: { 'cache-control': 'no-store' } },
   }),
+
+  // 关闭 SSR CSS 全量内联，避免每次 SSR 响应复制数百 KiB 样式字符串并在服务端驻留完整 CSS chunk
+  features: {
+    inlineStyles: false,
+  },
 
   nitro: {
     preset: 'deno-server',

@@ -15,14 +15,21 @@ interface SiteStats {
 const repoUrl = 'https://github.com/Neuro-OJ/neuro-oj';
 const { api } = useApi();
 
-// 站点统计：Nitro 代理转发到 noj-core /api/v1/stats。
-// server: false 避免 SSR 阻塞在外部请求上，首屏后客户端填充（与贡献者一致）。
-const { data: statsData } = await useAsyncData<{ data: SiteStats }>(
-  'about-stats',
-  () => api.get<{ data: SiteStats }>('/api/v1/stats', { silent: true }),
-  { server: false },
-);
+// 站点统计与贡献者并发拉取；server: false 避免 SSR 阻塞在外部请求上，首屏后客户端填充。
+const [{ data: statsData }, { data: contributorsData }] = await Promise.all([
+  useAsyncData<{ data: SiteStats }>(
+    'about-stats',
+    () => api.get<{ data: SiteStats }>('/api/v1/stats', { silent: true }),
+    { server: false },
+  ),
+  useAsyncData(
+    'about-contributors',
+    () => api.get<{ data: Contributor[] }>('/api/contributors', { silent: true }),
+    { server: false },
+  ),
+]);
 const stats = computed(() => statsData.value?.data);
+const contributors = computed(() => contributorsData.value?.data ?? []);
 
 // 统计项：只保留数字与标签，不配装饰图标
 const statItems = computed(() => [
@@ -72,14 +79,6 @@ const faqs = [
     content: '默认提供 Python 3 评测环境，更多语言由管理员配置评测镜像后在「管理后台」启用。',
   },
 ];
-
-// 贡献者：Nitro 路由从 GitHub API 拉取（带缓存与回退）。
-const { data: contributorsData } = await useAsyncData(
-  'about-contributors',
-  () => api.get<{ data: Contributor[] }>('/api/contributors', { silent: true }),
-  { server: false },
-);
-const contributors = computed(() => contributorsData.value?.data ?? []);
 
 // 头像加载失败时回退为首字母圆标
 const brokenAvatars = ref(new Set<string>());

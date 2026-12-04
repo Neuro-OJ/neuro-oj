@@ -375,6 +375,10 @@ export const problemTags = pgTable(
   },
   (table) => ({
     ...manyToManyPk([table.problem_id, table.tag_id]),
+    tagProblemIdx: index("idx_problem_tags_tag_problem").on(
+      table.tag_id,
+      table.problem_id,
+    ),
   }),
 );
 

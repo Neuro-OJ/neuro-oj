@@ -29,8 +29,26 @@ fn main() -> Result<()> {
         std::process::exit(noj_judge::local::main_with_args(&args[2..]));
     }
 
+    // 约束 Tokio worker 与 blocking 线程池规模，避免多核宿主机上默认 512 阻塞线程导致栈与 glibc arena 膨胀。
+    let worker_threads = std::env::var("JUDGE_TOKIO_WORKER_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n >= 1)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(2)
+                .clamp(2, 4)
+        });
+    let max_blocking_threads = std::env::var("JUDGE_TOKIO_MAX_BLOCKING_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n >= 1)
+        .unwrap_or(32);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .worker_threads(worker_threads)
+        .max_blocking_threads(max_blocking_threads)
         .build()
         .context("创建 Tokio 运行时失败")?;
 
@@ -185,14 +203,22 @@ fn main() -> Result<()> {
                 break;
             }
 
-            // 尊重远程排空状态与动态有效并发上限
+            // 尊重远程排空状态与动态有效并发上限；满载时优先等待在途任务结束立即补位，
+            // 避免固定睡满 IDLE_BACKOFF_DELAY (500ms)。
             if control.is_draining() || control.active_count() >= control.effective_max_concurrent()
             {
+                let waiting_for_slot = !control.is_draining() && !tasks.is_empty();
                 tokio::select! {
                     biased;
                     _ = &mut shutdown_rx => {
                         drain::drain_tasks(&mut tasks, drain_timeout).await;
                         break;
+                    }
+                    Some(join_result) = tasks.next(), if waiting_for_slot => {
+                        if let Err(e) = join_result {
+                            error!("评测任务异步执行失败: {}", e);
+                        }
+                        continue;
                     }
                     _ = tokio::time::sleep(IDLE_BACKOFF_DELAY) => {
                         continue;
@@ -233,12 +259,13 @@ fn main() -> Result<()> {
                 "认领到评测任务"
             );
 
-            let cancel_flag = control.register_lease(&leased.lease_id);
+            let (cancel_flag, cancel_notify) = control.register_lease_with_notify(&leased.lease_id);
             let progress_sink = HttpProgressSink {
                 client: client.clone(),
                 lease_id: leased.lease_id.clone(),
                 lease_token: leased.lease_token.clone(),
                 cancelled: Arc::clone(&cancel_flag),
+                cancel_notify,
             };
             let download_auth = client.download_auth(&leased.lease_token);
             let task_client = client.clone();

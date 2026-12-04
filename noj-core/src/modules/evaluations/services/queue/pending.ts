@@ -66,6 +66,9 @@ export async function getPendingQueueSnapshot(): Promise<{
   scheduling: Map<string, PendingSchedulingTask>;
 }> {
   const length = await getPendingQueueLength();
+  if (length === 0) {
+    return { ids: [], length: 0, scheduling: new Map() };
+  }
   const tasks = await getPendingSchedulingTasks(
     length > PENDING_LIST_LIMIT ? -1 : PENDING_LIST_LIMIT,
   );

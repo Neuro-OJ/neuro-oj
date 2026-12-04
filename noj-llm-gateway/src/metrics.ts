@@ -14,6 +14,7 @@ interface HistogramValue {
 }
 
 const DEFAULT_BUCKETS = [0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120];
+const MAX_SERIES_PER_METRIC = 1000;
 
 const counters = new Map<string, Map<string, number>>();
 const histograms = new Map<string, Map<string, HistogramValue>>();
@@ -75,6 +76,9 @@ export function inc(name: string, labels: Labels = {}, amount = 1): void {
   if (!META[name] || META[name].type !== "counter") return;
   const key = labelsKey(labels);
   const series = counters.get(name) ?? new Map<string, number>();
+  if (!series.has(key) && series.size >= MAX_SERIES_PER_METRIC) {
+    return;
+  }
   series.set(
     key,
     (series.get(key) ?? 0) + (Number.isFinite(amount) ? amount : 0),
@@ -92,20 +96,24 @@ export function observe(
   const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
   const key = labelsKey(labels);
   const series = histograms.get(name) ?? new Map<string, HistogramValue>();
-  const current = series.get(key) ?? {
-    sum: 0,
-    count: 0,
-    buckets: [...DEFAULT_BUCKETS],
-    counts: DEFAULT_BUCKETS.map(() => 0),
-  };
+  let current = series.get(key);
+  if (!current) {
+    if (series.size >= MAX_SERIES_PER_METRIC) return;
+    current = {
+      sum: 0,
+      count: 0,
+      buckets: [...DEFAULT_BUCKETS],
+      counts: new Array(DEFAULT_BUCKETS.length).fill(0),
+    };
+    series.set(key, current);
+  }
   current.sum += safe;
   current.count += 1;
-  current.counts = current.buckets.map((bucket, index) =>
-    safe <= bucket
-      ? (current.counts[index] ?? 0) + 1
-      : (current.counts[index] ?? 0)
-  );
-  series.set(key, current);
+  for (let index = 0; index < current.buckets.length; index++) {
+    if (safe <= current.buckets[index]!) {
+      current.counts[index] = (current.counts[index] ?? 0) + 1;
+    }
+  }
   histograms.set(name, series);
 }
 

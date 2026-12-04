@@ -71,6 +71,17 @@ export interface JudgeNodeReport {
  * 仅由组合根（app.ts）注入给排空状态服务——system 域不得直接 import
  * observability 域（域边界门禁）。
  */
+function batchGet(
+  redis: ReturnType<typeof getRedis>,
+  keys: readonly string[],
+): Promise<(string | null)[]> {
+  if (keys.length === 0) return Promise.resolve([]);
+  if (typeof redis.mget === "function") {
+    return redis.mget(...keys);
+  }
+  return Promise.all(keys.map((key) => redis.get(key)));
+}
+
 export async function readJudgeNodeReports(
   redis: ReturnType<typeof getRedis>,
 ): Promise<JudgeNodeReport[]> {
@@ -86,9 +97,13 @@ export async function readJudgeNodeReports(
       100,
     );
     cursor = nextCursor;
-    for (const key of keys) {
-      if (++scanned > 1000) break;
-      const raw = await redis.get(key);
+    const batchKeys = keys.slice(0, Math.max(0, 1000 - scanned));
+    scanned += batchKeys.length;
+    if (batchKeys.length === 0) break;
+    const raws = await batchGet(redis, batchKeys);
+    for (let i = 0; i < batchKeys.length; i++) {
+      const key = batchKeys[i]!;
+      const raw = raws[i];
       if (!raw) continue;
       try {
         const hb = JSON.parse(raw) as JudgeHeartbeat;
@@ -109,7 +124,7 @@ export async function readJudgeNodeReports(
         // malformed 心跳忽略
       }
     }
-    if (scanned > 1000) break;
+    if (scanned >= 1000) break;
   } while (cursor !== "0");
   return reports.sort((a, b) => a.instance_id.localeCompare(b.instance_id));
 }
@@ -129,9 +144,11 @@ export async function readJudgeHeartbeats(
       100,
     );
     cursor = nextCursor;
-    for (const key of keys) {
-      if (++scanned > 1000) break;
-      const raw = await redis.get(key);
+    const batchKeys = keys.slice(0, Math.max(0, 1000 - scanned));
+    scanned += batchKeys.length;
+    if (batchKeys.length === 0) break;
+    const raws = await batchGet(redis, batchKeys);
+    for (const raw of raws) {
       if (!raw) continue;
       try {
         const hb = JSON.parse(raw) as JudgeHeartbeat;
@@ -162,7 +179,7 @@ export async function readJudgeHeartbeats(
         // malformed 心跳忽略
       }
     }
-    if (scanned > 1000) break;
+    if (scanned >= 1000) break;
   } while (cursor !== "0");
   return aggregate;
 }

@@ -4,9 +4,10 @@ import type { Executor } from "../../../../shared/db/executor.ts";
 import { unwrapRows } from "../../../../shared/base/sql-rows.ts";
 
 function bindingAvailabilityCondition() {
+  // problems.(id, latest_version_id) 与 (id, required_version_id) 已由数据库复合外键
+  // 约束指向 problem_versions，无需逐行再执行 EXISTS (SELECT 1 FROM problem_versions)。
   return sql`b.disabled_at IS NULL AND p.latest_version_id IS NOT NULL AND src.status <> 'suspended'
-    AND EXISTS (SELECT 1 FROM problem_versions v WHERE v.problem_id = p.id
-      AND v.id = CASE WHEN p.effective_version_mode = 'exact' THEN p.required_version_id ELSE p.latest_version_id END)
+    AND (p.effective_version_mode <> 'exact' OR p.required_version_id IS NOT NULL)
     AND p.domain_id = b.domain_id`;
 }
 

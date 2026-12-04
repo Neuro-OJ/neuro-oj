@@ -20,8 +20,10 @@ const actor = useState<{ id: string } | null>('auth:user', () => null);
 const id = computed(() => String(route.params.classroomId));
 
 const base = computed(() => educationCacheKey(slug.value!, actor.value?.id ?? null, id.value, 'members'));
-const room = await useAsyncData(() => `${base.value}:classroom`, () => education.classroom(slug.value!, id.value));
-const roster = await useAsyncData(() => `${base.value}:list`, () => education.members(slug.value!, id.value));
+const [room, roster] = await Promise.all([
+  useAsyncData(() => `${base.value}:classroom`, () => education.classroom(slug.value!, id.value)),
+  useAsyncData(() => `${base.value}:list`, () => education.members(slug.value!, id.value)),
+]);
 
 const manage = computed(() => !!room.data.value && classroomCan(room.data.value.data, 'students:manage'));
 const writable = computed(() =>
@@ -151,7 +153,8 @@ useSeoMeta({ title: '班级成员' });
     <!-- Tab 1: 班级花名册 -->
     <div v-show="activeTab === 'roster'" class="space-y-4">
       <!-- 搜索、筛选与统计栏 -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-border bg-bg-panel p-3 sm:p-4">
+      <div
+        class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-border bg-bg-panel p-3 sm:p-4">
         <div class="flex flex-wrap items-center gap-2">
           <UInput
             v-model="search"
@@ -196,12 +199,15 @@ useSeoMeta({ title: '班级成员' });
               class="group flex min-w-0 flex-1 items-center justify-between gap-3 rounded focus-visible:outline-2 focus-visible:outline-primary"
             >
               <div class="flex min-w-0 items-center gap-3">
-                <div class="flex size-9 shrink-0 items-center justify-center rounded-full bg-bg-sunken text-text-secondary font-semibold text-sm group-hover:bg-primary-bg group-hover:text-primary transition-colors">
+                <div
+                  class="flex size-9 shrink-0 items-center justify-center rounded-full bg-bg-sunken text-text-secondary font-semibold text-sm group-hover:bg-primary-bg group-hover:text-primary transition-colors">
                   {{ member.username.slice(0, 1).toUpperCase() }}
                 </div>
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
-                  <span class="break-all font-medium text-text group-hover:text-primary transition-colors">{{ member.username }}</span>
-                  <UBadge color="neutral" variant="subtle" size="sm">{{ member.role === 'student' ? '学生' : member.role }}</UBadge>
+                  <span
+                    class="break-all font-medium text-text group-hover:text-primary transition-colors">{{ member.username }}</span>
+                  <UBadge color="neutral" variant="subtle"
+                    size="sm">{{ member.role === 'student' ? '学生' : member.role }}</UBadge>
                   <UBadge
                     :color="member.effective_active ? 'success' : 'neutral'"
                     variant="subtle"
@@ -218,12 +224,14 @@ useSeoMeta({ title: '班级成员' });
             </NuxtLink>
 
             <div v-else class="flex min-w-0 flex-1 items-center gap-3">
-              <div class="flex size-9 shrink-0 items-center justify-center rounded-full bg-bg-sunken text-text-secondary font-semibold text-sm">
+              <div
+                class="flex size-9 shrink-0 items-center justify-center rounded-full bg-bg-sunken text-text-secondary font-semibold text-sm">
                 {{ member.username.slice(0, 1).toUpperCase() }}
               </div>
               <div class="flex min-w-0 flex-wrap items-center gap-2">
                 <span class="break-all font-medium text-text">{{ member.username }}</span>
-                <UBadge color="neutral" variant="subtle" size="sm">{{ member.role === 'student' ? '学生' : member.role }}</UBadge>
+                <UBadge color="neutral" variant="subtle"
+                  size="sm">{{ member.role === 'student' ? '学生' : member.role }}</UBadge>
                 <UBadge
                   :color="member.effective_active ? 'success' : 'neutral'"
                   variant="subtle"
@@ -234,7 +242,8 @@ useSeoMeta({ title: '班级成员' });
               </div>
             </div>
 
-            <div v-if="writable && member.effective_active" class="flex items-center justify-end sm:shrink-0 sm:border-l sm:border-border sm:pl-3">
+            <div v-if="writable && member.effective_active"
+              class="flex items-center justify-end sm:shrink-0 sm:border-l sm:border-border sm:pl-3">
               <UButton
                 variant="ghost"
                 color="neutral"
@@ -323,6 +332,5 @@ useSeoMeta({ title: '班级成员' });
         :writable="!!writable"
       />
     </div>
-
   </div>
 </template>

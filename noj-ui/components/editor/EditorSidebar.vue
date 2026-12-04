@@ -84,17 +84,10 @@ const recentSubmissions = computed(() => {
   return [];
 });
 
-// 实时时钟：用于卡片内「已等待 Ns」显示
-const liveNow = ref(Date.now());
-let liveTimer: ReturnType<typeof setInterval> | null = null;
-onMounted(() => {
-  liveTimer = setInterval(() => {
-    liveNow.value = Date.now();
-  }, 500);
-});
-onUnmounted(() => {
-  if (liveTimer) clearInterval(liveTimer);
-});
+import { useSharedNow } from '~/composables/useSharedNow';
+
+// 实时时钟：用于卡片内「已等待 Ns」显示（1s 精度共享时钟，隐藏标签自动暂停）
+const liveNow = useSharedNow(1000);
 
 function formatScore(s: number | undefined) {
   if (s == null) return '—';
@@ -265,7 +258,8 @@ function formatElapsed(iso: string) {
             <UIcon name="i-lucide-loader-2" class="animate-spin text-primary size-3" v-if="isPollingSelfTest" />
           </div>
 
-          <div v-if="selfTestError" class="text-xs text-error-text bg-verdict-wrong-bg border border-error-text/25 rounded-md px-3 py-2">
+          <div v-if="selfTestError"
+            class="text-xs text-error-text bg-verdict-wrong-bg border border-error-text/25 rounded-md px-3 py-2">
         {{ selfTestError }}
       </div>
 
@@ -366,15 +360,18 @@ function formatElapsed(iso: string) {
           <div class="font-medium text-text">工作区快捷键</div>
           <div class="flex items-center justify-between">
             <span>提交评测</span>
-            <kbd class="rounded-sm border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px]">Ctrl/⌘ + Enter</kbd>
+            <kbd
+              class="rounded-sm border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px]">Ctrl/⌘ + Enter</kbd>
           </div>
           <div v-if="showSelfTest" class="flex items-center justify-between">
             <span>运行自测</span>
-            <kbd class="rounded-sm border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px]">Ctrl/⌘ + '</kbd>
+            <kbd
+              class="rounded-sm border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px]">Ctrl/⌘ + '</kbd>
           </div>
           <div class="flex items-center justify-between">
             <span>折叠 / 展开侧栏</span>
-            <kbd class="rounded-sm border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px]">Ctrl/⌘ + B</kbd>
+            <kbd
+              class="rounded-sm border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px]">Ctrl/⌘ + B</kbd>
           </div>
         </div>
       </div>

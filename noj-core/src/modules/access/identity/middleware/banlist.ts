@@ -25,8 +25,8 @@ import {
   getClientIp,
   hasDirectPeer,
 } from "../../../platform/contracts/cross-module/system_services_rate-limit-env.ts";
-import { isBannedIp } from "../../../../shared/security/cidr.ts";
-import { getBannedRanges } from "../services/banlist.ts";
+import { isBannedIpParsed } from "../../../../shared/security/cidr.ts";
+import { getBannedCidrRanges } from "../services/banlist.ts";
 
 /** IP 黑名单中间件白名单——写操作中需要豁免的路径。 */
 const WHITELIST: readonly string[] = [
@@ -38,14 +38,21 @@ export async function banlistMiddleware(
   c: Context,
   next: Next,
 ): Promise<void> {
+  // 方法限制与白名单前置：非写操作或豁免路径直接放行，避免在读热路径解析 XFF/CIDR。
+  const method = c.req.method;
+  if (
+    method === "GET" || method === "HEAD" || method === "OPTIONS" ||
+    WHITELIST.includes(c.req.path)
+  ) {
+    return next();
+  }
+
   const clientIp = getClientIp(c);
   if (clientIp === "unknown") {
     // NOJ-097：真实请求解析不出 IP 时，受保护写端点 fail-closed。
     // app.request() 单测上下文没有 socket 信息（hasDirectPeer=false）时放行，
     // 避免测试框架的虚拟请求被误拦。
-    const isRead = c.req.method === "GET" || c.req.method === "HEAD" ||
-      c.req.method === "OPTIONS";
-    if (!isRead && !WHITELIST.includes(c.req.path) && hasDirectPeer(c)) {
+    if (hasDirectPeer(c)) {
       throw new ForbiddenError(
         "无法解析客户端 IP，请求已被拒绝",
         "IP_UNKNOWN",
@@ -55,21 +62,8 @@ export async function banlistMiddleware(
     return next();
   }
 
-  // 方法限制：非写操作放行
-  if (
-    c.req.method === "GET" || c.req.method === "HEAD" ||
-    c.req.method === "OPTIONS"
-  ) {
-    return next();
-  }
-
-  // 白名单：写操作但路径豁免
-  if (WHITELIST.includes(c.req.path)) {
-    return next();
-  }
-
-  const ranges = await getBannedRanges();
-  if (isBannedIp(clientIp, ranges)) {
+  const ranges = await getBannedCidrRanges();
+  if (isBannedIpParsed(clientIp, ranges)) {
     throw new ForbiddenError(
       "IP 已被加入黑名单",
       "IP_BLACKLISTED",

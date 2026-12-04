@@ -1145,3 +1145,16 @@ fn test_call_frame_timeout_clamped_to_judge_max() {
     assert_eq!(id, "big");
     assert_eq!(ms, 5000, "帧超时必须被 judge 硬上限截断");
 }
+
+#[test]
+fn test_capped_log_matches_append_capped_on_high_volume_utf8() {
+    let mut log = super::config::CappedLog::new();
+    let line = "评测输出诊断行-测试-".repeat(20);
+    for _ in 0..5000 {
+        log.push_line(&line);
+    }
+    log.push_line("FINAL_TAIL_MARKER");
+    let tail = log.as_str();
+    assert!(tail.len() <= MAX_OUTPUT_BYTES);
+    assert!(tail.ends_with("FINAL_TAIL_MARKER\n"));
+}

@@ -10,16 +10,41 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use percent_encoding::percent_decode_str;
 use reqwest::Url;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncWriteExt, BufWriter};
 use tracing::warn;
 
 // 与 noj-core 的 NOJ artifact 硬上限（默认 2GB）对齐。
 const MAX_SUPPORT_PACKAGE_BYTES: usize = 2 * 1024 * 1024 * 1024;
+/// 流式落盘与哈希计算的读写缓冲区大小（256 KiB）。
+const STREAM_BUF_BYTES: usize = 256 * 1024;
+
+/// 进程级复用的下载 HTTP 客户端（共享 TLS session 与连接池）。
+///
+/// 安全约束：强制 `Policy::none()` 禁止自动跟随重定向（NOJ-194）；
+/// 单次请求的超时由每次调用 `.timeout(...)` 按配置设置。
+fn shared_http_client() -> Result<&'static reqwest::Client> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        crate::tls::init_pqc_tls_provider();
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|e| format!("创建共享 HTTP 下载客户端失败: {e}"))
+    });
+    match res {
+        Ok(client) => Ok(client),
+        Err(msg) => bail!("{msg}"),
+    }
+}
 
 /// 下载结果：本地文件路径 + URL 中携带的预期校验和。
 pub struct DownloadedPackage {
@@ -27,6 +52,8 @@ pub struct DownloadedPackage {
     pub path: PathBuf,
     /// 下载 URL 中携带的 checksum_sha256（可为空，由调用方执行强制校验）。
     pub checksum: Option<String>,
+    /// 下载/写入过程中在线计算出的 SHA-256（十六进制），免去落盘后二次全量读盘。
+    pub computed_sha256: Option<String>,
     /// 是否由本次下载创建的临时文件；Drop 时自动清理。
     pub cleanup: bool,
 }
@@ -149,16 +176,19 @@ pub async fn fetch_support_package_to_path_with_auth(
 
             let path = temp_package_path(dest_dir);
             let write_path = path.clone();
-            let spawn = tokio::task::spawn_blocking(move || -> Result<u64> {
-                // 流式 base64 解码：避免先 decode 成完整 Vec 再写盘。
+            let spawn = tokio::task::spawn_blocking(move || -> Result<(u64, String)> {
+                // 流式 base64 解码 + 在线计算 SHA-256：避免先 decode 成完整 Vec 再写盘，
+                // 也避免落盘后再次全量读盘做校验。
                 let mut decoder = base64::read::DecoderReader::new(
                     content.as_bytes(),
                     &base64::engine::general_purpose::STANDARD,
                 );
-                let mut file =
+                let file =
                     std::fs::File::create(&write_path).context("创建 base64 临时文件失败")?;
+                let mut writer = std::io::BufWriter::with_capacity(STREAM_BUF_BYTES, file);
+                let mut hasher = Sha256::new();
                 let mut total: u64 = 0;
-                let mut buf = [0u8; 64 * 1024];
+                let mut buf = vec![0u8; STREAM_BUF_BYTES];
                 loop {
                     let n = decoder.read(&mut buf).context("base64 流式解码失败")?;
                     if n == 0 {
@@ -168,16 +198,18 @@ pub async fn fetch_support_package_to_path_with_auth(
                     if total > MAX_SUPPORT_PACKAGE_BYTES as u64 {
                         bail!("支持包大小超过上限 {}", MAX_SUPPORT_PACKAGE_BYTES);
                     }
-                    file.write_all(&buf[..n])
+                    hasher.update(&buf[..n]);
+                    writer
+                        .write_all(&buf[..n])
                         .context("写入 base64 临时文件失败")?;
                 }
-                file.sync_all().context("同步 base64 临时文件失败")?;
-                Ok(total)
+                writer.flush().context("刷新 base64 临时文件失败")?;
+                Ok((total, format!("{:x}", hasher.finalize())))
             })
             .await;
 
-            let total = match spawn {
-                Ok(Ok(total)) => total,
+            let (total, computed_sha256) = match spawn {
+                Ok(Ok(res)) => res,
                 Ok(Err(e)) => {
                     let _ = tokio::fs::remove_file(&path).await;
                     return Err(e);
@@ -196,6 +228,7 @@ pub async fn fetch_support_package_to_path_with_auth(
             Ok(DownloadedPackage {
                 path,
                 checksum,
+                computed_sha256: Some(computed_sha256),
                 cleanup: true,
             })
         }
@@ -219,15 +252,19 @@ pub async fn fetch_support_package_to_path_with_auth(
             }
 
             let path = temp_package_path(dest_dir);
-            if let Err(e) = http_download_to_file(&decoded_url, &path, download_timeout_secs).await
-            {
-                let _ = tokio::fs::remove_file(&path).await;
-                return Err(e);
-            }
+            let computed_sha256 =
+                match http_download_to_file(&decoded_url, &path, download_timeout_secs).await {
+                    Ok(digest) => digest,
+                    Err(e) => {
+                        let _ = tokio::fs::remove_file(&path).await;
+                        return Err(e);
+                    }
+                };
             set_private_permissions(&path).await;
             Ok(DownloadedPackage {
                 path,
                 checksum,
+                computed_sha256: Some(computed_sha256),
                 cleanup: true,
             })
         }
@@ -270,7 +307,7 @@ pub async fn fetch_support_package_to_path_with_auth(
                 );
             }
             let path = temp_package_path(dest_dir);
-            if let Err(e) = http_download_to_file_with_headers(
+            let computed_sha256 = match http_download_to_file_with_headers(
                 &decoded_url,
                 &path,
                 download_timeout_secs,
@@ -278,13 +315,17 @@ pub async fn fetch_support_package_to_path_with_auth(
             )
             .await
             {
-                let _ = tokio::fs::remove_file(&path).await;
-                return Err(e);
-            }
+                Ok(digest) => digest,
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&path).await;
+                    return Err(e);
+                }
+            };
             set_private_permissions(&path).await;
             Ok(DownloadedPackage {
                 path,
                 checksum,
+                computed_sha256: Some(computed_sha256),
                 cleanup: true,
             })
         }
@@ -319,14 +360,18 @@ pub async fn fetch_support_package_to_path_with_auth(
             );
 
             let dest = temp_package_path(dest_dir);
-            if let Err(e) = copy_local_to_file(path_ref, &dest).await {
-                let _ = tokio::fs::remove_file(&dest).await;
-                return Err(e);
-            }
+            let computed_sha256 = match copy_local_to_file(path_ref, &dest).await {
+                Ok(digest) => digest,
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&dest).await;
+                    return Err(e);
+                }
+            };
             set_private_permissions(&dest).await;
             Ok(DownloadedPackage {
                 path: dest,
                 checksum,
+                computed_sha256: Some(computed_sha256),
                 cleanup: true,
             })
         }
@@ -361,27 +406,22 @@ fn redact_local_path(path: &str) -> String {
     format!("<{} 级目录已脱敏>/{}", depth, file_name)
 }
 
-/// HTTPS GET 下载支持包并流式写入目标文件。
-async fn http_download_to_file(url: &str, dest: &Path, timeout_secs: u64) -> Result<()> {
+/// HTTPS GET 下载支持包并流式写入目标文件，同时在线计算 SHA-256。
+async fn http_download_to_file(url: &str, dest: &Path, timeout_secs: u64) -> Result<String> {
     http_download_to_file_with_headers(url, dest, timeout_secs, None).await
 }
 
-/// 支持可选 Agent Bearer + Lease Token 头的流式下载。
+/// 支持可选 Agent Bearer + Lease Token 头的流式下载，复用共享连接池并在线计算 SHA-256。
 async fn http_download_to_file_with_headers(
     url: &str,
     dest: &Path,
     timeout_secs: u64,
     agent_tokens: Option<(&str, &str)>,
-) -> Result<()> {
-    crate::tls::init_pqc_tls_provider();
-    // NOJ-194：禁止跟随重定向（重定向可被用于 HTTP 降级/内网 SSRF）。
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(timeout_secs))
-        .build()
-        .context("创建 HTTP 客户端失败")?;
+) -> Result<String> {
+    // NOJ-194：共享客户端已锁定 Policy::none()（禁止重定向），此处为单次请求设定超时。
+    let client = shared_http_client()?;
 
-    let mut req = client.get(url);
+    let mut req = client.get(url).timeout(Duration::from_secs(timeout_secs));
     if let Some((node_token, lease_token)) = agent_tokens {
         req = req
             .bearer_auth(node_token)
@@ -396,66 +436,100 @@ async fn http_download_to_file_with_headers(
         bail!("HTTP 下载返回非成功状态码: {}", response.status());
     }
 
-    let mut file = tokio::fs::File::create(dest)
+    let file = tokio::fs::File::create(dest)
         .await
         .context("创建 HTTP 临时文件失败")?;
+    let mut writer = BufWriter::with_capacity(STREAM_BUF_BYTES, file);
+    let mut hasher = Sha256::new();
     let mut total: u64 = 0;
-    // 使用 chunk 而非 bytes()：每个网络分片直接写盘，不累积整包内存。
+    // 使用 chunk 而非 bytes()：每个网络分片直接送进 BufWriter 与 SHA-256，不累积整包内存。
     while let Some(chunk) = response.chunk().await.context("读取 HTTP 响应体失败")? {
         total = total.saturating_add(chunk.len() as u64);
         if total > MAX_SUPPORT_PACKAGE_BYTES as u64 {
             bail!("支持包大小超过上限 {}", MAX_SUPPORT_PACKAGE_BYTES);
         }
-        file.write_all(&chunk)
+        hasher.update(&chunk);
+        writer
+            .write_all(&chunk)
             .await
             .context("写入 HTTP 临时文件失败")?;
     }
-    file.sync_all().await.context("同步 HTTP 临时文件失败")?;
-    Ok(())
-}
-
-/// 把本地 zip 流式复制到目标临时文件，并限制最大大小。
-async fn copy_local_to_file(src: &Path, dest: &Path) -> Result<()> {
-    let src_file = tokio::fs::File::open(src)
-        .await
-        .with_context(|| format!("读取 local 文件失败: {}", src.display()))?;
-    let mut dest_file = tokio::fs::File::create(dest)
-        .await
-        .context("创建 local 临时文件失败")?;
-
-    // 最多读 MAX+1 字节即可判定超限，无需先读取完整文件。
-    let mut limited = src_file.take(MAX_SUPPORT_PACKAGE_BYTES as u64 + 1);
-    let copied = tokio::io::copy(&mut limited, &mut dest_file)
-        .await
-        .context("复制 local 文件失败")?;
-    if copied > MAX_SUPPORT_PACKAGE_BYTES as u64 {
-        bail!("支持包大小超过上限 {}", MAX_SUPPORT_PACKAGE_BYTES);
-    }
-    dest_file
-        .sync_all()
-        .await
-        .context("同步 local 临时文件失败")?;
-    Ok(())
-}
-
-/// 计算文件 SHA-256 校验和（十六进制），流式读取，不整包载入内存。
-pub async fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = tokio::fs::File::open(path)
-        .await
-        .with_context(|| format!("打开文件计算 SHA-256 失败: {}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        let n = file
-            .read(&mut buf)
-            .await
-            .with_context(|| format!("读取文件计算 SHA-256 失败: {}", path.display()))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
+    writer.flush().await.context("刷新 HTTP 临时文件失败")?;
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// 把本地 zip 流式复制到目标临时文件，同时限制最大大小并在线计算 SHA-256。
+async fn copy_local_to_file(src: &Path, dest: &Path) -> Result<String> {
+    let src_path = src.to_path_buf();
+    let dest_path = dest.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<String> {
+        let mut src_file = std::fs::File::open(&src_path)
+            .with_context(|| format!("读取 local 文件失败: {}", src_path.display()))?;
+        let dest_file = std::fs::File::create(&dest_path).context("创建 local 临时文件失败")?;
+        let mut writer = std::io::BufWriter::with_capacity(STREAM_BUF_BYTES, dest_file);
+        let mut hasher = Sha256::new();
+        let mut total: u64 = 0;
+        let mut buf = vec![0u8; STREAM_BUF_BYTES];
+        loop {
+            let n = src_file.read(&mut buf).context("读取 local 文件失败")?;
+            if n == 0 {
+                break;
+            }
+            total = total.saturating_add(n as u64);
+            if total > MAX_SUPPORT_PACKAGE_BYTES as u64 {
+                bail!("支持包大小超过上限 {}", MAX_SUPPORT_PACKAGE_BYTES);
+            }
+            hasher.update(&buf[..n]);
+            writer.write_all(&buf[..n]).context("复制 local 文件失败")?;
+        }
+        writer.flush().context("刷新 local 临时文件失败")?;
+        Ok(format!("{:x}", hasher.finalize()))
+    })
+    .await
+    .context("copy_local_to_file 后台任务失败")?
+}
+
+/// 计算文件 SHA-256 校验和（十六进制），在单次 blocking 任务内顺序流式读取，不整包载入内存。
+pub async fn sha256_file(path: &Path) -> Result<String> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<String> {
+        let mut file = std::fs::File::open(&path)
+            .with_context(|| format!("打开文件计算 SHA-256 失败: {}", path.display()))?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; STREAM_BUF_BYTES];
+        loop {
+            let n = file
+                .read(&mut buf)
+                .with_context(|| format!("读取文件计算 SHA-256 失败: {}", path.display()))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        Ok(format!("{:x}", hasher.finalize()))
+    })
+    .await
+    .context("sha256_file 后台任务失败")?
+}
+
+/// 校验已下载支持包的 SHA-256：优先使用下载期在线算出的摘要，避免二次全量读盘；
+/// 仍强制要求 `pkg.checksum` 非空。
+pub async fn verify_downloaded_package(pkg: &DownloadedPackage) -> Result<()> {
+    let expected = pkg
+        .checksum
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("缺少 checksum_sha256，拒绝下载内容"))?;
+    if expected.is_empty() {
+        bail!("checksum_sha256 为空，拒绝下载内容");
+    }
+    let actual = match pkg.computed_sha256.as_deref() {
+        Some(digest) => digest.to_string(),
+        None => sha256_file(&pkg.path).await?,
+    };
+    if actual != expected {
+        bail!("SHA-256 校验和不匹配: 期望={}, 实际={}", expected, actual);
+    }
+    Ok(())
 }
 
 /// 校验文件 SHA-256 是否与期望值一致。
@@ -829,5 +903,35 @@ mod tests {
                 "unexpected error for {bad}: {err}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn test_verify_downloaded_package_uses_inline_digest_and_rejects_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = b"inline-sha256-test-payload";
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, data);
+        let expected = sha256_hex(data);
+        let url = format!("noj-download://base64/?content={encoded}&checksum_sha256={expected}");
+        let pkg = fetch_support_package_to_path(&url, dir.path(), 5, false)
+            .await
+            .unwrap();
+        assert_eq!(pkg.computed_sha256.as_deref(), Some(expected.as_str()));
+        verify_downloaded_package(&pkg).await.unwrap();
+
+        let bad_pkg = DownloadedPackage {
+            path: pkg.path.clone(),
+            checksum: Some("0".repeat(64)),
+            computed_sha256: pkg.computed_sha256.clone(),
+            cleanup: false,
+        };
+        assert!(verify_downloaded_package(&bad_pkg).await.is_err());
+
+        let missing_pkg = DownloadedPackage {
+            path: pkg.path.clone(),
+            checksum: None,
+            computed_sha256: pkg.computed_sha256.clone(),
+            cleanup: false,
+        };
+        assert!(verify_downloaded_package(&missing_pkg).await.is_err());
     }
 }

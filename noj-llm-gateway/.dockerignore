@@ -1,0 +1,26 @@
+# 环境与密钥
+.env
+.env.*
+!.env.example
+
+# 依赖与缓存
+node_modules/
+.deno_cache/
+.deno_cov_cache/
+
+# 测试、脚本、文档与产物
+tests/
+scripts/
+coverage/
+README.md
+CLAUDE.md
+*.log
+*.pid
+
+# 版本控制与 IDE
+.git/
+.gitignore
+.jj/
+.idea/
+.vscode/
+*.swp

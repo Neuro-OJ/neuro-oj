@@ -31,6 +31,8 @@ export interface GatewayConfig {
   upstreamAllowedHosts: Set<string>;
   /** Provider RPM/TPM 超限时单个请求的最长排队时间（毫秒），默认 60 秒 */
   providerQueueTimeoutMs: number;
+  /** PostgreSQL 连接池最大连接数（默认 20，范围 1..200） */
+  dbMaxConnections: number;
   /**
    * 用户自带模型（BYOK）允许的上游主机精确白名单（小写）。
    * 空集合 = BYOK 关闭；命中的主机仍必须 https 且解析到公网地址。
@@ -49,6 +51,12 @@ export function loadConfig(
   const ipRateLimitPerMinute = parsePositiveInteger(
     env.NOJ_LLM_IP_RATE_LIMIT_PER_MINUTE,
     "NOJ_LLM_IP_RATE_LIMIT_PER_MINUTE",
+  );
+  const dbMaxConnections = parseBoundedPositiveInteger(
+    env.NOJ_LLM_DB_MAX_CONNECTIONS,
+    "NOJ_LLM_DB_MAX_CONNECTIONS",
+    20,
+    200,
   );
   const usageRetentionDays = parseNonNegativeInteger(
     env.NOJ_LLM_USAGE_RETENTION_DAYS,
@@ -99,8 +107,26 @@ export function loadConfig(
     usageRetentionDays,
     upstreamAllowedHosts,
     providerQueueTimeoutMs,
+    dbMaxConnections,
     byokAllowedHosts,
   };
+}
+
+function parseBoundedPositiveInteger(
+  value: string | undefined,
+  name: string,
+  fallback: number,
+  max: number,
+): number {
+  if (value === undefined || value === "") return fallback;
+  if (!/^\d+$/.test(value)) {
+    throw new Error(`${name} 必须是 1..${max} 之间的正整数`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > max) {
+    throw new Error(`${name} 必须是 1..${max} 之间的正整数`);
+  }
+  return parsed;
 }
 
 function parsePositiveInteger(

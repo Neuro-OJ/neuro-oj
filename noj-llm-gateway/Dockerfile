@@ -1,35 +1,35 @@
 FROM denoland/deno:alpine-2.9.5@sha256:7ef8943fede9b4ec021465dcadb98c9cefeef7121ae7eb2369fbd5bd354d27f8
 LABEL org.opencontainers.image.description="Neuro OJ LLM Gateway (Deno + Hono)"
 
+# 在固定 digest 的基础镜像上安装 Alpine 安全更新，并提前创建非 root 用户与目录，
+# 避免后续 src/ 改动破坏系统更新层，且无需在 deno cache 后递归 chown -R（消除 copy-up 重复层）。
+RUN apk upgrade --no-cache \
+    && addgroup -S -g 10001 noj \
+    && adduser -S -D -H -u 10001 -G noj noj \
+    && mkdir -p /app /deno-dir \
+    && chown -R noj:noj /app /deno-dir
+
 WORKDIR /app
-COPY deno.json .
-COPY deno.lock .
-COPY src/ ./src/
+ENV DENO_DIR=/deno-dir
+
+USER noj
+
+# 先复制依赖清单并预热依赖，提升构建层缓存命中率
+COPY --chown=noj:noj deno.json deno.lock ./
+RUN deno install --lock=deno.lock
+
+COPY --chown=noj:noj src/ ./src/
 COPY drizzle/ ./drizzle/
 
 # 构建阶段同时校验 HTTP 与显式迁移入口及其发布集资产都在镜像上下文中；
 # 运行时的 gateway-migrate 不能依赖宿主机源码或未打包的 drizzle 目录。
 RUN test -f src/db/migrate-cli.ts \
-    && test -f drizzle/meta/_journal.json
+    && test -f drizzle/meta/_journal.json \
+    && deno cache --lock=deno.lock src/main.ts src/db/migrate-cli.ts
 
-# 使用固定 UID 的非 root 用户运行服务。
-RUN addgroup -S -g 10001 noj \
-    && adduser -S -D -H -u 10001 -G noj noj \
-    && mkdir -p /deno-dir \
-    && chown -R noj:noj /deno-dir
-
-# 在固定 digest 的基础镜像上安装 Alpine 安全更新。
-RUN apk upgrade --no-cache
-
-# 构建期缓存依赖，保证可复现；运行时仍以 lock 为准
-ENV DENO_DIR=/deno-dir
-RUN deno cache --lock=deno.lock src/main.ts src/db/migrate-cli.ts
-
-RUN chown -R noj:noj /app /deno-dir
-
-ENV PYTHONDONTWRITEBYTECODE=1
 EXPOSE 8001
 
-USER noj
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8001/health >/dev/null 2>&1 || exit 1
 
 CMD ["deno", "run", "-A", "src/main.ts"]

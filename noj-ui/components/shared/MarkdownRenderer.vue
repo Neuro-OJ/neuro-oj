@@ -1,67 +1,108 @@
 <script lang="ts">
 import markdownit from 'markdown-it';
-import 'katex/dist/katex.min.css';
-import katex from 'katex';
-import hljs from 'highlight.js/lib/core';
-import 'highlight.js/styles/github-dark.css';
-import bash from 'highlight.js/lib/languages/bash';
-import c from 'highlight.js/lib/languages/c';
-import cpp from 'highlight.js/lib/languages/cpp';
-import css from 'highlight.js/lib/languages/css';
-import diff from 'highlight.js/lib/languages/diff';
-import dockerfile from 'highlight.js/lib/languages/dockerfile';
-import go from 'highlight.js/lib/languages/go';
-import http from 'highlight.js/lib/languages/http';
-import ini from 'highlight.js/lib/languages/ini';
-import java from 'highlight.js/lib/languages/java';
-import javascript from 'highlight.js/lib/languages/javascript';
-import json from 'highlight.js/lib/languages/json';
-import latex from 'highlight.js/lib/languages/latex';
-import makefile from 'highlight.js/lib/languages/makefile';
-import markdown from 'highlight.js/lib/languages/markdown';
-import plaintext from 'highlight.js/lib/languages/plaintext';
-import python from 'highlight.js/lib/languages/python';
-import r from 'highlight.js/lib/languages/r';
-import rust from 'highlight.js/lib/languages/rust';
-import shell from 'highlight.js/lib/languages/shell';
-import sql from 'highlight.js/lib/languages/sql';
-import typescript from 'highlight.js/lib/languages/typescript';
-import xml from 'highlight.js/lib/languages/xml';
-import yaml from 'highlight.js/lib/languages/yaml';
+import type { HLJSApi, LanguageFn } from 'highlight.js';
+import {
+  type CodeHighlightFn,
+  extractFencedLanguages,
+  getServerHighlighter,
+  getServerKatex,
+  type KatexRenderFn,
+  normalizeCodeLanguage,
+} from '~/utils/markdown-render';
 
-// 按需注册竞赛与 AI 领域高频语言，避免全量打包 highlight.js 全部 ~190 种语言定义
-const REGISTERED_LANGUAGES = [
-  ['bash', bash],
-  ['c', c],
-  ['cpp', cpp],
-  ['css', css],
-  ['diff', diff],
-  ['dockerfile', dockerfile],
-  ['go', go],
-  ['http', http],
-  ['ini', ini],
-  ['java', java],
-  ['javascript', javascript],
-  ['json', json],
-  ['latex', latex],
-  ['makefile', makefile],
-  ['markdown', markdown],
-  ['plaintext', plaintext],
-  ['python', python],
-  ['r', r],
-  ['rust', rust],
-  ['shell', shell],
-  ['sql', sql],
-  ['typescript', typescript],
-  ['xml', xml],
-  ['yaml', yaml],
-] as const;
+// 按需动态加载的语言文法表：客户端只在 Markdown 实际包含对应围栏代码块时才下载该语言 chunk。
+const CLIENT_LANGUAGE_LOADERS: Readonly<Record<string, () => Promise<{ default: LanguageFn }>>> = {
+  bash: () => import('highlight.js/lib/languages/bash'),
+  c: () => import('highlight.js/lib/languages/c'),
+  cpp: () => import('highlight.js/lib/languages/cpp'),
+  css: () => import('highlight.js/lib/languages/css'),
+  diff: () => import('highlight.js/lib/languages/diff'),
+  dockerfile: () => import('highlight.js/lib/languages/dockerfile'),
+  go: () => import('highlight.js/lib/languages/go'),
+  http: () => import('highlight.js/lib/languages/http'),
+  ini: () => import('highlight.js/lib/languages/ini'),
+  java: () => import('highlight.js/lib/languages/java'),
+  javascript: () => import('highlight.js/lib/languages/javascript'),
+  json: () => import('highlight.js/lib/languages/json'),
+  latex: () => import('highlight.js/lib/languages/latex'),
+  makefile: () => import('highlight.js/lib/languages/makefile'),
+  markdown: () => import('highlight.js/lib/languages/markdown'),
+  plaintext: () => import('highlight.js/lib/languages/plaintext'),
+  python: () => import('highlight.js/lib/languages/python'),
+  r: () => import('highlight.js/lib/languages/r'),
+  rust: () => import('highlight.js/lib/languages/rust'),
+  shell: () => import('highlight.js/lib/languages/shell'),
+  sql: () => import('highlight.js/lib/languages/sql'),
+  typescript: () => import('highlight.js/lib/languages/typescript'),
+  xml: () => import('highlight.js/lib/languages/xml'),
+  yaml: () => import('highlight.js/lib/languages/yaml'),
+};
 
-for (const [name, definition] of REGISTERED_LANGUAGES) {
-  if (!hljs.getLanguage(name)) {
-    hljs.registerLanguage(name, definition);
+let clientKatexPromise: Promise<KatexRenderFn> | null = null;
+let clientHljsPromise: Promise<HLJSApi> | null = null;
+const loadedClientLangs = new Set<string>();
+const pendingClientLangs = new Map<string, Promise<void>>();
+
+function loadClientKatex(): Promise<KatexRenderFn> {
+  if (!clientKatexPromise) {
+    clientKatexPromise = Promise.all([
+      import('katex'),
+      import('katex/dist/katex-swap.min.css'),
+    ]).then(([mod]): KatexRenderFn => (math, options) => mod.default.renderToString(math, options)).catch((err) => {
+      clientKatexPromise = null;
+      throw err;
+    });
   }
+  return clientKatexPromise;
 }
+
+function loadClientHljs(): Promise<HLJSApi> {
+  if (!clientHljsPromise) {
+    clientHljsPromise = Promise.all([
+      import('highlight.js/lib/core'),
+      import('highlight.js/styles/github-dark.css'),
+    ]).then(([mod]) => mod.default).catch((err) => {
+      clientHljsPromise = null;
+      throw err;
+    });
+  }
+  return clientHljsPromise;
+}
+
+async function ensureClientHighlighter(langs: string[]): Promise<CodeHighlightFn | null> {
+  const supported = langs.filter((lang) => lang in CLIENT_LANGUAGE_LOADERS);
+  if (supported.length === 0) return null;
+  const hljs = await loadClientHljs();
+  await Promise.all(
+    supported.map((lang) => {
+      if (loadedClientLangs.has(lang) || hljs.getLanguage(lang)) {
+        loadedClientLangs.add(lang);
+        return Promise.resolve();
+      }
+      let pending = pendingClientLangs.get(lang);
+      if (!pending) {
+        pending = CLIENT_LANGUAGE_LOADERS[lang]!()
+          .then((mod) => {
+            if (!hljs.getLanguage(lang)) hljs.registerLanguage(lang, mod.default);
+            loadedClientLangs.add(lang);
+          })
+          .finally(() => {
+            pendingClientLangs.delete(lang);
+          });
+        pendingClientLangs.set(lang, pending);
+      }
+      return pending;
+    }),
+  );
+  return (code, rawLang) => {
+    const normalized = normalizeCodeLanguage(rawLang);
+    if (!normalized || !hljs.getLanguage(normalized)) return null;
+    return hljs.highlight(code, { language: normalized, ignoreIllegals: true }).value;
+  };
+}
+
+// 渲染期间的当前高亮回调（同步执行 md.render，不会跨 await 交叉）
+let activeHighlighter: CodeHighlightFn | null = null;
 
 // 模块级单例：列表页同时挂载多条评论/公告时避免重复构造 markdown-it 实例
 const md = markdownit({
@@ -69,16 +110,26 @@ const md = markdownit({
   breaks: true,
   linkify: true,
   highlight(str: string, lang: string): string {
-    if (lang && hljs.getLanguage(lang)) {
+    if (lang && activeHighlighter) {
       try {
-        return `<pre class="hljs"><code>${
-          hljs.highlight(str, { language: lang, ignoreIllegals: true }).value
-        }</code></pre>`;
+        const highlighted = activeHighlighter(str, lang);
+        if (highlighted !== null) {
+          return `<pre class="hljs"><code>${highlighted}</code></pre>`;
+        }
       } catch (_) { /* fall through */ }
     }
     return `<pre class="hljs"><code>${md.utils?.escapeHtml?.(str) ?? str}</code></pre>`;
   },
 });
+
+function renderWithHighlighter(text: string, highlighter: CodeHighlightFn | null): string {
+  activeHighlighter = highlighter;
+  try {
+    return md.render(text);
+  } finally {
+    activeHighlighter = null;
+  }
+}
 
 /**
  * 渲染 Markdown，并把 LaTeX 公式替换为占位符。
@@ -88,10 +139,14 @@ const md = markdownit({
  * 分式与上下标排版错乱。因此公式以占位符穿过 Markdown 与净化，净化后再回填
  * KaTeX 输出（KaTeX 默认 trust=false，不会产出 \href / \htmlStyle 等可信指令）。
  */
-function renderMarkdown(src: string): { html: string; formulas: string[]; nonce: string } {
-  // 无公式的纯文本/代码片段直接跳过占位符与 LaTeX 正则扫描
-  if (!src.includes('$')) {
-    return { html: md.render(src), formulas: [], nonce: '' };
+function renderMarkdown(
+  src: string,
+  katexRender: KatexRenderFn | null,
+  highlighter: CodeHighlightFn | null,
+): { html: string; formulas: string[]; nonce: string } {
+  // 无公式或无 KaTeX 渲染器时直接跳过占位符与 LaTeX 正则扫描
+  if (!src.includes('$') || !katexRender) {
+    return { html: renderWithHighlighter(src, highlighter), formulas: [], nonce: '' };
   }
 
   // 占位符只含字母数字（不受 Markdown / linkify 影响），nonce 防止与正文撞车
@@ -112,7 +167,7 @@ function renderMarkdown(src: string): { html: string; formulas: string[]; nonce:
   // 2. 块级 LaTeX $$...$$
   text = text.replace(/\$\$([\s\S]*?)\$\$/g, (_match, math: string) => {
     try {
-      return placeholder(katex.renderToString(math.trim(), { displayMode: true, throwOnError: false }));
+      return placeholder(katexRender(math.trim(), { displayMode: true, throwOnError: false }));
     } catch {
       return `$$\n${math}\n$$`;
     }
@@ -121,7 +176,7 @@ function renderMarkdown(src: string): { html: string; formulas: string[]; nonce:
   // 3. 行内 LaTeX $...$
   text = text.replace(/(?<!\$)(?<!\\)\$([^$\n]+?)\$(?!\$)(?!\\)/g, (_match, math: string) => {
     try {
-      return placeholder(katex.renderToString(math.trim(), { displayMode: false, throwOnError: false }));
+      return placeholder(katexRender(math.trim(), { displayMode: false, throwOnError: false }));
     } catch {
       return `$${math}$`;
     }
@@ -131,7 +186,7 @@ function renderMarkdown(src: string): { html: string; formulas: string[]; nonce:
   text = text.replace(/\x00CODEBLOCK(\d+)\x00/g, (_match, idx: string) => codeBlocks[Number(idx)] ?? '');
 
   // 5. 渲染 Markdown
-  return { html: md.render(text), formulas, nonce };
+  return { html: renderWithHighlighter(text, highlighter), formulas, nonce };
 }
 
 /**
@@ -168,14 +223,32 @@ watch(
   [() => content, () => allowExternalImages],
   async ([source, imagesAllowed]) => {
     const id = ++renderId;
-    const { html: rendered, formulas, nonce } = renderMarkdown(source);
+    const sanitizeOptions = { allowExternalImages: imagesAllowed === true };
+    if (!import.meta.client) {
+      const { html: rendered, formulas, nonce } = renderMarkdown(
+        source,
+        getServerKatex(),
+        getServerHighlighter(),
+      );
+      const sanitized = sanitizeHtmlSync(rendered, sanitizeOptions);
+      const html = restoreFormulas(sanitized, formulas, nonce);
+      if (id === renderId) renderedHtml.value = html;
+      return;
+    }
+
+    const needKatex = source.includes('$');
+    const codeLangs = extractFencedLanguages(source);
+    const [katexRender, highlighter] = await Promise.all([
+      needKatex ? loadClientKatex().catch(() => null) : Promise.resolve(null),
+      codeLangs.length > 0 ? ensureClientHighlighter(codeLangs).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (id !== renderId) return;
+
+    const { html: rendered, formulas, nonce } = renderMarkdown(source, katexRender, highlighter);
     // 图片处置（站内相对保留、非 https 降级为链接、未知协议丢弃）由净化政策的
     // 解析器回调执行 —— 不再用正则重写标签：正则无法可靠复现浏览器的实体与
     // 属性解析规则（2026-11-02 审计 F1）。
-    const sanitizeOptions = { allowExternalImages: imagesAllowed === true };
-    const sanitized = import.meta.client
-      ? await sanitizeHtmlAsync(rendered, sanitizeOptions)
-      : sanitizeHtmlSync(rendered, sanitizeOptions);
+    const sanitized = await sanitizeHtmlAsync(rendered, sanitizeOptions);
     const html = restoreFormulas(sanitized, formulas, nonce);
     // 只应用最新的渲染结果，防止 async 完成顺序错乱
     if (id === renderId) renderedHtml.value = html;

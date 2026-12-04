@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { compress } from "hono/compress";
 import { accountNotificationRouter } from "./account-notifications.ts";
 import { cors } from "hono/cors";
 import { createHealthRouter } from "../platform/observability/routes/health.ts";
@@ -98,6 +99,55 @@ export function createApp(options: CreateAppOptions = {}): Hono {
 
   // 直连 core 时仍输出基础安全头。HSTS 由 TLS 终止边缘负责，CSP 由页面层负责。
   app.use("*", securityHeaders);
+
+  // 非上传接口的请求体大小兜底（默认 10 MiB，可通过 NOJ_MAX_JSON_BODY_BYTES 覆盖），
+  // 防止超大 JSON/表单载荷直接打爆 V8 堆；显式文件上传端点由各自路由限额控制。
+  const maxDefaultBodyBytes = (() => {
+    const raw = Number(Deno.env.get("NOJ_MAX_JSON_BODY_BYTES"));
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 10 * 1024 * 1024;
+  })();
+  app.use("*", async (c, next) => {
+    const method = c.req.method;
+    if (method === "POST" || method === "PUT" || method === "PATCH") {
+      const contentType = (c.req.header("content-type") ?? "").toLowerCase();
+      const isMultipart = contentType.startsWith("multipart/form-data") ||
+        contentType.startsWith("application/octet-stream");
+      if (!isMultipart) {
+        const len = Number(c.req.header("content-length"));
+        if (Number.isFinite(len) && len > maxDefaultBodyBytes) {
+          return c.json(
+            {
+              error: {
+                code: "PAYLOAD_TOO_LARGE",
+                message: "请求体超过大小限制",
+              },
+            },
+            413,
+          );
+        }
+      }
+    }
+    await next();
+  });
+
+  // HTTP 响应压缩：仅对可压缩的大文本/JSON 响应生效，跳过 SSE 长连接与二进制流下载。
+  const compressMiddleware = compress();
+  app.use("*", async (c, next) => {
+    const accept = c.req.header("accept") ?? "";
+    const path = c.req.path;
+    if (
+      accept.includes("text/event-stream") ||
+      path.endsWith("/events") ||
+      path.includes("/sse") ||
+      path.endsWith("/artifact") ||
+      path.endsWith("/support-package") ||
+      path.endsWith("/avatar")
+    ) {
+      await next();
+      return;
+    }
+    await compressMiddleware(c, next);
+  });
 
   // 显式 app 级注入 SSE scope：避免生产关闭流程依赖模块级全局默认值。
   // 旧测试与未注入的调用仍可由 createSseStream 的默认 scope 兜底。
@@ -263,6 +313,7 @@ export function createApp(options: CreateAppOptions = {}): Hono {
   // 评测镜像公开列表
   app.get("/api/v1/judge-images", async (c) => {
     const items = await listJudgeImages();
+    c.header("Cache-Control", "public, max-age=60");
     return c.json({ data: items });
   });
 

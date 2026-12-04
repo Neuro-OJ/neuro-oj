@@ -12,16 +12,26 @@ import { getSetting } from "../../../../platform/contracts/cross-module/services
 const JWT_ISSUER = "noj-core";
 const JWT_AUDIENCE = "noj-ui";
 
+let _cachedSecretRaw: string | null = null;
+let _cachedSecretKey: Uint8Array | null = null;
+const textEncoder = new TextEncoder();
+
 /**
  * 获取 JWT 签名密钥。
  * 从环境变量 `JWT_SECRET` 读取，未设置时抛出错误。
+ * 按原始密钥文本缓存编码后的字节，避免每次签名/验签重复分配。
  */
 function getSecretKey(): Uint8Array {
   const secret = Deno.env.get("JWT_SECRET");
   if (!secret) {
     throw new Error("环境变量 JWT_SECRET 未设置，无法签发 JWT");
   }
-  return new TextEncoder().encode(secret);
+  if (secret === _cachedSecretRaw && _cachedSecretKey) {
+    return _cachedSecretKey;
+  }
+  _cachedSecretRaw = secret;
+  _cachedSecretKey = textEncoder.encode(secret);
+  return _cachedSecretKey;
 }
 
 /**

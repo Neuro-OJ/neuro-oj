@@ -424,6 +424,23 @@ Deno.test("赛题保护搜索：保留标题和标记，正文不参与命中、
     },
   });
   assertEquals(grouped.groups.problem.items.length, 0);
+  // 无 type 的扁平搜索分支同样不得通过隐藏题面/search_vector 命中受保护赛题
+  const untypedProtected = await searchFlat({
+    q: "题面",
+    page: 1,
+    perPage: 10,
+    ctx: {
+      domainId: DEFAULT_DOMAIN_ID,
+      userId: actor,
+      isAdmin: false,
+      member: true,
+      guestReadEnabled: true,
+    },
+  });
+  assertEquals(
+    untypedProtected.items.some((item) => item.entity_id === p.id),
+    false,
+  );
   await db.update(contests).set({
     start_time: new Date(Date.now() - 120000).toISOString(),
     end_time: new Date(Date.now() - 60000).toISOString(),
@@ -431,5 +448,21 @@ Deno.test("赛题保护搜索：保留标题和标记，正文不参与命中、
   assertEquals(
     (await search(DEFAULT_DOMAIN_ID, actor, "题面")).items.length,
     1,
+  );
+  const untypedAfter = await searchFlat({
+    q: "题面",
+    page: 1,
+    perPage: 10,
+    ctx: {
+      domainId: DEFAULT_DOMAIN_ID,
+      userId: actor,
+      isAdmin: false,
+      member: true,
+      guestReadEnabled: true,
+    },
+  });
+  assertEquals(
+    untypedAfter.items.some((item) => item.entity_id === p.id),
+    true,
   );
 });

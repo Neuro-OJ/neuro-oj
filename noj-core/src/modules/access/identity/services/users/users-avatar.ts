@@ -149,14 +149,33 @@ export async function clearUserAvatar(
   return { avatar_url: null };
 }
 
+function etagMatches(ifNoneMatch: string | undefined, etag: string): boolean {
+  if (!ifNoneMatch) return false;
+  const trimmed = ifNoneMatch.trim();
+  if (trimmed === "*") return true;
+  return trimmed.split(",").some((candidate) => {
+    const token = candidate.trim();
+    return token === etag || token === `W/${etag}`;
+  });
+}
+
 /**
- * 读取头像字节与元数据。
+ * 读取头像元数据，若 If-None-Match 命中则不触碰存储直接返回 notModified。
  *
  * @throws {NotFoundError} 用户无头像
  */
-export async function getUserAvatarBytes(
+export async function getUserAvatarConditional(
   userId: string,
-): Promise<{ bytes: Uint8Array; contentType: string; etag: string }> {
+  ifNoneMatch?: string,
+): Promise<
+  | { notModified: true; contentType: string; etag: string }
+  | {
+    notModified: false;
+    bytes: Uint8Array;
+    contentType: string;
+    etag: string;
+  }
+> {
   const db = getDb();
   const row = await db.select({ avatar_url: users.avatar_url }).from(users)
     .where(eq(users.id, userId)).limit(1);
@@ -164,8 +183,6 @@ export async function getUserAvatarBytes(
   if (!url) {
     throw new NotFoundError("该用户未设置头像");
   }
-  const provider = await getStorageProvider();
-  const bytes = await provider.get(url);
   const parsed = parseStorageUrl(url);
   const contentType = /\.png$/i.test(parsed.key)
     ? "image/png"
@@ -175,5 +192,29 @@ export async function getUserAvatarBytes(
   const etag = parsed.checksumSha256
     ? `"${parsed.checksumSha256}"`
     : `"${parsed.key}"`;
-  return { bytes, contentType, etag };
+  if (etagMatches(ifNoneMatch, etag)) {
+    return { notModified: true, contentType, etag };
+  }
+  const provider = await getStorageProvider();
+  const bytes = await provider.get(url);
+  return { notModified: false, bytes, contentType, etag };
+}
+
+/**
+ * 读取头像字节与元数据。
+ *
+ * @throws {NotFoundError} 用户无头像
+ */
+export async function getUserAvatarBytes(
+  userId: string,
+): Promise<{ bytes: Uint8Array; contentType: string; etag: string }> {
+  const result = await getUserAvatarConditional(userId);
+  if (result.notModified) {
+    throw new NotFoundError("该用户未设置头像");
+  }
+  return {
+    bytes: result.bytes,
+    contentType: result.contentType,
+    etag: result.etag,
+  };
 }

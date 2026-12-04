@@ -20,13 +20,16 @@ interface CacheEntry {
 }
 
 const cache: Map<string, CacheEntry> = new Map();
+/** 同 key 并发回源合并，防止 TTL 过期瞬间 cache stampede。 */
+const inFlight: Map<string, { token: symbol; promise: Promise<unknown> }> =
+  new Map();
 
 /** 缓存上限（超过此数量时驱逐最旧条目） */
 const MAX_CACHE_SIZE = 5_000;
 /** 触发惰性驱逐的阈值（写入时 cache.size > 此值则执行清理） */
 const CLEANUP_THRESHOLD = 4_000;
 
-/** 读取缓存（命中且未过期则直接返；miss 或过期则 fetcher 取值后写入）。 */
+/** 读取缓存（命中且未过期则直接返；miss 或过期则合并并发 fetcher 取值后写入）。 */
 export async function getCached<T>(
   key: string,
   fetcher: () => Promise<T>,
@@ -37,13 +40,30 @@ export async function getCached<T>(
     return hit.value as T;
   }
 
-  const value = await fetcher();
-  cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+  const pending = inFlight.get(key);
+  if (pending) {
+    return (await pending.promise) as T;
+  }
 
-  // 惰性驱逐：写入后检查是否超出阈值
-  lazyEvict();
-
-  return value;
+  const token = Symbol();
+  const load = (async () => {
+    const value = await fetcher();
+    // 若在回源期间已被 invalidateBanCache 失效，禁止把陈旧快照重新写回缓存。
+    if (inFlight.get(key)?.token === token) {
+      cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+      // 惰性驱逐：写入后检查是否超出阈值
+      lazyEvict();
+    }
+    return value;
+  })();
+  inFlight.set(key, { token, promise: load });
+  try {
+    return await load;
+  } finally {
+    if (inFlight.get(key)?.token === token) {
+      inFlight.delete(key);
+    }
+  }
 }
 
 /**
@@ -86,17 +106,26 @@ export function invalidateBanCache(opts: {
 } = {}): void {
   if (opts.all) {
     cache.clear();
+    inFlight.clear();
     return;
   }
-  if (opts.userId) cache.delete(`user:${opts.userId}`);
+  if (opts.userId) {
+    cache.delete(`user:${opts.userId}`);
+    inFlight.delete(`user:${opts.userId}`);
+  }
   if (opts.ipOrCidr !== undefined) {
     // 任何 IP/CIDR 变化都让 ip_bans 全表缓存失效（简单一致）
     cache.delete("ip_bans:all");
+    cache.delete("ip_bans:parsed");
     cache.delete("ip_bans:detail");
+    inFlight.delete("ip_bans:all");
+    inFlight.delete("ip_bans:parsed");
+    inFlight.delete("ip_bans:detail");
   }
 }
 
 /** 测试用：清空全部缓存。 */
 export function _resetBanCacheForTest(): void {
   cache.clear();
+  inFlight.clear();
 }

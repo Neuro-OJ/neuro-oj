@@ -58,8 +58,8 @@ WORKDIR /app
 # 创建非 root 用户
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin noj
 
-COPY --from=builder --chown=noj:noj /build/dist/noj-ui /app/noj-ui
-RUN chmod +x /app/noj-ui
+# 直接在 COPY 时设置权限，避免后续 RUN chmod +x 触发 ~120MB overlayfs copy-up 重复层。
+COPY --from=builder --chown=noj:noj --chmod=755 /build/dist/noj-ui /app/noj-ui
 
 USER noj
 
@@ -73,6 +73,6 @@ ENV TZ=Asia/Shanghai
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/ >/dev/null 2>&1 || exit 1
+  CMD wget -qO- http://127.0.0.1:3000/api/health >/dev/null 2>&1 || exit 1
 
 CMD ["./noj-ui"]

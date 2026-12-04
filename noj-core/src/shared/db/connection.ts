@@ -31,7 +31,7 @@ export function getDb() {
   }
 
   try {
-    const poolMax = parseInt(Deno.env.get("DATABASE_POOL_MAX") || "10", 10);
+    const poolMax = parseInt(Deno.env.get("DATABASE_POOL_MAX") || "20", 10);
     const connectTimeout = parseInt(
       Deno.env.get("DATABASE_CONNECT_TIMEOUT") || "10",
       10,

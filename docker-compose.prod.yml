@@ -174,10 +174,13 @@ services:
   core:
     # 资源上限（可用 env 覆盖）：防止单个服务 OOM 拖垮整机（评审 §5.2）
     mem_limit: "${CORE_MEM_LIMIT:-1g}"
+    stop_grace_period: "${CORE_STOP_GRACE_PERIOD:-30s}"
     image: "${NOJ_IMAGE_REGISTRY:-ghcr.io/neuro-oj}/noj-server:${NOJ_VERSION:?NOJ_VERSION is required}"
     logging: *default-logging
     environment:
       <<: *core-env
+      # 约束 V8 老生代上限低于容器 mem_limit，触发及时 GC 而非被内核 OOM SIGKILL
+      DENO_V8_FLAGS: "${CORE_DENO_V8_FLAGS:---max-old-space-size=768}"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -216,8 +219,10 @@ services:
     logging: *default-logging
     # 资源上限（可用 env 覆盖）：防止单个服务 OOM 拖垮整机（评审 §5.2）
     mem_limit: "${UI_MEM_LIMIT:-1g}"
+    stop_grace_period: "${UI_STOP_GRACE_PERIOD:-30s}"
     image: "${NOJ_IMAGE_REGISTRY:-ghcr.io/neuro-oj}/noj-ui:${NOJ_VERSION:?NOJ_VERSION is required}"
     environment:
+      DENO_V8_FLAGS: "${UI_DENO_V8_FLAGS:---max-old-space-size=768}"
       NUXT_API_BASE: http://core:8000
       NUXT_PUBLIC_AUTH_COOKIE_PREFIX: ${NUXT_PUBLIC_AUTH_COOKIE_PREFIX:-noj}
       NUXT_NOJ_ENV: ${NUXT_NOJ_ENV:-production}
@@ -232,7 +237,7 @@ services:
     expose:
       - "3000"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 20s
@@ -274,6 +279,8 @@ services:
     environment:
       LOG_COLOR: ${LOG_COLOR:-never}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      MALLOC_ARENA_MAX: ${JUDGE_MALLOC_ARENA_MAX:-2}
+      MALLOC_MMAP_THRESHOLD_: ${JUDGE_MALLOC_MMAP_THRESHOLD:-131072}
       # 方案 Y：统一 HTTP Agent 单通道接入主站（不再直连 Redis）
       JUDGE_SERVER_URL: http://core:8000
       JUDGE_NODE_TOKEN: ${NOJ_BUILTIN_JUDGE_TOKEN:-}
@@ -320,8 +327,12 @@ services:
     logging: *default-logging
     # 资源上限（可用 env 覆盖）：防止单个服务 OOM 拖垮整机（评审 §5.2）
     mem_limit: "${LLM_GATEWAY_MEM_LIMIT:-512m}"
+    # 必须大于 GATEWAY_SHUTDOWN_TIMEOUT_MS（20s），避免优雅排空在途流与结算前被 SIGKILL
+    stop_grace_period: "${LLM_GATEWAY_STOP_GRACE_PERIOD:-30s}"
     image: "${NOJ_IMAGE_REGISTRY:-ghcr.io/neuro-oj}/noj-llm-gateway:${NOJ_VERSION:?NOJ_VERSION is required}"
     environment:
+      # 约束 V8 老生代上限低于 512m 容器限制，避免宿主机大内存误导 V8 延迟 GC
+      DENO_V8_FLAGS: "${LLM_GATEWAY_DENO_V8_FLAGS:---max-old-space-size=384}"
       # 网关读 NOJ_ENV（决定 JSON 与脱敏）与 LOG_COLOR/LOG_FORMAT（见
       # noj-llm-gateway/src/logger.ts）。缺失 NOJ_ENV 时按开发模式渲染：
       # 彩色 pretty 写进 json-file，且敏感字段不脱敏。
@@ -330,6 +341,7 @@ services:
       LOG_COLOR: ${LOG_COLOR:-never}
       LOG_LEVEL: ${LOG_LEVEL:-warn}
       NOJ_LLM_PORT: "8001"
+      NOJ_LLM_DB_MAX_CONNECTIONS: "${NOJ_LLM_DB_MAX_CONNECTIONS:-20}"
       NOJ_CORE_INTERNAL_URL: http://core:8000
       NOJ_LLM_SERVICE_TOKEN: ${NOJ_LLM_SERVICE_TOKEN:?NOJ_LLM_SERVICE_TOKEN is required}
       NOJ_LLM_STORE_KEY: ${NOJ_LLM_STORE_KEY:?NOJ_LLM_STORE_KEY is required}
@@ -382,6 +394,13 @@ services:
     # 资源上限（可用 env 覆盖）：防止单个服务 OOM 拖垮整机（评审 §5.2）
     mem_limit: "${NGINX_MEM_LIMIT:-256m}"
     image: nginx:1.27-alpine@sha256:62223d644fa234c3a1cc785ee14242ec47a77364226f1c811d2f669f96dc2ac8
+    # 避免多核宿主机上默认 `worker_processes auto` 启动过多闲置 worker 占用常驻内存；
+    # 官方镜像内置 /etc/nginx/nginx.conf 已声明 worker_processes，不能通过 `-g` 重复声明。
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        sed -i "s/^worker_processes.*/worker_processes ${NGINX_WORKER_PROCESSES:-1};/" /etc/nginx/nginx.conf &&
+        exec /docker-entrypoint.sh nginx -g "daemon off;"
     ports:
       # 默认映射到宿主机 8080，避免与外部 TLS 终止层（如宿主机 Nginx）的 80 冲突；
       # 若直接由云 LB 转发 80，可设置 NGINX_PORT=80。
@@ -412,6 +431,8 @@ services:
     image: prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218
     logging: *default-logging
     mem_limit: "${PROMETHEUS_MEM_LIMIT:-1g}"
+    environment:
+      GOMEMLIMIT: ${PROMETHEUS_GOMEMLIMIT:-256MiB}
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -459,6 +480,24 @@ services:
     mem_limit: "${POSTGRES_MEM_LIMIT:-2g}"
     image: postgres:16-alpine@sha256:075f7ba66bc9b3ce7d6b8b635208ff61cd7cf1a67d71ec530eec5d7ae0cbe571
     shm_size: 512m
+    # 适配默认 2g 容器与 SSD 存储：放大 shared_buffers、修正 effective_cache_size 与
+    # random_page_cost、统一关闭 JIT 消除短查询/搜索路径编译抖动（均支持 env 覆盖）。
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-1536MB}
+      - -c
+      - work_mem=${POSTGRES_WORK_MEM:-8MB}
+      - -c
+      - maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-128MB}
+      - -c
+      - random_page_cost=${POSTGRES_RANDOM_PAGE_COST:-1.1}
+      - -c
+      - max_wal_size=${POSTGRES_MAX_WAL_SIZE:-1GB}
+      - -c
+      - jit=${POSTGRES_JIT:-off}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-noj}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -480,12 +519,20 @@ services:
     # 资源上限（可用 env 覆盖）：防止单个服务 OOM 拖垮整机（评审 §5.2）
     mem_limit: "${REDIS_MEM_LIMIT:-1g}"
     image: redis:7-alpine@sha256:1db42ccef14898aa29bae778452d567534b59c107129cbc1163fb552de184d3c
+    # 为 AOF 重写 fork COW 预留约 25% 内存余量；采用 noeviction 防止评测队列、
+    # 吊销标记与 LLM 记账计数被静默驱逐。
     command:
       - redis-server
       - --requirepass
       - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
       - --appendonly
       - "yes"
+      - --aof-use-rdb-preamble
+      - "yes"
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-768mb}
+      - --maxmemory-policy
+      - noeviction
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     volumes:
@@ -516,6 +563,8 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+      GOMEMLIMIT: ${MINIO_GOMEMLIMIT:-192MiB}
+      GOGC: ${MINIO_GOGC:-50}
     volumes:
       # 数据目录随镜像改为 Bitnami 约定路径 /bitnami/minio/data（卷内容不变，
       # 仅挂载点变化，因此存量数据仍在卷根、升级不丢对象）

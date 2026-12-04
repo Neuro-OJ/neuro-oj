@@ -60,9 +60,11 @@ const more = computed(() =>
   entries.value.filter((entry) => entry.section !== 'search' && !primary.value.includes(entry))
 );
 const { unreadCount, refresh: refreshNotifications } = useAccountNotifications();
-watch(() => user.value?.id, () => {
-  void refreshNotifications();
-}, { immediate: true });
+if (import.meta.client) {
+  watch(() => user.value?.id, () => {
+    void refreshNotifications();
+  }, { immediate: true });
+}
 usePolling({
   active: computed(() => !!user.value),
   fetcher: refreshNotifications,
@@ -72,35 +74,44 @@ usePolling({
 watch(() => route.path, () => {
   mobileOpen.value = false;
 });
+let headerObserver: ResizeObserver | null = null;
+let navigationObserver: ResizeObserver | null = null;
+let isMounted = false;
+const fitNavigation = () => {
+  if (!navRef.value || !measureRef.value) return;
+  navWidth.value = navRef.value.clientWidth;
+  const widths = Array.from(measureRef.value.children).map((item) => item.getBoundingClientRect().width + 4);
+  const hasOther = entries.value.some((entry) => entry.section !== 'search' && !candidates.value.includes(entry));
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  let available = navWidth.value - (hasOther || total > navWidth.value ? 80 : 0), count = 0;
+  for (const width of widths) {
+    if (width > available) break;
+    available -= width;
+    count++;
+  }
+  visibleCount.value = count;
+};
+watch(candidates, () => {
+  if (!isMounted) return;
+  void nextTick(fitNavigation);
+});
 onMounted(() => {
+  isMounted = true;
   const element = headerRef.value!;
   const syncHeight = () => document.documentElement.style.setProperty('--header-h', `${element.offsetHeight}px`);
   syncHeight();
-  const observer = new ResizeObserver(syncHeight);
-  observer.observe(element);
-  const fitNavigation = () => {
-    if (!navRef.value || !measureRef.value) return;
-    navWidth.value = navRef.value.clientWidth;
-    const widths = Array.from(measureRef.value.children).map((item) => item.getBoundingClientRect().width + 4);
-    const hasOther = entries.value.some((entry) => entry.section !== 'search' && !candidates.value.includes(entry));
-    const total = widths.reduce((sum, width) => sum + width, 0);
-    let available = navWidth.value - (hasOther || total > navWidth.value ? 80 : 0), count = 0;
-    for (const width of widths) {
-      if (width > available) break;
-      available -= width;
-      count++;
-    }
-    visibleCount.value = count;
-  };
-  const navigationObserver = new ResizeObserver(fitNavigation);
+  headerObserver = new ResizeObserver(syncHeight);
+  headerObserver.observe(element);
+  navigationObserver = new ResizeObserver(fitNavigation);
   if (navRef.value) navigationObserver.observe(navRef.value);
-  watch(candidates, () => {
-    void nextTick(fitNavigation);
-  }, { immediate: true });
-  onUnmounted(() => {
-    observer.disconnect();
-    navigationObserver.disconnect();
-  });
+  void nextTick(fitNavigation);
+});
+onUnmounted(() => {
+  isMounted = false;
+  headerObserver?.disconnect();
+  headerObserver = null;
+  navigationObserver?.disconnect();
+  navigationObserver = null;
 });
 
 const { theme: siteTheme, toggle: toggleSiteTheme } = useSiteTheme();

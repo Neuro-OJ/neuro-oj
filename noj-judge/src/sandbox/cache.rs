@@ -83,7 +83,7 @@ impl SupportPackageCache {
         let _guard = self.lock.lock().await;
 
         let path = self.cache_path(checksum);
-        if !path.exists() {
+        if !fs::try_exists(&path).await.unwrap_or(false) {
             return Ok(None);
         }
 
@@ -107,7 +107,7 @@ impl SupportPackageCache {
         let _guard = self.lock.lock().await;
 
         let path = self.cache_path(checksum);
-        if !path.exists() {
+        if !fs::try_exists(&path).await.unwrap_or(false) {
             return Ok(None);
         }
 
@@ -163,46 +163,68 @@ impl SupportPackageCache {
 
     /// 流式写入缓存：从源文件复制到缓存文件，避免整包驻留内存。
     ///
-    /// 与测试用 [`set`] 一样使用原子写入（tmp + rename），并执行 LRU 淘汰。
+    /// 先在锁外流式落盘到唯一 `.tmp.{uuid}`（避免大文件拷贝期间阻塞并发缓存命中），
+    /// 再持锁执行原子 `rename`、`touch` 与 LRU 淘汰。
     pub async fn set_from_file(&self, checksum: &str, source: &Path) -> Result<()> {
         if checksum.is_empty() {
             return Ok(());
         }
         validate_checksum_key(checksum)?;
 
-        let _guard = self.lock.lock().await;
-
         let path = self.cache_path(checksum);
         let tmp_path = self
             .dir
             .join(format!(".{}.tmp.{}", checksum, uuid::Uuid::new_v4()));
 
-        let result = async {
-            let mut src = fs::File::open(source)
-                .await
-                .with_context(|| format!("打开缓存源文件失败: {}", source.display()))?;
-            let mut tmp = fs::File::create(&tmp_path)
-                .await
-                .context("创建缓存临时文件失败")?;
-            tokio::io::copy(&mut src, &mut tmp)
-                .await
-                .context("流式写入缓存临时文件失败")?;
-            tmp.sync_all().await.context("同步缓存临时文件失败")?;
-
-            // 临时文件权限收紧为 0600，rename 后保留该权限。
+        // 锁外完成流式复制与权限收紧（唯一 tmp 文件名不会与并发写入冲突）。
+        let src_path = source.to_path_buf();
+        let copy_tmp = tmp_path.clone();
+        let copy_result = tokio::task::spawn_blocking(move || -> Result<u64> {
+            use std::io::{BufWriter, Read, Write};
+            let mut src = std::fs::File::open(&src_path)
+                .with_context(|| format!("打开缓存源文件失败: {}", src_path.display()))?;
+            let tmp = std::fs::File::create(&copy_tmp).context("创建缓存临时文件失败")?;
+            let mut writer = BufWriter::with_capacity(256 * 1024, tmp);
+            let mut buf = vec![0u8; 256 * 1024];
+            let mut total: u64 = 0;
+            loop {
+                let n = src.read(&mut buf).context("读取缓存源文件失败")?;
+                if n == 0 {
+                    break;
+                }
+                writer
+                    .write_all(&buf[..n])
+                    .context("流式写入缓存临时文件失败")?;
+                total = total.saturating_add(n as u64);
+            }
+            writer.flush().context("刷新缓存临时文件失败")?;
+            let file = writer.into_inner().map_err(|e| e.into_error())?;
+            file.sync_all().context("同步缓存临时文件失败")?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let _ =
-                    fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600)).await;
+                let _ = std::fs::set_permissions(&copy_tmp, std::fs::Permissions::from_mode(0o600));
             }
+            Ok(total)
+        })
+        .await
+        .context("复制缓存临时文件后台任务失败")?;
 
+        let size_bytes = match copy_result {
+            Ok(size) => size,
+            Err(e) => {
+                let _ = fs::remove_file(&tmp_path).await;
+                return Err(e);
+            }
+        };
+
+        let _guard = self.lock.lock().await;
+        let result = async {
             fs::rename(&tmp_path, &path)
                 .await
                 .context("重命名缓存文件失败")?;
             self.touch(&path).await?;
-            let meta = fs::metadata(&path).await?;
-            info!("支持包缓存写入: checksum={}, size={}", checksum, meta.len());
+            info!("支持包缓存写入: checksum={}, size={}", checksum, size_bytes);
 
             self.evict_if_needed().await?;
             Ok::<(), anyhow::Error>(())
@@ -258,31 +280,34 @@ impl SupportPackageCache {
         Ok(())
     }
 
-    /// 扫描缓存目录，返回文件条目。
+    /// 扫描缓存目录，返回文件条目（在单次 `spawn_blocking` 中完成，避免逐条目往返阻塞线程池）。
     async fn scan_entries(&self) -> Result<Vec<CacheEntry>> {
-        let mut entries = Vec::new();
-        let mut read_dir = fs::read_dir(&self.dir).await?;
-
-        while let Some(entry) = read_dir.next_entry().await? {
-            let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) != Some("zip") {
-                continue;
+        let dir = self.dir.clone();
+        tokio::task::spawn_blocking(move || -> Result<Vec<CacheEntry>> {
+            let mut entries = Vec::new();
+            for entry in std::fs::read_dir(&dir)? {
+                let entry = entry?;
+                let path = entry.path();
+                if path.extension().and_then(|s| s.to_str()) != Some("zip") {
+                    continue;
+                }
+                let metadata = entry.metadata()?;
+                if !metadata.is_file() {
+                    continue;
+                }
+                entries.push(CacheEntry {
+                    path,
+                    size_bytes: metadata.len(),
+                    last_accessed: metadata
+                        .accessed()
+                        .or_else(|_| metadata.modified())
+                        .unwrap_or(SystemTime::UNIX_EPOCH),
+                });
             }
-            let metadata = entry.metadata().await?;
-            if !metadata.is_file() {
-                continue;
-            }
-            entries.push(CacheEntry {
-                path,
-                size_bytes: metadata.len(),
-                last_accessed: metadata
-                    .accessed()
-                    .or_else(|_| metadata.modified())
-                    .unwrap_or(SystemTime::UNIX_EPOCH),
-            });
-        }
-
-        Ok(entries)
+            Ok(entries)
+        })
+        .await
+        .context("扫描缓存目录后台任务失败")?
     }
 
     async fn touch(&self, path: &std::path::Path) -> Result<()> {

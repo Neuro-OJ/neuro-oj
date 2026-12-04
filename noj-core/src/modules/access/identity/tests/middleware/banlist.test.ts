@@ -185,3 +185,37 @@ Deno.test({
       });
   },
 });
+
+Deno.test({
+  name: "banCache: 回源期间触发 invalidateBanCache 不得把陈旧结果写回缓存",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    _resetBanCacheForTest();
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let calls = 0;
+
+    const p1 = getCached("user:race-test", async () => {
+      calls++;
+      await firstGate;
+      return { banned: false };
+    });
+
+    // 在首次 fetcher 尚未返回前执行封禁失效
+    invalidateBanCache({ userId: "race-test" });
+    releaseFirst();
+    const firstResult = await p1;
+    assertEquals(firstResult.banned, false);
+
+    // 下一次读取必须重新回源，不能命中陈旧缓存
+    const secondResult = await getCached("user:race-test", () => {
+      calls++;
+      return Promise.resolve({ banned: true });
+    });
+    assertEquals(secondResult.banned, true);
+    assertEquals(calls, 2);
+  },
+});

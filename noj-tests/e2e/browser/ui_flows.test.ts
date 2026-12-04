@@ -193,10 +193,12 @@ async function loginViaUI(username: string, password: string): Promise<void> {
   await p.getByPlaceholder("请输入用户名或邮箱").fill(username);
   await p.getByPlaceholder("至少 8 位，需包含大小写字母和数字").fill(password);
   await p.getByRole("button", { name: "登录", exact: true }).click();
-  // 登录成功后跳离 /login（首页或回跳目标）
-  await p.waitForURL((u) => !u.pathname.startsWith("/login"), {
-    timeout: 15_000,
-  });
+  // 登录成功后跳离 /login 与根路径中转页（`/` 使用 layout: false 解析工作空间后重定向至 `/d/<slug>`），
+  // 避免在布局切换瞬间点击用户菜单导致下拉被卸载/关闭。
+  await p.waitForURL(
+    (u) => !u.pathname.startsWith("/login") && u.pathname !== "/",
+    { timeout: 15_000 },
+  );
   // 读取同一浏览器账号的当前法律状态；需要重新同意时操作真实弹窗，不绕过记录端点。
   const identity = await p.request.get(`${UI_URL}/api/v1/auth/me`);
   assertEquals(identity.status(), 200);

@@ -6,8 +6,13 @@ import { unifiedSubmissionSources } from "../../../../shared/versioning/submissi
 import { Channels, publishSseEvent } from "../../../../shared/sse/event-bus.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import {
+  _resetReadCacheForTest,
+  cachedRead,
+} from "../../../../shared/cache/redis-read-cache.ts";
+import {
   type DomainQueryScope,
   PUBLIC_DEFAULT_QUERY_SCOPE,
+  readProjectionRevision,
   submissionQueryVisibility,
 } from "./domain-query.ts";
 
@@ -18,29 +23,40 @@ export interface StatsSnapshot {
   not_full_score: number;
 }
 
-/** 源共享授权会即时变化，不能从缺少授权revision的旧Redis键恢复统计。 */
+/** 源共享授权会即时变化；按全局投影 revision + 短 TTL 走多副本 Redis 读缓存。 */
 export async function getDomainSubmissionStats(
   scope: DomainQueryScope,
   today = false,
   userId?: string,
 ): Promise<StatsSnapshot> {
-  const result = await getDb().execute(sql`SELECT count(*)::int AS total,
-    count(*) FILTER (WHERE s.is_valid AND a.score>=10000)::int AS full_score
-    FROM (SELECT * FROM ${unifiedSubmissionSources}) s
-    LEFT JOIN evaluation_attempts a ON a.id=s.effective_attempt_id
-    WHERE ${
-    submissionQueryVisibility(scope, {
-      domainId: sql`s.domain_id`,
-      bindingId: sql`s.domain_problem_binding_id`,
-      contestId: sql`s.contest_id`,
-    })
-  }
-      ${today ? sql`AND s.created_at>=${todayUtc()}` : sql``}
-      ${userId ? sql`AND s.user_id=${userId}` : sql``}`);
-  const [row] = unwrapRows<{ total: number; full_score: number }>(
-    result as never,
-  );
-  return { ...row, not_full_score: row.total - row.full_score };
+  const rev = await readProjectionRevision("global");
+  const todayKey = today ? todayUtc() : "all";
+  const cacheKey = `noj:cache:sub-stats:${scope.domainId}:${
+    scope.member ? 1 : 0
+  }:${todayKey}:u${userId ?? ""}:r${rev}`;
+  return await cachedRead({
+    key: cacheKey,
+    ttlSeconds: 5,
+    fetcher: async () => {
+      const result = await getDb().execute(sql`SELECT count(*)::int AS total,
+        count(*) FILTER (WHERE s.is_valid AND a.score>=10000)::int AS full_score
+        FROM (SELECT * FROM ${unifiedSubmissionSources}) s
+        LEFT JOIN evaluation_attempts a ON a.id=s.effective_attempt_id
+        WHERE ${
+        submissionQueryVisibility(scope, {
+          domainId: sql`s.domain_id`,
+          bindingId: sql`s.domain_problem_binding_id`,
+          contestId: sql`s.contest_id`,
+        })
+      }
+          ${today ? sql`AND s.created_at>=${todayUtc()}` : sql``}
+          ${userId ? sql`AND s.user_id=${userId}` : sql``}`);
+      const [row] = unwrapRows<{ total: number; full_score: number }>(
+        result as never,
+      );
+      return { ...row, not_full_score: row.total - row.full_score };
+    },
+  });
 }
 /** 默认域累计统计保留原API名称，读取当前数据库事实。 */
 export function getCachedTotalStats(): Promise<StatsSnapshot> {
@@ -59,5 +75,7 @@ export function applyNewResult(domainId = DEFAULT_DOMAIN_ID): void {
     { type: "stats:updated" },
   );
 }
-/** 当前实现无统计缓存，保留测试入口。 */
-export function _resetStatsCacheForTest(): void {}
+/** 测试用：清理单飞读缓存状态。 */
+export function _resetStatsCacheForTest(): void {
+  _resetReadCacheForTest();
+}
