@@ -14,6 +14,23 @@ const workerScope = self as unknown as {
   onmessage: ((event: { data: ArchiveRequest }) => void) | null;
   postMessage(message: unknown, transfer?: Transferable[]): void;
 };
+/** 收集结果对象中的底层 ArrayBuffer 作为 Transferable，避免 Worker→主线程的二次大内存拷贝。 */
+function collectTransferables(
+  value: unknown,
+  out = new Set<ArrayBuffer>(),
+): Transferable[] {
+  if (value instanceof Uint8Array) {
+    if (value.buffer instanceof ArrayBuffer) out.add(value.buffer);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectTransferables(item, out);
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value as Record<string, unknown>)) {
+      collectTransferables(item, out);
+    }
+  }
+  return Array.from(out);
+}
+
 workerScope.onmessage = (event) => {
   try {
     const { operation, data } = event.data;
@@ -24,16 +41,7 @@ workerScope.onmessage = (event) => {
       : operation === "strip"
       ? stripMetadataEntries(data)
       : readEvaluationEntries(data);
-    if (
-      result instanceof Uint8Array &&
-      result.buffer instanceof ArrayBuffer &&
-      result.byteOffset === 0 &&
-      result.byteLength === result.buffer.byteLength
-    ) {
-      workerScope.postMessage({ ok: true, result }, [result.buffer]);
-    } else {
-      workerScope.postMessage({ ok: true, result });
-    }
+    workerScope.postMessage({ ok: true, result }, collectTransferables(result));
   } catch (error) {
     workerScope.postMessage({
       ok: false,

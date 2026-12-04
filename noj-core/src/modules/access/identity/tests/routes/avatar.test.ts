@@ -21,7 +21,7 @@ import {
   jsonRequest,
 } from "../../../../../../tests/helper.ts";
 import { sameStorageObject } from "../../index.ts";
-import { S3StorageProvider } from "../../../../assets/storage/mod.ts";
+import { S3StorageProvider } from "../../../../assets/storage/s3.ts";
 import {
   getStorageProvider,
   resetStorageProvider,
