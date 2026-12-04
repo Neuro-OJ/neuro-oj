@@ -63,33 +63,35 @@ async function processArchive<T>(
   options?: OiArchiveOptions,
 ): Promise<T> {
   await acquireArchiveWorkerSlot();
-  const worker = new Worker(
-    new URL("./oi-archive-worker.ts", import.meta.url).href,
-    { type: "module" },
-  );
+  let worker: Worker | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
+    const activeWorker = new Worker(
+      new URL("./oi-archive-worker.ts", import.meta.url).href,
+      { type: "module" },
+    );
+    worker = activeWorker;
     return await new Promise<T>((resolve, reject) => {
       timeout = setTimeout(
         () => reject(new BadRequestError("题包处理超时，请减少数据量后重试")),
         120_000,
       );
-      worker.onmessage = (event) => {
+      activeWorker.onmessage = (event) => {
         if (event.data.ok) resolve(event.data.result);
         else reject(new BadRequestError(event.data.error));
       };
-      worker.onerror = (event) => {
+      activeWorker.onerror = (event) => {
         event.preventDefault();
         reject(new Error(`题包 Worker 失败：${event.message}`));
       };
       const transferables = options?.transfer
         ? collectInputTransferables(data)
         : [];
-      worker.postMessage({ operation, data }, transferables);
+      activeWorker.postMessage({ operation, data }, transferables);
     });
   } finally {
     clearTimeout(timeout);
-    worker.terminate();
+    worker?.terminate();
     releaseArchiveWorkerSlot();
   }
 }

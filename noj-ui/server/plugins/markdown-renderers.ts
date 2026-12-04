@@ -26,7 +26,7 @@ import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { normalizeCodeLanguage, registerServerHighlighter, registerServerKatex } from '../../utils/markdown-render';
 
-const REGISTERED_LANGUAGES = [
+const REGISTERED_LANGUAGES = new Map<string, Parameters<typeof hljs.registerLanguage>[1]>([
   ['bash', bash],
   ['c', c],
   ['cpp', cpp],
@@ -51,22 +51,25 @@ const REGISTERED_LANGUAGES = [
   ['typescript', typescript],
   ['xml', xml],
   ['yaml', yaml],
-] as const;
+]);
 
 /**
  * 在 Nitro 启动时注册 SSR 同步 KaTeX 与 highlight.js 渲染器。
  * 客户端 bundle 不会引入本文件；浏览器按正文需求动态加载 KaTeX 与具体语言文法。
+ *
+ * 语言文法采用按需惰性注册（首次命中该语言时才调用 `hljs.registerLanguage`），
+ * 避免待机零流量时在 V8 堆中提前构建全部 24 套语言文法对象与别名表。
  */
 export default defineNitroPlugin(() => {
-  for (const [name, definition] of REGISTERED_LANGUAGES) {
-    if (!hljs.getLanguage(name)) {
-      hljs.registerLanguage(name, definition);
-    }
-  }
   registerServerKatex((math, options) => katex.renderToString(math, options));
   registerServerHighlighter((code, lang) => {
     const normalized = normalizeCodeLanguage(lang);
-    if (!normalized || !hljs.getLanguage(normalized)) return null;
+    if (!normalized) return null;
+    if (!hljs.getLanguage(normalized)) {
+      const definition = REGISTERED_LANGUAGES.get(normalized);
+      if (!definition) return null;
+      hljs.registerLanguage(normalized, definition);
+    }
     return hljs.highlight(code, { language: normalized, ignoreIllegals: true }).value;
   });
 });

@@ -180,7 +180,7 @@ services:
     environment:
       <<: *core-env
       # 约束 V8 老生代上限低于容器 mem_limit，触发及时 GC 而非被内核 OOM SIGKILL
-      DENO_V8_FLAGS: "${CORE_DENO_V8_FLAGS:---max-old-space-size=768}"
+      DENO_V8_FLAGS: "${CORE_DENO_V8_FLAGS:---max-old-space-size=768,--max-semi-space-size=4}"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -222,7 +222,7 @@ services:
     stop_grace_period: "${UI_STOP_GRACE_PERIOD:-30s}"
     image: "${NOJ_IMAGE_REGISTRY:-ghcr.io/neuro-oj}/noj-ui:${NOJ_VERSION:?NOJ_VERSION is required}"
     environment:
-      DENO_V8_FLAGS: "${UI_DENO_V8_FLAGS:---max-old-space-size=768}"
+      DENO_V8_FLAGS: "${UI_DENO_V8_FLAGS:---max-old-space-size=768,--max-semi-space-size=4}"
       NUXT_API_BASE: http://core:8000
       NUXT_PUBLIC_AUTH_COOKIE_PREFIX: ${NUXT_PUBLIC_AUTH_COOKIE_PREFIX:-noj}
       NUXT_NOJ_ENV: ${NUXT_NOJ_ENV:-production}
@@ -332,7 +332,7 @@ services:
     image: "${NOJ_IMAGE_REGISTRY:-ghcr.io/neuro-oj}/noj-llm-gateway:${NOJ_VERSION:?NOJ_VERSION is required}"
     environment:
       # 约束 V8 老生代上限低于 512m 容器限制，避免宿主机大内存误导 V8 延迟 GC
-      DENO_V8_FLAGS: "${LLM_GATEWAY_DENO_V8_FLAGS:---max-old-space-size=384}"
+      DENO_V8_FLAGS: "${LLM_GATEWAY_DENO_V8_FLAGS:---max-old-space-size=384,--max-semi-space-size=4}"
       # 网关读 NOJ_ENV（决定 JSON 与脱敏）与 LOG_COLOR/LOG_FORMAT（见
       # noj-llm-gateway/src/logger.ts）。缺失 NOJ_ENV 时按开发模式渲染：
       # 彩色 pretty 写进 json-file，且敏感字段不脱敏。
@@ -533,6 +533,8 @@ services:
       - ${REDIS_MAXMEMORY:-768mb}
       - --maxmemory-policy
       - noeviction
+      - --hz
+      - "${REDIS_HZ:-5}"
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     volumes:

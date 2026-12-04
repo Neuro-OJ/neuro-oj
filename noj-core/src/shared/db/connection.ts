@@ -37,7 +37,7 @@ export function getDb() {
       10,
     );
     const idleTimeout = parseInt(
-      Deno.env.get("DATABASE_IDLE_TIMEOUT") || "300",
+      Deno.env.get("DATABASE_IDLE_TIMEOUT") || "30",
       10,
     );
     const maxLifetime = parseInt(

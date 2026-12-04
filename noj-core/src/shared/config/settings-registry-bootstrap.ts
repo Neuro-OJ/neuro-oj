@@ -524,4 +524,15 @@ export const BOOTSTRAP_CONFIG_DEFINITIONS: readonly SettingDefinition[] = [
     category: "other",
     visible: false,
   },
+  {
+    key: "SSE_MAX_CONNECTIONS",
+    type: "integer",
+    description:
+      "单进程最大并发 SSE 长连接数（可选，默认 2000，超限时返回 503 并提示重试）",
+    is_secret: false,
+    scope: "bootstrap",
+    envKey: "SSE_MAX_CONNECTIONS",
+    category: "other",
+    visible: false,
+  },
 ] as const;
