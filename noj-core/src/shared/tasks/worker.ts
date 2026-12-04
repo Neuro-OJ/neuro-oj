@@ -48,9 +48,9 @@ export interface StartTaskWorkerOptions {
   readonly db?: DbRoot;
 }
 
-/** 默认轮询间隔：1 秒；空闲时自适应退避至最高 4 秒，领取到任务后立即复位。 */
+/** 默认轮询间隔：1 秒；空闲时自适应退避至最高 15 秒，领取到任务后立即复位，降低待机期 DB 与 V8 唤醒频率。 */
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
-const MAX_IDLE_POLL_INTERVAL_MS = 4_000;
+const MAX_IDLE_POLL_INTERVAL_MS = 15_000;
 /** 过期租约回收最小间隔（毫秒）；避免每次空闲轮询都执行 UPDATE。 */
 const DEFAULT_RECLAIM_INTERVAL_MS = 30_000;
 

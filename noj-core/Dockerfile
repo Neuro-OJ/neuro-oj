@@ -78,6 +78,8 @@ ENV NOJ_MIGRATIONS_DIR=/app/drizzle
 # 限制 Debian glibc 多线程 malloc arena 数量，降低 Deno/Tokio 并发分配后的常驻内存碎片
 ENV MALLOC_ARENA_MAX=2 \
     MALLOC_MMAP_THRESHOLD_=131072
+# 收缩 V8 年轻代 semi-space（默认 16 MiB × 2 → 4 MiB × 2），显著降低待机常驻 RSS
+ENV DENO_V8_FLAGS="--max-old-space-size=512,--max-semi-space-size=4"
 
 # 构建身份（release.yml build-arg 注入）：noj-core 从容器 ENV 读取，经
 # `/health*` 与公开的 `/api/v1/site/meta` 对外暴露，页脚据此显示后端版本。
