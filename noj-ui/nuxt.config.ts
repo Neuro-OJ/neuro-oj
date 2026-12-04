@@ -213,6 +213,11 @@ export default defineNuxtConfig({
     '/api/v1/users/me/**': { headers: { 'cache-control': 'no-store' } },
   }),
 
+  // 关闭 SSR CSS 全量内联，避免每次 SSR 响应复制数百 KiB 样式字符串并在服务端驻留完整 CSS chunk
+  features: {
+    inlineStyles: false,
+  },
+
   nitro: {
     preset: 'deno-server',
   },

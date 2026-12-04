@@ -28,8 +28,26 @@ fn main() -> Result<()> {
         std::process::exit(noj_judge::local::main_with_args(&args[2..]));
     }
 
+    // 约束 Tokio worker 与 blocking 线程池规模，避免多核宿主机上默认 512 阻塞线程导致栈与 glibc arena 膨胀。
+    let worker_threads = std::env::var("JUDGE_TOKIO_WORKER_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n >= 1)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(2)
+                .clamp(2, 4)
+        });
+    let max_blocking_threads = std::env::var("JUDGE_TOKIO_MAX_BLOCKING_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n >= 1)
+        .unwrap_or(32);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .worker_threads(worker_threads)
+        .max_blocking_threads(max_blocking_threads)
         .build()
         .context("创建 Tokio 运行时失败")?;
 

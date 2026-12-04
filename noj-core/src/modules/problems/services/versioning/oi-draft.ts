@@ -110,7 +110,9 @@ async function readRefsOrPackage(
   const storage = await getStorageProvider();
   if (refs.length === 0) {
     if (!packageUrl) return Object.create(null);
-    return await readOiArchive(await storage.get(packageUrl));
+    return await readOiArchive(await storage.get(packageUrl), {
+      transfer: true,
+    });
   }
   const files: Record<string, Uint8Array> = Object.create(null);
   const concurrency = 8;
@@ -169,6 +171,32 @@ export async function loadOiDataFromDraft(
     ? await draftPackageUrl(problemId)
     : null;
   return await readRefsOrPackage(refs, packageUrl);
+}
+
+/**
+ * 读取**草稿**作用域中的单个 OI 文件。
+ *
+ * 逐文件引用存在时直接只拉取目标对象，避免为下载单个文件把整套测试数据全量读入内存；
+ * 仅当存量题尚未拆分为逐文件引用时才回退解压草稿整包。
+ */
+export async function loadOiFileFromDraft(
+  problemId: string,
+  path: string,
+): Promise<Uint8Array | null> {
+  const refs = await listDraftOiFileRefs(problemId);
+  if (refs.length > 0) {
+    const target = refs.find((ref) => ref.path === path);
+    if (!target) return null;
+    const storage = await getStorageProvider();
+    return await storage.get(target.storage_url);
+  }
+  const packageUrl = await draftPackageUrl(problemId);
+  if (!packageUrl) return null;
+  const storage = await getStorageProvider();
+  const files = await readOiArchive(await storage.get(packageUrl), {
+    transfer: true,
+  });
+  return files[path] ?? null;
 }
 
 /**

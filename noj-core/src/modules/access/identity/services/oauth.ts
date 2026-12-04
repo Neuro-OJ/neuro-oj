@@ -84,6 +84,7 @@ interface OAuthStatePayload {
 // 分开使用下划线名称，避免依赖实现细节。
 const STATE_COOKIE = "noj_oauth_state";
 const STATE_TTL_SECONDS = 10 * 60;
+const MAX_CONSUMED_STATES = 10_000;
 const consumedStates = new Map<string, number>();
 
 /** 读取 JWT_SECRET 环境变量并编码为 Uint8Array，用于 OAuth state 签名/校验。 */
@@ -294,6 +295,11 @@ export async function consumeOAuthState(
   }
   if (consumedStates.has(value.nonce)) {
     throw new BadRequestError("OAuth state 已使用", "OAUTH_STATE_REPLAYED");
+  }
+  while (consumedStates.size >= MAX_CONSUMED_STATES) {
+    const oldest = consumedStates.keys().next().value;
+    if (oldest === undefined) break;
+    consumedStates.delete(oldest);
   }
   consumedStates.set(value.nonce, now + STATE_TTL_SECONDS * 1000);
   return {

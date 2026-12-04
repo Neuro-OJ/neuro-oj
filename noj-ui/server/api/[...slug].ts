@@ -91,6 +91,28 @@ function allowsInsecureHttp(): boolean {
  * 如果 UI 前面有受信 edge，edge 写入的 XFF 会被保留，core 仍能取到真实客户端 IP。
  */
 
+const STREAM_BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
+const STREAM_BODY_THRESHOLD_BYTES = 1024 * 1024; // 1 MiB
+
+/**
+ * 判断代理请求是否应以流式透传请求体，避免 h3 proxyRequest 默认 readRawBody
+ * 将 128 MiB 题包或 2 GiB 产物完整缓存在 noj-ui 堆内存中导致 OOM。
+ */
+function shouldStreamRequest(event: { method: string; headers: Headers }): boolean {
+  if (!STREAM_BODY_METHODS.has(event.method.toUpperCase())) return false;
+  const contentType = (event.headers.get('content-type') ?? '').toLowerCase();
+  if (
+    contentType.startsWith('multipart/form-data') ||
+    contentType.startsWith('application/octet-stream')
+  ) {
+    return true;
+  }
+  const transferEncoding = (event.headers.get('transfer-encoding') ?? '').toLowerCase();
+  if (transferEncoding.includes('chunked')) return true;
+  const contentLength = Number(event.headers.get('content-length'));
+  return Number.isFinite(contentLength) && contentLength >= STREAM_BODY_THRESHOLD_BYTES;
+}
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig();
   const names = authCookieNames(config.public.authCookiePrefix);
@@ -286,6 +308,7 @@ export default defineEventHandler(async (event) => {
     // （state 校验与 Set-Cookie 都在回调响应里）→ OAuth 登录 100% 失败。
     // SSE 分支此前已显式设置该语义（proxySseRequest），这里补齐非 SSE 分支。
     await proxyRequest(event, target, {
+      streamRequest: shouldStreamRequest(event),
       fetchOptions: { redirect: 'manual' },
     });
     return;

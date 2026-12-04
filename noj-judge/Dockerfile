@@ -39,6 +39,10 @@ RUN apt-get update \
 
 COPY --from=builder /tmp/noj-judge /usr/local/bin/noj-judge
 
+# 限制 glibc malloc arena 数量并降低 mmap 阈值，促使大块测例/ZIP 缓冲释放后立即归还 OS
+ENV MALLOC_ARENA_MAX=2 \
+    MALLOC_MMAP_THRESHOLD_=131072
+
 # 无 HTTP 端口；健康检查直接探测 PID 1 是否存活（shell 形式）
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD kill -0 1 || exit 1

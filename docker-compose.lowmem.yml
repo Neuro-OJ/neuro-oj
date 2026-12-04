@@ -1,0 +1,94 @@
+# Neuro OJ 低内存宿主机覆盖编排（适配 2 GiB 无 Judge / 4 GiB 含 Judge 机器）
+#
+# 用法：
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml -f docker-compose.lowmem.yml up -d
+#   # 含同机评测：
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml -f docker-compose.lowmem.yml --profile judge up -d
+#
+# 总 mem_limit 从 14.75 GiB（默认）压降至 ~2.56 GiB（含 judge）或 ~1.12 GiB（不含 judge）。
+
+services:
+  migrate:
+    mem_limit: "${MIGRATE_MEM_LIMIT:-384m}"
+    environment:
+      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=192}"
+
+  check-upgrade:
+    mem_limit: "${MIGRATE_MEM_LIMIT:-384m}"
+    environment:
+      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=192}"
+
+  gateway-migrate:
+    mem_limit: "${GATEWAY_MIGRATE_MEM_LIMIT:-256m}"
+    environment:
+      DENO_V8_FLAGS: "${GATEWAY_MIGRATE_DENO_V8_FLAGS:---max-old-space-size=128}"
+
+  core:
+    mem_limit: "${CORE_MEM_LIMIT:-320m}"
+    environment:
+      DENO_V8_FLAGS: "${CORE_DENO_V8_FLAGS:---max-old-space-size=192}"
+      DATABASE_POOL_MAX: "${DATABASE_POOL_MAX:-5}"
+      OI_ARCHIVE_WORKER_CONCURRENCY: "${OI_ARCHIVE_WORKER_CONCURRENCY:-1}"
+
+  ui:
+    mem_limit: "${UI_MEM_LIMIT:-256m}"
+    environment:
+      DENO_V8_FLAGS: "${UI_DENO_V8_FLAGS:---max-old-space-size=160}"
+
+  llm-gateway:
+    mem_limit: "${LLM_GATEWAY_MEM_LIMIT:-192m}"
+    environment:
+      DENO_V8_FLAGS: "${LLM_GATEWAY_DENO_V8_FLAGS:---max-old-space-size=112}"
+
+  judge:
+    mem_limit: "${JUDGE_MEM_LIMIT:-1536m}"
+    environment:
+      JUDGE_MAX_CONCURRENT_JUDGES: "${JUDGE_MAX_CONCURRENT_JUDGES:-1}"
+      SUPPORT_CACHE_MAX_ITEMS: "${SUPPORT_CACHE_MAX_ITEMS:-100}"
+      SUPPORT_CACHE_MAX_MB: "${SUPPORT_CACHE_MAX_MB:-512}"
+
+  nginx:
+    mem_limit: "${NGINX_MEM_LIMIT:-48m}"
+
+  postgres:
+    mem_limit: "${POSTGRES_MEM_LIMIT:-256m}"
+    shm_size: "${POSTGRES_SHM_SIZE:-64m}"
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-32MB}
+      - -c
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-128MB}
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-30}
+      - -c
+      - work_mem=${POSTGRES_WORK_MEM:-1MB}
+      - -c
+      - maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-16MB}
+      - -c
+      - wal_buffers=${POSTGRES_WAL_BUFFERS:-1MB}
+      - -c
+      - jit=${POSTGRES_JIT:-off}
+
+  redis:
+    mem_limit: "${REDIS_MEM_LIMIT:-128m}"
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      - --appendonly
+      - "yes"
+      - --aof-use-rdb-preamble
+      - "yes"
+      - --save
+      - ""
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-64mb}
+      - --maxmemory-policy
+      - noeviction
+
+  minio:
+    mem_limit: "${MINIO_MEM_LIMIT:-192m}"
+    environment:
+      GOMEMLIMIT: "${MINIO_GOMEMLIMIT:-128MiB}"
+      GOGC: "${MINIO_GOGC:-40}"

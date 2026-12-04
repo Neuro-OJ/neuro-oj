@@ -10,7 +10,6 @@ export {
   setStorageProviderForTest,
 } from "./factory.ts";
 export { LocalStorageProvider } from "./local.ts";
-export { S3StorageProvider } from "./s3.ts";
 export { deliverStoredArtifact } from "./artifact-delivery.ts";
 export {
   buildBase64DownloadUrl,

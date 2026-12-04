@@ -24,6 +24,8 @@
 | `JUDGE_MAX_EVALUATOR_TIME_MS`        | `300000`                      | 单次评测 Evaluator 总时长硬上限（毫秒）                                                                                                   |
 | `JUDGE_MAX_SOLUTION_CALL_TIMEOUT_MS` | `60000`                       | 单次调用超时硬上限（毫秒）                                                                                                                |
 | `JUDGE_DOCKER_HOST`                  | `unix:///var/run/docker.sock` | 宿主机标准 Docker daemon Unix socket 地址（仅允许 `unix://` 协议）                                                                        |
+| `JUDGE_TOKIO_WORKER_THREADS`         | `clamp(cpu_cores, 2, 4)`      | Tokio 异步 worker 线程数（正整数，默认按宿主机核数收敛在 `2–4` 之间，降低多线程 glibc arena 内存占用）                                  |
+| `JUDGE_TOKIO_MAX_BLOCKING_THREADS`   | `32`                          | Tokio `spawn_blocking` 最大阻塞线程数（正整数，避免默认 512 阻塞线程导致线程栈与分配器碎片膨胀）                                          |
 
 > 旧版 Redis 队列变量（`REDIS_URL`、`JUDGE_QUEUE`、`JUDGE_QUEUE_LAYOUT`、`RESULT_QUEUE`、`JUDGE_USER_CLAIM_*`）与 rootless Docker 检查变量（`JUDGE_REQUIRE_ISOLATED_DOCKER`）均已移除。
 

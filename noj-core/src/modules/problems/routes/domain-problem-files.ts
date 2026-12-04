@@ -16,6 +16,7 @@ import {
 import {
   listDraftOiFiles,
   loadOiDataFromDraft,
+  loadOiFileFromDraft,
 } from "../services/versioning/oi-draft.ts";
 import { validateOiDataPath } from "../services/oi-data.ts";
 import { parseOiArchive } from "../services/oi-archive.ts";
@@ -64,7 +65,7 @@ domainProblemFilesRouter.get(`${prefix}/file`, async (c) => {
     path = c.req.query("path");
   if (!path) throw new BadRequestError("缺少文件路径");
   validateOiDataPath(path);
-  const bytes = (await loadOiDataFromDraft(access.problem.id))[path];
+  const bytes = await loadOiFileFromDraft(access.problem.id, path);
   if (!bytes) throw new NotFoundError("文件不存在");
   if (c.req.query("download") === "1") {
     return new Response(bytes as BodyInit, {
@@ -145,7 +146,9 @@ domainProblemFilesRouter.post(`${prefix}/save`, async (c) => {
         form.file.size > MAX_SUPPORT_PACKAGE_SIZE
       ) throw new BadRequestError("请上传不超过 128 MiB 的 ZIP 题目包");
       entries =
-        (await parseOiArchive(new Uint8Array(await form.file.arrayBuffer())))
+        (await parseOiArchive(new Uint8Array(await form.file.arrayBuffer()), {
+          transfer: true,
+        }))
           .entries;
       for (
         const path of [
