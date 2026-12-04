@@ -502,4 +502,26 @@ export const BOOTSTRAP_CONFIG_DEFINITIONS: readonly SettingDefinition[] = [
     category: "auth",
     visible: false,
   },
+  {
+    key: "OI_ARCHIVE_WORKER_CONCURRENCY",
+    type: "integer",
+    description:
+      "OI 题包处理 Worker 最大并发数（可选，默认 2，有效范围 1-8，用于限制解压/重打包峰值内存）",
+    is_secret: false,
+    scope: "bootstrap",
+    envKey: "OI_ARCHIVE_WORKER_CONCURRENCY",
+    category: "other",
+    visible: false,
+  },
+  {
+    key: "NOJ_MAX_JSON_BODY_BYTES",
+    type: "integer",
+    description:
+      "非上传接口默认请求体大小上限（字节，可选，默认 10485760 即 10 MiB）",
+    is_secret: false,
+    scope: "bootstrap",
+    envKey: "NOJ_MAX_JSON_BODY_BYTES",
+    category: "other",
+    visible: false,
+  },
 ] as const;

@@ -394,8 +394,13 @@ services:
     # 资源上限（可用 env 覆盖）：防止单个服务 OOM 拖垮整机（评审 §5.2）
     mem_limit: "${NGINX_MEM_LIMIT:-256m}"
     image: nginx:1.27-alpine@sha256:62223d644fa234c3a1cc785ee14242ec47a77364226f1c811d2f669f96dc2ac8
-    # 避免多核宿主机上 `worker_processes auto` 启动过多闲置 worker 占用常驻内存
-    command: ["nginx", "-g", "worker_processes ${NGINX_WORKER_PROCESSES:-1}; daemon off;"]
+    # 避免多核宿主机上默认 `worker_processes auto` 启动过多闲置 worker 占用常驻内存；
+    # 官方镜像内置 /etc/nginx/nginx.conf 已声明 worker_processes，不能通过 `-g` 重复声明。
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        sed -i "s/^worker_processes.*/worker_processes ${NGINX_WORKER_PROCESSES:-1};/" /etc/nginx/nginx.conf &&
+        exec /docker-entrypoint.sh nginx -g "daemon off;"
     ports:
       # 默认映射到宿主机 8080，避免与外部 TLS 终止层（如宿主机 Nginx）的 80 冲突；
       # 若直接由云 LB 转发 80，可设置 NGINX_PORT=80。
