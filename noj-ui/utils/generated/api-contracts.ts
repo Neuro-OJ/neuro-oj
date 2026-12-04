@@ -325,3 +325,73 @@ export interface PracticeRatingLeaderboard {
   user_rank: number | null;
   user_rating: number | null;
 }
+
+// ── Contest Replay & Official Snapshots（赛后复盘闭环） ───────
+
+/** 竞赛赛制类型（与竞赛模块一致）。 */
+export type ContestReplayContestType =
+  | "kaggle"
+  | "oi"
+  | "ioi"
+  | "ioi_strict"
+  | "acm";
+
+/** 竞赛题目计分大类。 */
+export type ContestTimelineProblemKind = "ai" | "oi" | "objective";
+
+/** 正式成绩快照轻量元数据（用于赛后多版本切换）。 */
+export interface ContestRankingSnapshotMeta {
+  version: number;
+  note: string;
+  created_at: string;
+}
+
+/** 赛后提交时间轴中的赛题摘要。 */
+export interface ContestTimelineProblem {
+  id: string;
+  label: string;
+  title: string;
+  kind: ContestTimelineProblemKind;
+  /** 竞赛题目满分（×100 量纲） */
+  max_score: number;
+}
+
+/** 赛后提交时间轴中的参赛者摘要。 */
+export interface ContestTimelineParticipant {
+  user_id: string;
+  username: string;
+}
+
+/** 单条按 `receipt_sequence` 排序的赛后时间轴事件（不含源码与隐藏用例细节）。 */
+export interface ContestTimelineEvent {
+  receipt_sequence: string;
+  submission_id: string;
+  user_id: string;
+  username: string;
+  problem_id: string;
+  problem_label: string;
+  received_at: string;
+  /** 相对开赛时间的毫秒偏移 */
+  elapsed_ms: number;
+  state: "graded" | "pending" | "platform_error";
+  /** 换算为竞赛权重后的单题得分（×100 量纲）；未完成为 null */
+  score: number | null;
+  accepted: boolean;
+  verdict: string | null;
+  /** 本次提交是否刷新该选手在该题上的有效成绩 */
+  is_improvement: boolean;
+}
+
+/** `GET /api/v1/domains/:slug/contests/:id/timeline` 响应体。 */
+export interface ContestTimelineResponse {
+  contest_id: string;
+  type: ContestReplayContestType;
+  start_time: string;
+  end_time: string;
+  penalty_minutes: number;
+  total_events: number;
+  truncated: boolean;
+  problems: ContestTimelineProblem[];
+  participants: ContestTimelineParticipant[];
+  events: ContestTimelineEvent[];
+}

@@ -13,6 +13,7 @@ import * as byok from "./features/byok/index.ts";
 import * as checkin from "./features/checkin/index.ts";
 import * as contestAntiCheat from "./features/contest-anti-cheat/index.ts";
 import * as contestCommunitySilence from "./features/contest-community-silence/index.ts";
+import * as contestReplay from "./features/contest-replay/index.ts";
 import * as evaluationFeedback from "./features/evaluation-feedback/index.ts";
 import * as judgeNodes from "./features/judge-nodes/index.ts";
 import * as knowledge from "./features/knowledge/index.ts";
@@ -35,4 +36,5 @@ export const FEATURES: readonly FeatureDefinition[] = [
   artifactRetention.feature,
   contestAntiCheat.feature,
   contestCommunitySilence.feature,
+  contestReplay.feature,
 ];
