@@ -28,8 +28,10 @@ RUN test -f src/db/migrate-cli.ts \
     && deno cache --lock=deno.lock src/main.ts src/db/migrate-cli.ts
 
 EXPOSE 8001
+# 收缩 V8 年轻代 semi-space 与老生代上限，匹配网关轻量待机常驻需求
+ENV DENO_V8_FLAGS="--max-old-space-size=256,--max-semi-space-size=4"
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8001/health >/dev/null 2>&1 || exit 1
 
-CMD ["deno", "run", "-A", "src/main.ts"]
+CMD ["deno", "run", "-A", "--cached-only", "src/main.ts"]

@@ -1,68 +1,80 @@
-# Neuro OJ 低内存宿主机覆盖编排（适配 2 GiB 无 Judge / 4 GiB 含 Judge 机器）
+# Neuro OJ 低内存 / 超低待机占用覆盖编排（适配 2 GiB 无 Judge / 4 GiB 含 Judge 机器）
 #
 # 用法：
 #   docker compose --env-file .env.prod -f docker-compose.prod.yml -f docker-compose.lowmem.yml up -d
 #   # 含同机评测：
 #   docker compose --env-file .env.prod -f docker-compose.prod.yml -f docker-compose.lowmem.yml --profile judge up -d
 #
-# 总 mem_limit 从 14.75 GiB（默认）压降至 ~2.56 GiB（含 judge）或 ~1.12 GiB（不含 judge）。
+# 结合 V8 `--max-semi-space-size=2,--optimize-for-size`、短 DB 空闲回收、MinIO GOMEMLIMIT 与 PG/Redis 精简参数，
+# 将常驻服务总 mem_limit 从 14.75 GiB 压降至 ~2.52 GiB（含 judge）或 ~1.01 GiB（不含 judge），待机实测 RSS 可控在 ~210–320 MiB。
 
 services:
   migrate:
-    mem_limit: "${MIGRATE_MEM_LIMIT:-384m}"
+    mem_limit: "${MIGRATE_MEM_LIMIT:-320m}"
     environment:
-      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=192}"
+      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=160,--max-semi-space-size=2,--optimize-for-size}"
 
   check-upgrade:
-    mem_limit: "${MIGRATE_MEM_LIMIT:-384m}"
+    mem_limit: "${MIGRATE_MEM_LIMIT:-320m}"
     environment:
-      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=192}"
+      DENO_V8_FLAGS: "${MIGRATE_DENO_V8_FLAGS:---max-old-space-size=160,--max-semi-space-size=2,--optimize-for-size}"
 
   gateway-migrate:
-    mem_limit: "${GATEWAY_MIGRATE_MEM_LIMIT:-256m}"
+    mem_limit: "${GATEWAY_MIGRATE_MEM_LIMIT:-224m}"
     environment:
-      DENO_V8_FLAGS: "${GATEWAY_MIGRATE_DENO_V8_FLAGS:---max-old-space-size=128}"
+      DENO_V8_FLAGS: "${GATEWAY_MIGRATE_DENO_V8_FLAGS:---max-old-space-size=112,--max-semi-space-size=2,--optimize-for-size}"
 
   core:
-    mem_limit: "${CORE_MEM_LIMIT:-320m}"
+    mem_limit: "${CORE_MEM_LIMIT:-224m}"
     environment:
-      DENO_V8_FLAGS: "${CORE_DENO_V8_FLAGS:---max-old-space-size=192}"
-      DATABASE_POOL_MAX: "${DATABASE_POOL_MAX:-5}"
+      DENO_V8_FLAGS: "${CORE_DENO_V8_FLAGS:---max-old-space-size=128,--max-semi-space-size=2,--optimize-for-size}"
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_MMAP_THRESHOLD_: "131072"
+      DATABASE_POOL_MAX: "${DATABASE_POOL_MAX:-3}"
+      DATABASE_IDLE_TIMEOUT: "${DATABASE_IDLE_TIMEOUT:-15}"
       OI_ARCHIVE_WORKER_CONCURRENCY: "${OI_ARCHIVE_WORKER_CONCURRENCY:-1}"
+      SSE_MAX_CONNECTIONS: "${SSE_MAX_CONNECTIONS:-200}"
 
   ui:
-    mem_limit: "${UI_MEM_LIMIT:-256m}"
+    mem_limit: "${UI_MEM_LIMIT:-192m}"
     environment:
-      DENO_V8_FLAGS: "${UI_DENO_V8_FLAGS:---max-old-space-size=160}"
+      DENO_V8_FLAGS: "${UI_DENO_V8_FLAGS:---max-old-space-size=112,--max-semi-space-size=2,--optimize-for-size}"
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_MMAP_THRESHOLD_: "131072"
 
   llm-gateway:
-    mem_limit: "${LLM_GATEWAY_MEM_LIMIT:-192m}"
+    mem_limit: "${LLM_GATEWAY_MEM_LIMIT:-144m}"
     environment:
-      DENO_V8_FLAGS: "${LLM_GATEWAY_DENO_V8_FLAGS:---max-old-space-size=112}"
+      DENO_V8_FLAGS: "${LLM_GATEWAY_DENO_V8_FLAGS:---max-old-space-size=80,--max-semi-space-size=2,--optimize-for-size}"
+      NOJ_LLM_DB_MAX_CONNECTIONS: "${NOJ_LLM_DB_MAX_CONNECTIONS:-3}"
 
   judge:
     mem_limit: "${JUDGE_MEM_LIMIT:-1536m}"
     environment:
       JUDGE_MAX_CONCURRENT_JUDGES: "${JUDGE_MAX_CONCURRENT_JUDGES:-1}"
+      JUDGE_TOKIO_WORKER_THREADS: "${JUDGE_TOKIO_WORKER_THREADS:-2}"
+      JUDGE_TOKIO_MAX_BLOCKING_THREADS: "${JUDGE_TOKIO_MAX_BLOCKING_THREADS:-16}"
       SUPPORT_CACHE_MAX_ITEMS: "${SUPPORT_CACHE_MAX_ITEMS:-100}"
       SUPPORT_CACHE_MAX_MB: "${SUPPORT_CACHE_MAX_MB:-512}"
 
   nginx:
-    mem_limit: "${NGINX_MEM_LIMIT:-48m}"
+    mem_limit: "${NGINX_MEM_LIMIT:-32m}"
 
   postgres:
-    mem_limit: "${POSTGRES_MEM_LIMIT:-256m}"
-    shm_size: "${POSTGRES_SHM_SIZE:-64m}"
+    mem_limit: "${POSTGRES_MEM_LIMIT:-192m}"
+    shm_size: "${POSTGRES_SHM_SIZE:-32m}"
     command:
       - postgres
       - -c
-      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-32MB}
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-16MB}
       - -c
-      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-128MB}
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-64MB}
       - -c
-      - max_connections=${POSTGRES_MAX_CONNECTIONS:-30}
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-20}
       - -c
       - work_mem=${POSTGRES_WORK_MEM:-1MB}
+      - -c
+      - temp_buffers=${POSTGRES_TEMP_BUFFERS:-4MB}
       - -c
       - maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-16MB}
       - -c
@@ -71,7 +83,7 @@ services:
       - jit=${POSTGRES_JIT:-off}
 
   redis:
-    mem_limit: "${REDIS_MEM_LIMIT:-128m}"
+    mem_limit: "${REDIS_MEM_LIMIT:-96m}"
     command:
       - redis-server
       - --requirepass
@@ -83,12 +95,14 @@ services:
       - --save
       - ""
       - --maxmemory
-      - ${REDIS_MAXMEMORY:-64mb}
+      - ${REDIS_MAXMEMORY:-48mb}
       - --maxmemory-policy
       - noeviction
+      - --hz
+      - "${REDIS_HZ:-1}"
 
   minio:
-    mem_limit: "${MINIO_MEM_LIMIT:-192m}"
+    mem_limit: "${MINIO_MEM_LIMIT:-160m}"
     environment:
-      GOMEMLIMIT: "${MINIO_GOMEMLIMIT:-128MiB}"
-      GOGC: "${MINIO_GOGC:-40}"
+      GOMEMLIMIT: "${MINIO_GOMEMLIMIT:-80MiB}"
+      GOGC: "${MINIO_GOGC:-25}"

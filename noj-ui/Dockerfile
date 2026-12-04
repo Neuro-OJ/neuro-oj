@@ -64,6 +64,11 @@ COPY --from=builder --chown=noj:noj --chmod=755 /build/dist/noj-ui /app/noj-ui
 USER noj
 
 ENV PORT=3000
+# 限制 Debian glibc 多线程 malloc arena 数量，降低 Deno/V8 SSR 并发后的常驻内存碎片
+ENV MALLOC_ARENA_MAX=2 \
+    MALLOC_MMAP_THRESHOLD_=131072
+# 收缩 V8 年轻代 semi-space，降低 SSR 进程待机常驻 RSS
+ENV DENO_V8_FLAGS="--max-old-space-size=512,--max-semi-space-size=4"
 
 # 运行时默认时区（镜像基底为 UTC）。站内时间统一按北京时间展示；
 # 显式声明可消除「容器 UTC / 浏览器本地」的隐式差异，避免 SSR 与水合结果不一致。
