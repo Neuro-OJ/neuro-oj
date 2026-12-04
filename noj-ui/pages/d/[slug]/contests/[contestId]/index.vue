@@ -277,9 +277,24 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
               {{ contest.title }}
             </h1>
             <div class="flex flex-wrap items-center gap-2">
-              <UButton :to="`/d/${slug}/contests/${id}/ranking`" color="neutral" variant="outline" size="sm"
-                icon="i-lucide-trophy">
-                成绩榜
+              <UButton
+                :to="`/d/${slug}/contests/${id}/ranking${phase === 'ended' ? '?view=official' : ''}`"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-trophy"
+              >
+                {{ phase === 'ended' ? '正式成绩' : '成绩榜' }}
+              </UButton>
+              <UButton
+                v-if="phase === 'ended'"
+                :to="`/d/${slug}/contests/${id}/ranking?view=timeline`"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-history"
+              >
+                时间轴回放
               </UButton>
               <UButton v-if="contest.can_manage" :to="`/d/${slug}/contests/${id}/manage`" color="neutral"
                 variant="outline" size="sm" icon="i-lucide-settings-2">
@@ -571,6 +586,26 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
               <UButton :to="`/d/${slug}/contests`" color="neutral" variant="outline" icon="i-lucide-list"
                 class="justify-start">
                 全部比赛
+              </UButton>
+              <UButton
+                v-if="phase === 'ended'"
+                :to="`/d/${slug}/contests/${id}/ranking?view=official`"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-trophy"
+                class="justify-start"
+              >
+                正式成绩与版本切换
+              </UButton>
+              <UButton
+                v-if="phase === 'ended'"
+                :to="`/d/${slug}/contests/${id}/ranking?view=timeline`"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-history"
+                class="justify-start"
+              >
+                赛后时间轴回放
               </UButton>
               <UButton v-if="contest.can_manage" :to="`/d/${slug}/contests/${id}/manage`" color="neutral"
                 variant="outline" icon="i-lucide-settings-2" class="justify-start">

@@ -7,6 +7,7 @@ import type {
   KaggleRankingRow,
   Pagination,
 } from '~/utils/domain/contest/contest-types';
+import type { ContestRankingSnapshotMeta, ContestTimelineResponse } from '~/utils/generated/api-contracts';
 export interface DomainContest extends Contest {
   domain_id: string;
   revision: number;
@@ -22,7 +23,8 @@ export interface DomainContestRanking {
   data: KaggleRankingRow[];
   result_type?: 'official';
   view?: 'live' | 'frozen' | 'official';
-  snapshot?: { version: number; note: string; created_at: string };
+  snapshot?: ContestRankingSnapshotMeta;
+  snapshots?: ContestRankingSnapshotMeta[];
   frozen?: boolean;
 }
 /** 域比赛的授权和赛制裁剪由后端统一决定。 */
@@ -96,14 +98,24 @@ export function useDomainContests() {
       id: string,
       official = false,
       classroomId?: string,
+      version?: number,
     ) =>
       api.get<DomainContestRanking>(
         `${path(slug, id)}/${official ? 'final-ranking' : 'ranking'}`,
         {
-          query: { classroom_id: classroomId },
+          query: {
+            classroom_id: classroomId,
+            ...(official && version !== undefined ? { version } : {}),
+          },
           silent: true,
         },
       ),
+    /** 赛后提交时间轴回放（按 `receipt_sequence` 升序）。 */
+    timeline: (slug: string, id: string, limit?: number) =>
+      api.get<{ data: ContestTimelineResponse }>(`${path(slug, id)}/timeline`, {
+        query: limit !== undefined ? { limit } : undefined,
+        silent: true,
+      }),
     settlement: (slug: string, id: string) =>
       api.get<
         {

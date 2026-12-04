@@ -10,6 +10,35 @@
 
 ## [Unreleased]
 
+### 升级须知（破坏性）
+
+- **Gateway 密钥最小长度提升至 32 字符**：`NOJ_LLM_SERVICE_TOKEN` 与
+  `NOJ_LLM_STORE_KEY` 启动校验下限由 16 字符提升至 32 字符（256-bit 对称密钥基线），
+  低于该长度将拒绝启动；`noj-cli` 自动生成的 64 字符 hex 密钥不受影响（#833）。
+- **数据库迁移**：Core 新增 `0151`（为 `background_tasks`、`community_comments`、
+  `objective_submissions`、`problem_tags`、`sse_events`、`submissions` 补充高频查询复合/部分索引，#832）。
+
+### 新增
+
+- **赛后复盘闭环（正式成绩多版本切换与提交时间轴回放）**：`GET /api/v1/domains/:slug/contests/:id/final-ranking` 新增可选 `?version=<N>` 参数并下发轻量版本列表 `snapshots`，榜单页支持赛后切换查看任意已发布正式成绩版本；新增功能切片 `features/contest-replay/` 提供 `GET /api/v1/domains/:slug/contests/:id/timeline`（严格执行赛后门控、榜单可见性与跨赛事赛题保密保护，按 `receipt_sequence` 排序），前端新增交互式时间轴回放视图支持播放、倍速、步进、按赛题/刷新筛选与名次变化展示。
+- **极简 3+1 题目包结构与零脚本评测合成**：新增精简题目包形态，支持无自定义脚本场景下的自动评测合成，并在题包导出/打包链路补齐参考解防泄题门禁（#831）。
+- **后量子 TLS 传输层与安全基线加固**：`noj-judge` 切换至 `rustls` + `aws-lc-rs` +
+  `prefer-post-quantum`，HTTPS 外部 Agent 与支持包下载默认优先协商
+  `X25519MLKEM768` 混合后量子密钥交换；部署与安全文档补充 TLS 1.3 +
+  `X25519MLKEM768` 边缘反代与证书/SSH 轮换基线（#833）。
+- **低内存部署编排**：新增 `docker-compose.lowmem.yml`，面向小内存节点提供精简并发与常驻内存配置（#834、#835）。
+
+### 性能与资源优化
+
+- **全栈性能与常驻/峰值内存压降**：优化 Core / UI / Judge / Gateway 与 Nginx 编排的热路径查询、索引、连接池、流式归档与待机内存占用，显著降低空闲常驻与提交峰值内存（#832、#834、#835）。
+
+### 修复
+
+- **修复 OI Worker 槽位释放**：修复部分异常路径下 OI 评测 Worker 槽位未及时释放的问题（#835）。
+- **修复 HTTP Agent 镜像解耦、远程网关判定与回传竞态**：`NOJ_OFFICIAL_IMAGE_VERSION`
+  移除对 `NOJ_VERSION` 的隐式回退，存量稳定官方镜像自动归一化至当前运行时版本；远程平台节点不再被误判为内置节点下发内网 LLM 网关地址；租约原子代际完结并入结果落库事务头部防止迟到回传覆写新租约（#826）。
+- **固定 `noj-oi-cpp` 基础镜像摘要**：为 `noj-oi-cpp` 锁定基础镜像 digest、补充安全更新并纳入供应链门禁（#825）。
+
 ---
 
 ## [0.12.0] - 2026-11-29

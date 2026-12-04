@@ -109,12 +109,13 @@ export async function getDomainContestRanking(
   };
 }
 
-/** 正式快照读取遵循比赛榜单可见性，后续重测不改写已发布版本。 */
+/** 正式快照读取遵循比赛榜单可见性，支持按版本号切换，后续重测不改写已发布版本。 */
 export async function getDomainContestFinalRanking(
   slug: string,
   reference: string,
   actorId: string | null,
   classroomId?: string,
+  version?: number,
 ) {
   const access = await loadDomainContest(slug, reference, actorId);
   if (!access.organizer && access.contest.ranking_visibility === "hidden") {
@@ -124,8 +125,19 @@ export async function getDomainContestFinalRanking(
     !access.organizer && access.contest.ranking_visibility === "participants" &&
     !access.registered
   ) throw new ForbiddenError("仅参赛者可查看正式成绩");
-  const snapshot = await getLatestContestRankingSnapshot(access.contest.id);
-  if (!snapshot) throw new NotFoundError("尚未发布正式成绩");
+  const [snapshot, allSnapshots] = await Promise.all([
+    version === undefined
+      ? getLatestContestRankingSnapshot(access.contest.id)
+      : getContestRankingSnapshotByVersion(access.contest.id, version),
+    listContestRankingSnapshots(access.contest.id),
+  ]);
+  if (!snapshot) {
+    throw new NotFoundError(
+      version === undefined
+        ? "尚未发布正式成绩"
+        : `正式成绩第 ${version} 版不存在`,
+    );
+  }
   return {
     data: snapshot.rows as KaggleRankingRow[],
     ...await partitionClassroomRanking(
@@ -139,6 +151,11 @@ export async function getDomainContestFinalRanking(
       note: snapshot.note,
       created_at: snapshot.created_at,
     },
+    snapshots: allSnapshots.map((item) => ({
+      version: item.version,
+      note: item.note,
+      created_at: item.created_at,
+    })),
   };
 }
 
