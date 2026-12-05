@@ -172,3 +172,14 @@ export {
   userKnowledgeMastery,
   userKnowledgePlacements,
 } from "./knowledge.ts";
+
+// support
+export {
+  type SupportCitation,
+  type SupportExecutableActionKind,
+  supportFeedback,
+  supportKbArticles,
+  supportMessages,
+  type SupportSuggestedAction,
+  supportTickets,
+} from "./support.ts";

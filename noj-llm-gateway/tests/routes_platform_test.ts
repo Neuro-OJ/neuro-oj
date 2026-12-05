@@ -343,3 +343,58 @@ Deno.test("平台用量查询：purpose/since 参数校验与鉴权", async () =
   assertEquals(badSince.status, 400);
   assertEquals((await badSince.json()).error, "invalid_since");
 });
+
+Deno.test("平台调用：支持 support.chat 用途并按用途独立记账与查询", async () => {
+  const platformInserts: unknown[][] = [];
+  const { db, usageInserts } = createFakeDb(
+    await makeProvider(testConfig.storeKey),
+    {
+      alias: "platform.support",
+      platformInserts,
+    },
+  );
+  const app = newApp(db);
+  const upstream = upstreamOk();
+  const restore = stubFetch(upstream.impl);
+  try {
+    const res = await post(app, {
+      purpose: "support.chat",
+      model_alias: "platform.support",
+      messages: [
+        { role: "system", content: "你是 Neuro OJ 客服" },
+        { role: "user", content: "如何配置 BYOK？" },
+      ],
+      max_tokens: 256,
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+    });
+    assertEquals(res.status, 200);
+    const body = await res.json();
+    assert(typeof body.request_id === "string" && body.request_id.length > 0);
+    assertEquals(platformInserts.length, 1);
+    assertEquals(platformInserts[0]!.slice(-2).map(String), [
+      "platform",
+      "support.chat",
+    ]);
+  } finally {
+    restore();
+  }
+
+  usageInserts.push({
+    principal_type: "platform",
+    principal_id: "knowledge.tag",
+    prompt_tokens: 500,
+    completion_tokens: 100,
+    estimated_cost: 99,
+  });
+  const usageRes = await app.request(
+    "/internal/platform-usage?purpose=support.chat&since=2026-11-01T00:00:00Z",
+    { headers: AUTH },
+  );
+  assertEquals(usageRes.status, 200);
+  const usageBody = await usageRes.json();
+  assertEquals(usageBody.purpose, "support.chat");
+  assertEquals(usageBody.requests, 1);
+  assertEquals(usageBody.input_tokens, 100);
+  assertEquals(usageBody.output_tokens, 20);
+});

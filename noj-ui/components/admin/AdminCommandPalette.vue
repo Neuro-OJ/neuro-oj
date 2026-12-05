@@ -46,6 +46,7 @@ const allItems: PaletteItem[] = [
 
   // 社区与风控
   { id: "comm", label: "社区管理", to: "/admin/community", icon: "i-lucide-messages-square", group: "社区与风控", keywords: ["shequ", "community", "post", "comment"] },
+  { id: "support", label: "客服工单", to: "/admin/support", icon: "i-lucide-headset", group: "社区与风控", keywords: ["kefu", "support", "gongdan", "ticket", "faq", "shensu"] },
   { id: "reports", label: "举报中心", to: "/admin/reports", icon: "i-lucide-flag", group: "社区与风控", keywords: ["jubao", "report", "violation"] },
   { id: "announce", label: "全站公告", to: "/admin/announcements", icon: "i-lucide-megaphone", group: "社区与风控", keywords: ["gonggao", "announcement", "notice"] },
 

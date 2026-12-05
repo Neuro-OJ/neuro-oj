@@ -23,12 +23,15 @@ const PLATFORM_COMPLETION_TIMEOUT_MS = 60_000;
 /** 与网关保持一致的最大输出 token 上限。 */
 export const PLATFORM_MAX_OUTPUT_TOKENS = 1024;
 
-/** 第一版支持的平台调用用途白名单（与网关一致）。 */
-export const PLATFORM_PURPOSES = ["knowledge.tag"] as const;
+/** 支持的平台调用用途白名单（与网关一致）。 */
+export const PLATFORM_PURPOSES = ["knowledge.tag", "support.chat"] as const;
 export type PlatformPurpose = typeof PLATFORM_PURPOSES[number];
 
 /** 知识图谱打标模型别名（运维文档约定，需在网关管理端配置）。 */
 export const KNOWLEDGE_TAG_MODEL_ALIAS = "platform.tagger";
+
+/** AI 客服模型别名（运维文档约定，需在网关管理端配置）。 */
+export const SUPPORT_CHAT_MODEL_ALIAS = "platform.support";
 
 /** 平台调用错误码（由网关返回，客户端原样透传）。 */
 export type PlatformCompletionErrorCode =
@@ -96,6 +99,8 @@ export interface PlatformCompletionResult {
   usage: PlatformCompletionUsage;
   /** 网关估算成本（整数，单位与网关 Provider 单价一致）。 */
   cost: number;
+  /** 网关请求 ID（便于审计追踪）。 */
+  request_id?: string;
 }
 
 /** 按用途的累计用量。 */
@@ -218,6 +223,7 @@ export async function platformCompletion(
     model: string;
     usage?: Partial<PlatformCompletionUsage>;
     cost?: number;
+    request_id?: string;
   }>("/internal/platform-completions", {
     method: "POST",
     body: JSON.stringify({
@@ -242,6 +248,9 @@ export async function platformCompletion(
       cached_input_tokens: Number(body.usage?.cached_input_tokens ?? 0),
     },
     cost: Number(body.cost ?? 0),
+    ...(typeof body.request_id === "string"
+      ? { request_id: body.request_id }
+      : {}),
   };
 }
 

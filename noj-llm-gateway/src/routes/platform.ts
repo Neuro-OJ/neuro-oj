@@ -46,12 +46,15 @@ import {
   readUpstreamBodyWithLimit,
 } from "./llm.ts";
 
-/** 平台调用用途白名单（第一版仅知识图谱打标）。 */
-export const PLATFORM_PURPOSES = ["knowledge.tag"] as const;
+/** 平台调用用途白名单（知识图谱打标、AI 客服对话）。 */
+export const PLATFORM_PURPOSES = ["knowledge.tag", "support.chat"] as const;
 export type PlatformPurpose = typeof PLATFORM_PURPOSES[number];
 
 /** 知识图谱打标模型别名（运维文档约定）。 */
 export const KNOWLEDGE_TAG_MODEL_ALIAS = "platform.tagger";
+
+/** AI 客服模型别名（运维文档约定）。 */
+export const SUPPORT_CHAT_MODEL_ALIAS = "platform.support";
 
 /** 平台调用允许的最大输出 token（上限，防止误配置导致高额输出）。 */
 export const PLATFORM_MAX_OUTPUT_TOKENS = 1024;

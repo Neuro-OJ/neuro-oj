@@ -34,6 +34,7 @@ export function workspaceSettingsNavigation(domain: WorkspaceDetail): WorkspaceS
     ...(can('domain:settings')
       ? [
         { label: '公告管理', to: base + '/announcements', icon: 'i-lucide-megaphone', group: '内容' as const },
+        { label: '客服工单', to: base + '/support', icon: 'i-lucide-headset', group: '内容' as const },
       ]
       : []),
     ...(can('llm:manage')

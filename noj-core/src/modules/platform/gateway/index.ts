@@ -93,7 +93,7 @@ export type {
   LlmModelAliasInput,
   ResolvedLlmModels,
 } from "./services/llm-model-aliases.ts";
-// 迁移期：供 src/features/knowledge 使用（平台身份模型调用与按用途用量查询）。
+// 迁移期：供 src/features/knowledge 与 support 使用（平台身份模型调用与按用途用量查询）。
 export {
   KNOWLEDGE_TAG_MODEL_ALIAS,
   mapPlatformCompletionError,
@@ -102,6 +102,7 @@ export {
   platformCompletion,
   PlatformCompletionError,
   queryPlatformUsage,
+  SUPPORT_CHAT_MODEL_ALIAS,
 } from "./services/platform-completions.ts";
 export type {
   PlatformChatMessage,

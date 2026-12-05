@@ -86,7 +86,12 @@ export type AuditAction =
   | "legal.data_request_update"
   | "background_task.retry"
   | "knowledge.mapping.update"
-  | "knowledge.difficulty.pass_ratio";
+  | "knowledge.difficulty.pass_ratio"
+  | "support.ticket_update"
+  | "support.ticket_reply"
+  | "support.kb_upsert"
+  | "support.kb_delete"
+  | "support.kb_sync_docs";
 
 export type AuditDetail = {
   action: AuditAction;

@@ -12,11 +12,13 @@ import {
 } from "../../../../../shared/base/errors.ts";
 import type { LoginInput, UserResponse } from "../../types/auth.ts";
 import { isBannedIp } from "../../../../../shared/security/cidr.ts";
+import { signSupportAppealToken } from "../../../../../shared/security/appeal-token.ts";
 import { getBannedRanges } from "../banlist.ts";
 import { toUserResponse } from "./auth-register.ts";
 
 /** 用户最近一条活跃封禁记录（unbanned_at IS NULL）。 */
 export interface ActiveUserBan {
+  id?: string;
   reason: string;
   banned_until: string | null;
   scope: string;
@@ -30,6 +32,7 @@ export async function getActiveUserBan(
   userId: string,
 ): Promise<ActiveUserBan | null> {
   const rows = await getDb().select({
+    id: userBans.id,
     reason: userBans.reason,
     banned_until: userBans.banned_until,
     scope: userBans.scope,
@@ -57,11 +60,15 @@ export function isLoginBlockedByBan(ban: ActiveUserBan | null): boolean {
  *
  * @throws {ForbiddenError} 账号处于生效中的平台封禁
  */
-export function assertLoginNotBanned(ban: ActiveUserBan | null): void {
+export function assertLoginNotBanned(
+  ban: ActiveUserBan | null,
+  appealChallenge?: string,
+): void {
   if (!ban || !isLoginBlockedByBan(ban)) return;
   throw new ForbiddenError("账号已被封禁", "USER_BANNED", {
     reason: ban.reason,
     until: ban.banned_until,
+    ...(appealChallenge ? { appeal_challenge: appealChallenge } : {}),
   });
 }
 
@@ -162,7 +169,11 @@ export async function loginUser(
         login: input.login,
       },
     );
-    assertLoginNotBanned(activeBan);
+    const appealChallenge = activeBan?.id
+      ? await signSupportAppealToken({ sub: user.id, ban_id: activeBan.id })
+        .catch(() => undefined)
+      : undefined;
+    assertLoginNotBanned(activeBan, appealChallenge);
   }
 
   // TFA 二次验证：已启用用户必须提供 TOTP 或恢复码。

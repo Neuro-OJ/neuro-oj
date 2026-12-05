@@ -67,6 +67,7 @@ const navGroups: NavGroup[] = [
   {
     label: '社区与风控',
     items: [
+      { label: '客服工单', to: '/admin/support', icon: 'i-lucide-headset' },
       { label: '举报中心', to: '/admin/reports', icon: 'i-lucide-flag' },
       { label: '实例公告', to: '/admin/announcements', icon: 'i-lucide-megaphone' },
     ],
