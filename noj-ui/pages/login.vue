@@ -11,12 +11,27 @@
   >
     <!-- 注册成功/密码重置成功 banner -->
     <template #banner-success>
-      <ToastBanner :visible="!!registeredMsg" color="success" icon="i-lucide-check-circle" :message="registeredMsg" @close="registeredMsg = ''" />
+      <ToastBanner :visible="!!registeredMsg" color="success" icon="i-lucide-check-circle" :message="registeredMsg"
+        @close="registeredMsg = ''" />
     </template>
 
     <!-- 被封禁 banner -->
     <template #banner-info>
-      <ToastBanner :visible="!!bannedMsg" color="error" icon="i-lucide-ban" :message="bannedMsg" @close="bannedMsg = ''" />
+      <div v-if="bannedMsg" class="space-y-2">
+        <ToastBanner :visible="!!bannedMsg" color="error" icon="i-lucide-ban" :message="bannedMsg"
+          @close="bannedMsg = ''" />
+        <UButton
+          v-if="appealChallenge"
+          color="warning"
+          variant="soft"
+          size="xs"
+          block
+          icon="i-lucide-headset"
+          @click="appealDrawerOpen = true"
+        >
+          对此封禁有疑问？联系 AI 客服发起申诉
+        </UButton>
+      </div>
     </template>
 
     <AuthTextInput
@@ -78,7 +93,8 @@
         {{ t('auth.noAccount') }} <NuxtLink to="/register" class="text-primary no-underline font-semibold hover:underline">{{ t('auth.registerNow') }}</NuxtLink>
       </p>
       <p>
-        <NuxtLink to="/forgot-password" class="text-primary no-underline font-semibold hover:underline">{{ t('auth.forgotPassword') }}</NuxtLink>
+        <NuxtLink to="/forgot-password"
+          class="text-primary no-underline font-semibold hover:underline">{{ t('auth.forgotPassword') }}</NuxtLink>
       </p>
     </template>
   </AuthFormCard>
@@ -125,7 +141,21 @@
   >
     <!-- 被封禁 banner -->
     <template #banner-info>
-      <ToastBanner :visible="!!bannedMsg" color="error" icon="i-lucide-ban" :message="bannedMsg" @close="bannedMsg = ''" />
+      <div v-if="bannedMsg" class="space-y-2">
+        <ToastBanner :visible="!!bannedMsg" color="error" icon="i-lucide-ban" :message="bannedMsg"
+          @close="bannedMsg = ''" />
+        <UButton
+          v-if="appealChallenge"
+          color="warning"
+          variant="soft"
+          size="xs"
+          block
+          icon="i-lucide-headset"
+          @click="appealDrawerOpen = true"
+        >
+          对此封禁有疑问？联系 AI 客服发起申诉
+        </UButton>
+      </div>
     </template>
 
     <div class="rounded-md bg-page border border-border px-4 py-3">
@@ -246,223 +276,229 @@
       </UButton>
     </template>
   </AuthFormCard>
+
+  <SupportAppealDrawer
+    v-if="appealChallenge"
+    v-model:open="appealDrawerOpen"
+    :appeal-token="appealChallenge"
+  />
 </template>
 
 <script setup lang="ts">
-import { extractApiError } from "~/utils/server/apiError"
-import { safeAuthRedirect } from "~/utils/auth/authRedirect"
-import { postLoginDestination } from "~/utils/domain/workspace/workspace"
-import {
-  assertRecoveryCodeFileSize,
-  parseRecoveryCodesFile,
-} from "~/utils/auth/recoveryCodes"
+import SupportAppealDrawer from '~/components/support/SupportAppealDrawer.vue';
+import { extractApiError } from '~/utils/server/apiError';
+import { safeAuthRedirect } from '~/utils/auth/authRedirect';
+import { postLoginDestination } from '~/utils/domain/workspace/workspace';
+import { assertRecoveryCodeFileSize, parseRecoveryCodesFile } from '~/utils/auth/recoveryCodes';
 
-definePageMeta({ layout: "auth" })
+definePageMeta({ layout: 'auth' });
 
-const router = useRouter()
-const auth = useAuth()
-const route = useRoute()
-const workspaces = useWorkspaceApi()
-const { t } = useI18n()
-const { error, setError, clearError } = useFormError()
+const router = useRouter();
+const auth = useAuth();
+const route = useRoute();
+const workspaces = useWorkspaceApi();
+const { t } = useI18n();
+const { error, setError, clearError } = useFormError();
 
-const form = reactive({ login: "", password: "", code: "", remember: false })
-const loading = ref(false)
-const tfaRequired = ref(false)
-const recoveryMode = ref(false)
-const recoveryCodeFileInput = ref<HTMLInputElement | null>(null)
-const recoveryFileCodes = ref<string[]>([])
-const recoveryFileError = ref("")
-const oauthProviders = ref<Array<{ id: string; name: string }>>([])
-const oauthLoading = ref(false)
+const form = reactive({ login: '', password: '', code: '', remember: false });
+const loading = ref(false);
+const tfaRequired = ref(false);
+const recoveryMode = ref(false);
+const recoveryCodeFileInput = ref<HTMLInputElement | null>(null);
+const recoveryFileCodes = ref<string[]>([]);
+const recoveryFileError = ref('');
+const oauthProviders = ref<Array<{ id: string; name: string }>>([]);
+const oauthLoading = ref(false);
 /** 新账号走第三方登录但未同意条款时，展示"去注册页同意"的可行动指引。 */
-const legalConsentRequired = ref(false)
+const legalConsentRequired = ref(false);
 
 onMounted(async () => {
   if (route.query.oauth_error) {
-    if (route.query.oauth_error === "legal_consent_required") {
+    if (route.query.oauth_error === 'legal_consent_required') {
       // 不折叠成"稍后重试"：这是可自救的合规门槛，反复重试永远不会成功。
-      legalConsentRequired.value = true
-    } else if (route.query.oauth_error === "user_banned") {
+      legalConsentRequired.value = true;
+    } else if (route.query.oauth_error === 'user_banned') {
       // 与密码登录同口径（常驻封禁横幅）：封禁不是重试能解决的，提示联系管理员；
       // 原因与期限不经 URL 传递
-      bannedMsg.value = "账号已被封禁，请联系管理员。"
+      bannedMsg.value = '账号已被封禁，请联系管理员。';
     } else {
-      setError(route.query.oauth_error === "state_invalid"
-        ? "第三方登录请求已失效，请重新尝试"
-        : "第三方登录失败，请稍后重试")
+      setError(
+        route.query.oauth_error === 'state_invalid' ? '第三方登录请求已失效，请重新尝试' : '第三方登录失败，请稍后重试',
+      );
     }
   }
   try {
-    oauthProviders.value = await auth.getOAuthProviders()
+    oauthProviders.value = await auth.getOAuthProviders();
   } catch {
-    oauthProviders.value = []
+    oauthProviders.value = [];
   }
-})
+});
 
 function startOAuth(provider: string) {
-  oauthLoading.value = true
-  window.location.assign(`/api/v1/auth/oauth/${encodeURIComponent(provider)}`)
+  oauthLoading.value = true;
+  window.location.assign(`/api/v1/auth/oauth/${encodeURIComponent(provider)}`);
 }
 
 // 注册成功后的提示
-const registeredMsg = ref("")
-const bannedMsg = ref("")
-if (route.query.registered === "1") {
-  registeredMsg.value = "注册成功，请登录"
-} else if (route.query.reset === "1") {
+const registeredMsg = ref('');
+const bannedMsg = ref('');
+const appealChallenge = ref('');
+const appealDrawerOpen = ref(false);
+if (route.query.registered === '1') {
+  registeredMsg.value = '注册成功，请登录';
+} else if (route.query.reset === '1') {
   // issue #49：密码重置成功 banner
-  registeredMsg.value = "密码重置成功，请登录"
+  registeredMsg.value = '密码重置成功，请登录';
 }
 
 const fieldErrors = reactive({
-  login: "",
-  password: "",
-  code: "",
-})
+  login: '',
+  password: '',
+  code: '',
+});
 
 function selectRecoveryCode(code: string) {
-  form.code = code
-  fieldErrors.code = ""
-  recoveryFileError.value = ""
+  form.code = code;
+  fieldErrors.code = '';
+  recoveryFileError.value = '';
 }
 
 function resetTfaStep() {
-  form.code = ""
-  fieldErrors.code = ""
-  recoveryMode.value = false
-  recoveryFileCodes.value = []
-  recoveryFileError.value = ""
-  clearError()
+  form.code = '';
+  fieldErrors.code = '';
+  recoveryMode.value = false;
+  recoveryFileCodes.value = [];
+  recoveryFileError.value = '';
+  clearError();
 }
 
 function enterRecoveryMode() {
-  form.code = ""
-  fieldErrors.code = ""
-  recoveryFileCodes.value = []
-  recoveryFileError.value = ""
-  recoveryMode.value = true
-  clearError()
+  form.code = '';
+  fieldErrors.code = '';
+  recoveryFileCodes.value = [];
+  recoveryFileError.value = '';
+  recoveryMode.value = true;
+  clearError();
 }
 
 function useTotpMode() {
-  form.code = ""
-  fieldErrors.code = ""
-  recoveryFileCodes.value = []
-  recoveryFileError.value = ""
-  recoveryMode.value = false
-  clearError()
+  form.code = '';
+  fieldErrors.code = '';
+  recoveryFileCodes.value = [];
+  recoveryFileError.value = '';
+  recoveryMode.value = false;
+  clearError();
 }
 
 function returnToLoginStep() {
-  resetTfaStep()
-  tfaRequired.value = false
+  resetTfaStep();
+  tfaRequired.value = false;
 }
 
 async function handleRecoveryCodeFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  recoveryFileError.value = ""
-  if (!file) return
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  recoveryFileError.value = '';
+  if (!file) return;
 
   try {
-    assertRecoveryCodeFileSize(file.size)
-    recoveryFileCodes.value = parseRecoveryCodesFile(await file.text())
+    assertRecoveryCodeFileSize(file.size);
+    recoveryFileCodes.value = parseRecoveryCodesFile(await file.text());
   } catch (err: unknown) {
-    recoveryFileCodes.value = []
-    recoveryFileError.value = err instanceof Error
-      ? err.message
-      : "恢复码文件读取失败，请检查文件内容"
+    recoveryFileCodes.value = [];
+    recoveryFileError.value = err instanceof Error ? err.message : '恢复码文件读取失败，请检查文件内容';
   } finally {
     // 清空 input，允许用户再次选择同一个文件。
-    input.value = ""
+    input.value = '';
   }
 }
 
 function validate(): boolean {
-  let valid = true
-  fieldErrors.login = ""
-  fieldErrors.password = ""
-  fieldErrors.code = ""
+  let valid = true;
+  fieldErrors.login = '';
+  fieldErrors.password = '';
+  fieldErrors.code = '';
 
   if (tfaRequired.value) {
     if (!form.code.trim()) {
-      fieldErrors.code = recoveryMode.value ? "请输入恢复码" : "请输入6位验证码"
-      valid = false
+      fieldErrors.code = recoveryMode.value ? '请输入恢复码' : '请输入6位验证码';
+      valid = false;
     }
   } else {
     if (!form.login.trim()) {
-      fieldErrors.login = "请输入用户名或邮箱"
-      valid = false
+      fieldErrors.login = '请输入用户名或邮箱';
+      valid = false;
     }
 
     if (!form.password) {
-      fieldErrors.password = "请输入密码"
-      valid = false
+      fieldErrors.password = '请输入密码';
+      valid = false;
     }
   }
 
   if (tfaRequired.value && !form.code.trim()) {
-    fieldErrors.code = "请输入验证码或恢复码"
-    valid = false
+    fieldErrors.code = '请输入验证码或恢复码';
+    valid = false;
   }
 
-  return valid
+  return valid;
 }
 
 async function handleLogin() {
-  if (!validate()) return
+  if (!validate()) return;
 
-  loading.value = true
+  loading.value = true;
   try {
     const { user: loggedInUser } = await auth.login(
       form.login.trim(),
       form.password,
       tfaRequired.value ? form.code.trim() : undefined,
       form.remember,
-    )
+    );
     // issue #75：临时引导管理员首次登录必须改密
     if (loggedInUser?.must_change_password === true) {
-      router.replace("/change-password")
+      router.replace('/change-password');
     } else {
-      let destination = safeAuthRedirect(route.query.redirect, "")
+      let destination = safeAuthRedirect(route.query.redirect, '');
       if (!destination) {
-        const results = await Promise.allSettled([workspaces.instance(), workspaces.list(true)])
-        const policy = results[0]; const available = results[1]
-        const authenticated = policy.status === "fulfilled" && policy.value.data.access === "authenticated"
-        const defaultSlug = policy.status === "fulfilled" ? policy.value.data.default_domain_slug : null
+        const results = await Promise.allSettled([workspaces.instance(), workspaces.list(true)]);
+        const policy = results[0];
+        const available = results[1];
+        const authenticated = policy.status === 'fulfilled' && policy.value.data.access === 'authenticated';
+        const defaultSlug = policy.status === 'fulfilled' ? policy.value.data.default_domain_slug : null;
         destination = authenticated
-          ? postLoginDestination(available.status === "fulfilled" ? available.value.data : [], defaultSlug)
-          : "/"
+          ? postLoginDestination(available.status === 'fulfilled' ? available.value.data : [], defaultSlug)
+          : '/';
       }
-      router.replace(destination)
+      router.replace(destination);
     }
   } catch (e: any) {
     // ban-status-endpoint：被封用户直接 inline 显示 banner，不用 URL 跳转
-    if (e.data?.code === "USER_BANNED") {
-      const reason = e.data.reason || "";
-      const until = e.data.until || "";
+    if (e.data?.code === 'USER_BANNED') {
+      const reason = e.data.reason || '';
+      const until = e.data.until || '';
+      appealChallenge.value = typeof e.data.appeal_challenge === 'string' ? e.data.appeal_challenge : '';
       bannedMsg.value = until
-        ? `账号已被封禁至 ${until}。${reason ? `原因：${reason}。` : ""}请联系管理员。`
-        : `账号已被封禁。${reason ? `原因：${reason}。` : ""}请联系管理员。`;
+        ? `账号已被封禁至 ${until}。${reason ? `原因：${reason}。` : ''}请联系管理员。`
+        : `账号已被封禁。${reason ? `原因：${reason}。` : ''}请联系管理员。`;
       return;
     }
     // TFA：密码已通过，提示输入第二步验证码
-    if (e.data?.code === "TFA_REQUIRED") {
-      resetTfaStep()
-      tfaRequired.value = true
-      clearError()
+    if (e.data?.code === 'TFA_REQUIRED') {
+      resetTfaStep();
+      tfaRequired.value = true;
+      clearError();
       return;
     }
     // TFA 验证码/恢复码错误：不再误报为“用户名和密码错误”
-    if (e.data?.code === "TFA_INVALID") {
-      fieldErrors.code = "验证码输入错误，请重新输入"
-      clearError()
+    if (e.data?.code === 'TFA_INVALID') {
+      fieldErrors.code = '验证码输入错误，请重新输入';
+      clearError();
       return;
     }
-    setError(extractApiError(e).message)
+    setError(extractApiError(e).message);
   } finally {
-    loading.value = false
+    loading.value = false;
   }
 }
 </script>

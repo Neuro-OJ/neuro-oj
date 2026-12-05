@@ -87,6 +87,10 @@ const ROUTES: BreadcrumbRoute[] = [
     trail: [{ param: 'slug' }, { key: 'breadcrumb.settings', to: '/d/:slug/settings' }, { key: 'announcement.title' }],
   },
   {
+    pattern: '/d/:slug/settings/support',
+    trail: [{ param: 'slug' }, { key: 'breadcrumb.settings', to: '/d/:slug/settings' }, { key: 'breadcrumb.support' }],
+  },
+  {
     pattern: '/d/:slug/settings/access',
     trail: [{ param: 'slug' }, { key: 'breadcrumb.settings', to: '/d/:slug/settings' }, { key: 'breadcrumb.access' }],
   },

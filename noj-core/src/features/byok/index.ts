@@ -12,4 +12,10 @@ export const feature = defineFeature({
   router: byokRouter,
 });
 
-export type { ByokState, ByokTestResult } from "./service.ts";
+export {
+  type ByokState,
+  type ByokTestResult,
+  readByok,
+  removeByok,
+  testByok,
+} from "./service.ts";

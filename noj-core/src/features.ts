@@ -18,6 +18,7 @@ import * as judgeNodes from "./features/judge-nodes/index.ts";
 import * as knowledge from "./features/knowledge/index.ts";
 import * as legal from "./features/legal/index.ts";
 import * as practiceRating from "./features/practice-rating/index.ts";
+import * as support from "./features/support/index.ts";
 import * as tags from "./features/tags/index.ts";
 import * as trainings from "./features/trainings/index.ts";
 
@@ -35,4 +36,5 @@ export const FEATURES: readonly FeatureDefinition[] = [
   artifactRetention.feature,
   contestAntiCheat.feature,
   contestCommunitySilence.feature,
+  support.feature,
 ];

@@ -47,6 +47,7 @@ export type SettingCategory =
   | "llm"
   | "legal"
   | "knowledge"
+  | "support"
   | "other";
 
 /** 配置项元数据（统一注册表条目） */
@@ -1026,6 +1027,53 @@ export const CONFIG_DEFINITIONS: readonly SettingDefinition[] = [
     envFallback: "KNOWLEDGE_AI_OFFPEAK_WINDOW",
     category: "knowledge",
     valueSchema: "knowledge_offpeak_window",
+    scope: "runtime",
+  },
+  // ── support（AI 客服与人工工单）──────────────────────────────
+  {
+    key: "support_enabled",
+    type: "boolean",
+    default: true,
+    description:
+      "客服与工单中心总开关（关闭后 /api/v1/support/* 返回 404 SUPPORT_DISABLED）",
+    is_secret: false,
+    envFallback: "SUPPORT_ENABLED",
+    category: "support",
+    scope: "runtime",
+  },
+  {
+    key: "support_ai_enabled",
+    type: "boolean",
+    default: false,
+    description:
+      "AI 客服自动接待开关（默认关闭；开启前需在网关配置模型别名 platform.support，关闭时自动降级为文档检索与人工工单）",
+    is_secret: false,
+    envFallback: "SUPPORT_AI_ENABLED",
+    category: "support",
+    scope: "runtime",
+  },
+  {
+    key: "support_ai_monthly_token_budget",
+    type: "integer",
+    default: 2000000,
+    description:
+      "AI 客服每月 token 预算（输入+输出合计，按自然月）：达到预算后自动降级为文档检索与人工工单；0 表示暂停 AI 调用",
+    is_secret: false,
+    envFallback: "SUPPORT_AI_MONTHLY_TOKEN_BUDGET",
+    category: "support",
+    min: 0,
+    scope: "runtime",
+  },
+  {
+    key: "support_contest_ai_policy",
+    type: "string",
+    default: "restrict",
+    description:
+      "保密竞赛静默期 AI 客服策略：restrict=仅答平台规则与系统故障（禁答题目/代码）；disable=静默期暂停 AI 回复仅保留文档检索与人工工单",
+    is_secret: false,
+    envFallback: "SUPPORT_CONTEST_AI_POLICY",
+    category: "support",
+    choices: ["restrict", "disable"] as const,
     scope: "runtime",
   },
   // 及格线、掌握题数等配置随使用它们的阶段（P2–P3）登记；只登记不消费的

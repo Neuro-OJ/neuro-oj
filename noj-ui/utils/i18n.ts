@@ -32,6 +32,7 @@ export const messages: Record<string, string> = {
   'breadcrumb.notifications': '通知',
   'breadcrumb.reportDetail': '举报详情',
   'breadcrumb.settings': '设置',
+  'breadcrumb.support': '客服工单',
   'breadcrumb.access': '访问控制',
   'breadcrumb.invitations': '成员邀请',
   'breadcrumb.limits': '空间额度',

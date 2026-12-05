@@ -162,10 +162,10 @@ export function createFakeDb(
     // 平台用量聚合（GET /internal/platform-usage）：按本测试已写入的平台记账行累计。
     // 必须先于 INSERT INTO llm_usage 判断，因为该 INSERT 也包含 principal_type 列。
     if (sql.includes("principal_type='platform'")) {
-      // 查询按 domain + purpose + since 过滤；测试数据均为同一域与同一 purpose，
-      // 这里只按平台主体筛选（年份判断避免把无 created_at 的种子行排除）。
+      const requestedPurpose = typeof values[1] === "string" ? values[1] : null;
       const platformRows = usageInserts.filter((row) =>
-        row.principal_type === "platform"
+        row.principal_type === "platform" &&
+        (requestedPurpose === null || row.principal_id === requestedPurpose)
       );
       const sum = (key: string) =>
         String(

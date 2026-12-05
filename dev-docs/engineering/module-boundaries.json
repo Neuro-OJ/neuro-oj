@@ -152,6 +152,7 @@
       "search.ts": "read-models",
       "submission-annotations.ts": "education",
       "submission.ts": "evaluations",
+      "support.ts": "platform",
       "system.ts": "platform",
       "workspace-invitations.ts": "access",
       "workspace-storage.ts": "assets",

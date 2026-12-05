@@ -2,6 +2,7 @@
 import BanBanner from '~/components/layout/BanBanner.vue';
 import BreadcrumbNav from '~/components/layout/BreadcrumbNav.vue';
 import LegalConsentModal from '~/components/legal/LegalConsentModal.vue';
+import SupportWidget from '~/components/support/SupportWidget.vue';
 import { useBanStatus } from '~/composables/useBanStatus';
 import { collectPendingConsents } from '~/utils/auth/legalConsent';
 
@@ -48,5 +49,8 @@ onUnmounted(() => {
     <FooterBar />
     <DomainCommandPalette />
     <LegalConsentModal v-if="pendingConsents.length > 0" :pending="pendingConsents" />
+    <ClientOnly>
+      <SupportWidget />
+    </ClientOnly>
   </div>
 </template>

@@ -102,7 +102,7 @@ export type {
   UserLlmProviderInput,
   UserLlmProviderView,
 } from "./gateway/index.ts";
-// 迁移期：供 src/features/knowledge 与 evaluation-feedback 使用（平台身份模型调用与评测 LLM 汇总）。
+// 迁移期：供 src/features/knowledge、support 与 evaluation-feedback 使用（平台身份模型调用与评测 LLM 汇总）。
 export {
   getSubmissionLlmSummary,
   KNOWLEDGE_TAG_MODEL_ALIAS,
@@ -113,6 +113,7 @@ export {
   platformCompletion,
   PlatformCompletionError,
   queryPlatformUsage,
+  SUPPORT_CHAT_MODEL_ALIAS,
 } from "./gateway/index.ts";
 export type {
   LlmModelBreakdown,

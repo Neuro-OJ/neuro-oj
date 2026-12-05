@@ -25,6 +25,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   judge: '评测资源限制',
   llm: 'LLM',
   knowledge: '知识图谱',
+  support: 'AI 客服与工单',
   other: '其他',
 };
 
