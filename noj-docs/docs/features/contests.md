@@ -190,7 +190,7 @@ Settlement）**阶段：
 | 删除的无域路由 | 8 条只读（列表、详情、赛题、单题、实时榜、正式榜、我的提交、答疑）+ 5 条写入 + SSE `/contests/:id/events` |
 | 第一方调用方迁移 | E2E 37 处改走域路径；后台两处读接口改走 `GET /api/v1/admin/contest/contests/:id`（该管理端接口已在 0.11.0 之后删除，统一走域入口） |
 | 删除的死代码 | 旧编辑器页 `pages/editor/[id].vue` 及其专用组件、`utils/editorHistory.ts`（此前已被全局 301 覆盖，永不可达） |
-| 门禁 | `scripts/check-legacy-contest-api.ts`：路由文件不得复活、第一方零引用、退役清单不得再登记比赛 |
+| 当时的门禁 | `scripts/check-legacy-contest-api.ts` 曾校验旧路由、第一方引用和退役清单，脚本现已移除 |
 
 两点值得记住的历史原因：
 
@@ -199,6 +199,4 @@ Settlement）**阶段：
 2. **授权口径绑默认域**：旧读路径固定 `main` 域授权，因此
    旧编辑器深链接只能收敛到 `main`，不能"顺手"改成域无关。
 
-决策记录见仓库内
-`.agents/notes/implemented/architecture/2026-10-31-legacy-contest-api-retirement-assessment.md`
-（位于文档站构建目录之外，不做站内链接，避免 VitePress 死链构建失败）。
+参见 [无域比赛 API 下线决策记录](https://github.com/Neuro-OJ/neuro-oj/blob/8331121a3e9cfcd4ab0f274556063e782f6eb6d4/.agents/notes/implemented/architecture/2026-10-31-legacy-contest-api-retirement-assessment.md)。

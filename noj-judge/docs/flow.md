@@ -6,9 +6,9 @@
 
 ## 职责
 
-从 Redis MQ 拉取评测任务（Consumer）→ 在 Docker 容器中构建隔离的评测环境 →
-执行用户提交的代码 → 限制资源使用（CPU、内存、时间、网络）→ 捕获执行输出并与
-预期输出对比 → 将评测结果返回给 noj-core。
+通过 noj-core 的 HTTP Agent API 长轮询领取评测租约，在 Docker 沙箱中执行评测并限制
+CPU、内存、时间和网络使用，再通过同一 API 回传结果。任务和租约由 noj-core 写入
+PostgreSQL。
 
 ## 技术栈
 
@@ -16,7 +16,7 @@
 | ------------ | -------------------------- |
 | 语言         | Rust (Edition 2021)        |
 | 异步运行时   | Tokio                      |
-| Redis 客户端 | redis-rs 0.27 (tokio-comp) |
+| HTTP 客户端  | reqwest                    |
 | Docker API   | bollard 0.21               |
 | 沙箱         | Docker 容器                |
 
@@ -24,11 +24,9 @@
 
 ## 双容器主流程
 
-> 所有代码 / 产物评测统一走 `dual::evaluate_dual()`（Evaluator + Solution 双容器
-> NDJSON 编排），旧的单容器路径已移除。**prediction 模式是唯一例外**：走
-> `prediction::evaluate_prediction()` 单容器路径（见
-> [prediction.md](prediction.md)）， 不创建 Solution 容器、无 NDJSON
-> 编排。核心流程（`src/dual/mod.rs`）：
+> AI 题的代码和产物评测走 Evaluator + Solution 双容器 NDJSON 编排。
+> prediction 题走 [`prediction::evaluate_prediction()`](prediction.md) 单容器路径，
+> OI 题走 [原生 Docker 评测](env-oi.md)。以下是双容器流程（`src/dual/mod.rs`）：
 
 ```
 任务到达
