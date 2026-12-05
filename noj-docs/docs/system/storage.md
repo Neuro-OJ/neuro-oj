@@ -12,16 +12,16 @@ flowchart TD
     subgraph CoreLayer["noj-core 业务控制面"]
         DB[("PostgreSQL 数据库<br/>存储 noj-storage://")]
         StorageProvider["StorageProvider 抽象层<br/>(Local / AWS S3 / MinIO)"]
+        Agent["HTTP Agent API<br/>任务租约与同源资产下载"]
     end
 
     subgraph JudgeLayer["noj-judge 评测执行面"]
-        TaskMQ["Redis 任务队列<br/>分发 noj-download://"]
         Worker["评测机下载器<br/>校验 SHA-256 并解包"]
     end
 
-    DB --> StorageProvider
-    StorageProvider -- "根据部署环境动态转换" --> TaskMQ
-    TaskMQ --> Worker
+    Agent --> DB
+    Agent --> StorageProvider
+    Worker -- "按租约下载" --> Agent
 ```
 
 ### 1. 持久存储层 URI（`noj-storage://`）
@@ -38,16 +38,9 @@ flowchart TD
 
 ### 2. 评测分发交付 URI（`noj-download://`）
 
-由 `noj-core` 在将任务推入 Redis 队列时动态生成，告知评测机如何下载纯净支持包：
-
-- **`noj-download://s3`（生产推荐）**：携带服务端生成的限时对象存储**预签名
-  URL（Presigned URL）**，评测机直接走 HTTPS 高速流式拉取，不消耗 Redis 带宽；
-- **`noj-download://local`**：在单机极简开发模式下，核心与评测机共享宿主目录，直接通过本地绝对路径加载；
-- **`noj-download://base64`（仅兼容测试）**：将数据直接内联在任务中。
-
-::: warning 生产严禁使用 Base64 内联交付
-Redis 评测任务具备 **16 MiB 序列化硬上限**（由 `noj-core` 消息生产者强制校验）。若采用内联 base64，将挤占队列消息容量并导致 Redis 内存暴涨。生产环境必须采用 S3 预签名 URL 交付。
-:::
+领取任务时，`noj-core` 为有存储地址的支持包和提交产物提供 `noj-download://agent`
+下载地址。Worker 使用节点和租约凭据向同源 Core API 发起请求，Core 从存储后端流式交付。
+评测任务负载的序列化上限为 **16 MiB**，资产通过单独的下载请求交付。
 
 ---
 
@@ -68,10 +61,12 @@ sequenceDiagram
     Core->>S3: 将纯净包存入 packages/<problem_id>.zip
     Core->>DB: 记录持久化 URL: noj-storage://s3/...
     Note over Core,Judge: 发起评测阶段
-    Core->>S3: 生成有效期 15 分钟的 Presigned URL
-    Core->>Judge: 经 Redis 派发任务 (noj-download://s3?url=...)
-    Judge->>S3: 流式下载纯净包并校验 SHA-256
-    Judge->>Judge: 挂载解包至 Evaluator 容器 /workspace
+    Judge->>Core: 长轮询领取评测任务
+    Core-->>Judge: 返回租约和 noj-download://agent 地址
+    Judge->>Core: 按租约请求支持包
+    Core->>S3: 读取纯净包
+    Core-->>Judge: 流式返回支持包
+    Judge->>Judge: 校验 SHA-256 并解包至 Evaluator 容器 /workspace
 ```
 
 ### 1. 纯净评测包转换

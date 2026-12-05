@@ -347,7 +347,7 @@ gateway / UI / IDE / CLI 的协调升级**，新旧评测协议**不能混跑**�
 
 1. 确认 CI、迁移演练与完整验收通过（含 `noj-core` 迁移安全、`noj-tests` E2E）；
 2. 进入维护窗口：停止新提交与题目编辑（可临时把站点切到维护公告）；
-3. 排空 Judge 队列与活动评测（`noj-cli status` / Redis 队列为空）；
+3. 排空评测队列与活动评测，确认 Core 中没有待领取或执行中的评测租约；
 4. 按 5.1 节备份 PostgreSQL、MinIO 对象存储与 `.env.prod`；
 5. 同步升级全部服务到同一版本（`noj-cli update` 会拉齐 core/judge/gateway/ui
    镜像）；

@@ -1,130 +1,125 @@
-# --- OS ---
+# OS files
 .DS_Store
 Thumbs.db
+
+# Editors
+*.idea/
+.vscode/
+*.code-workspace
+*.iml
+
+# Editor backups
 *.swp
 *.swo
 *~
 
-# --- IDE ---
-.idea/
-.vscode/
-*.code-workspace
-.trea/
-
-# --- Environment ---
+# Environment
 .env
 .env.*
 !.env.example
 !.env.e2e.template
 !.env.prod.example
 
-# --- Deno ---
+# Dependency caches
+node_modules/
+.cache/
 .deno_cache/
 .deno_cov_cache/
-# deno.lock 受版本控制，是依赖事实源，不得加入忽略列表。
-# 依赖升级须经 `deno task` / `deno update` 更新并提交锁文件变更，禁止手改。
 
-# --- Node.js / npm ---
-node_modules/
-.nuxt/
-.output/
+# Shared build outputs
 dist/
-.cache/
+tmp/
+.buildx/
 *.tsbuildinfo
-/noj-lmcc-extension/*.vsix
-/noj-lmcc-extension/out/
+*.wasm
 
-# --- Logs ---
+# Logs
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# --- Rust ---
-target/
-*.rs.bk
-**/*.rs.bk
-
-# --- Python (evaluate.py scripts) ---
+# Python
 __pycache__/
 *.pyc
 *.pyo
 *.egg-info/
 
-# --- Docker ---
+# Local service data
 docker-data/
-
-# --- 生产备份 ---
-# PostgreSQL dump 包含用户数据，不得进入 Git。
 /backups/
 
-# --- Staging 验收产物 ---
+# Test artifacts
 /artifacts/staging/
-/noj-tests/test-results/
-# 测试性能计时/运行清单/JUnit（test-baseline 与 noj-tests 启动器产物）
-/test-results/
+test-results/
+coverage/
 
-# --- AI 工具本地配置（AGENTS.md §7.1：不提交 AI 工具配置） ---
+# AI agent directories
+.amazonq/
+.augment/
+.claude/
+.cline/
+.clinerules/
+.codebuddy/
+.codex/
 .commandcode/
+.continue/
+.copilot/
+.cursor/
+.devin/
+.deepcode/
+.deepseek/
+.dsh/
+.github/agents/
+.github/hooks/
+.github/instructions/
+.github/prompts/
+.github/skills/
+.gemini/
+.hermes/
+.kilo/
+.kilocode/
+.langcli/
+.omp/
+.opencode/
+.pi/
+.qwen/
+.qoder/
+.reasonix/
+.roo/
+.swarm/
+.trea/
+.windsurf/
 
-# --- Jujutsu (jj) ---
+# AI agent local state
+.aider.*
+.cursorrules
+.github/copilot-instructions.md
+.mcp.json
+.windsurfrules
+CLAUDE.local.md
+GEMINI.md
+crush.json
+kilo.jsonc
+opencode.json
+opencode.jsonc
+reasonix.toml
+
+# Temporary skill wrappers
+.agents/skills/source-command-opsx-*/
+
+# Local review artifacts
+.impeccable/
+.playwright-mcp/
+
+# Jujutsu
 .jj/repo/op_heads/
 .jj/repo/store/
 
-# --- AI tool migration artifacts ---
-# `source-command-opsx-*` 是 opsx 命令的 source-command 包装 wrapper，
-# 与 `.agents/skills/openspec-*` 功能重复，迁移完成后应删除；
-# 在清理完成前临时忽略，防止误提交。
-.agents/skills/source-command-opsx-*/
-
-# --- Build Artifacts ---
-tmp/
-coverage/
-*.wasm
-
-# --- noj-server / noj-cli 构建产物 ---
-noj-core/bin/
-noj-cli/bin/
-
-# --- Problem Data (noj-core) ---
-# Support packages are build artifacts, not versioned
-noj-core/data/packages/
-!noj-core/data/packages/.gitkeep
-# Local storage backend (problem-bundle-import: separated from build artifacts)
-noj-core/data/storage/
-
-# --- IDE metadata (project-local, not shareable) ---
-*.iml
-*.idea/
-.playwright-mcp/
-aa.txt
-
-# --- Rust profiling ---
-*.profraw
-*.profdata
-
-# --- Docker buildx cache ---
-.buildx/
-
-.reasonix/docs/review-snapshots/
-dev-docs/review-snapshots/
-.reasonix/
-
-# --- LMCC raw problem archive (downloaded from official site; not committed) ---
+# Local problem data
 /lmcc-problems/
-
-# --- Problem source (moved to separate private noj-problems repo) ---
 /problems/
 /noj-problems/
 
-# --- 安全扫描本地产物（security.yml 与 CONTRIBUTING.md 的本地复现命令） ---
+# Security scan artifacts
 .security/
-
-# 蜂群模式任务批次（本地开发辅助）
-.swarm/
-
-# 路由/事件目录：按需本地生成，不提交
-/dev-docs/engineering/route-catalog.md
-/dev-docs/engineering/event-catalog.md
-# impeccable UI 评审工具的本地产物（截图与报告，会重新生成）
-.impeccable/

@@ -1,2 +1,11 @@
-.test-cache/
-.test-storage/
+# Compiled binaries
+/bin/
+
+# Local problem data
+/data/packages/*
+!/data/packages/.gitkeep
+/data/storage/
+
+# Test artifacts
+/.test-cache/
+/.test-storage/

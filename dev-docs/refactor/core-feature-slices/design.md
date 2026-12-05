@@ -1,6 +1,6 @@
 ## Context
 
-See `proposal.md` for the motivation. 现状结构（`noj-core/src`）：
+See `proposal.md` for the motivation. 提案起草时的结构（`noj-core/src`）：
 
 ```text
 app.ts / main.ts / mod.ts
@@ -154,8 +154,8 @@ export const FEATURES = [
 - **删除**：已空转的门禁（如 `check-domains.ts`）；迁移完成后失去对象的门禁（如
   legacy API 移除检查）。
 - **降级为生成**：路由目录、事件目录改为按需生成，不作为 CI 失败条件。
-- **单独评估**：导出 JSDoc 覆盖率、日志迁移检查、Agent Note
-  格式检查——逐项写明它防什么， 能说清实际防住过的问题才保留。
+- **单独评估**：导出 JSDoc 覆盖率与日志迁移检查，逐项记录门禁防范的问题。Agent Note
+  格式检查已在 #808 移除。
 
 每删除一项门禁，在对应 PR 描述中写明删除理由与替代保障。
 
@@ -164,7 +164,8 @@ export const FEATURES = [
 - 根 `AGENTS.md` 与 `noj-core/AGENTS.md` 改写为：结构图、三条规则、「新功能照
   `features/trainings` 写」、 命令清单；目标单文件不超过 200 行。
 - `dev-docs/engineering/` 中描述旧模块边界的文档在对应结构删除时一并删除或归档。
-- Agent Note 仅用于架构级决策；本变更本身写一条。
+- 在 PR 描述或提交信息中记录结构决策的背景与取舍。目录约定见
+  [工程文档说明](../../README.md#约定)。
 
 ## Risks / Trade-offs
 
@@ -205,4 +206,3 @@ export const FEATURES = [
   生成？前者零生成步骤但要求路由链式定义，后者对现有路由侵入小。
 - `objective` 是否独立成功能，还是并入 `problems` / `submissions`？以阶段 4
   实际耦合度决定。
-- Agent Note 的保留范围：仅架构决策，还是彻底改为写在 PR 描述中？
