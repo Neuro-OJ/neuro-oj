@@ -56,8 +56,16 @@ function stripFrontmatter(raw: string): { title?: string; body: string } {
 }
 
 function cleanMarkdown(text: string): string {
-  return text
-    .replace(/<!--[\s\S]*?-->/g, "")
+  // 循环剥离嵌套/重叠 HTML 注释，避免单次正则残留 `<!--` 片段（CodeQL multi-char sanitization）。
+  let out = text;
+  let prev = "";
+  while (out !== prev) {
+    prev = out;
+    out = out.replace(/<!--[\s\S]*?-->/g, "");
+  }
+  return out
+    .replaceAll("<!--", "")
+    .replaceAll("-->", "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

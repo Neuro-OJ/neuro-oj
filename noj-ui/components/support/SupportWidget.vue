@@ -314,10 +314,12 @@ async function confirmEscalate() {
   if (!activeTicket.value || escalating.value) return;
   escalating.value = true;
   try {
+    const isPlatformTarget = escalateTargetTeam.value === '__platform__';
     const detail = await support.escalateConversation(activeTicket.value.id, {
       category: escalateCategory.value,
       reason: escalateReason.value.trim() || undefined,
-      target_domain_slug: escalateTargetTeam.value === '__platform__' ? undefined : escalateTargetTeam.value,
+      target_scope: isPlatformTarget ? 'platform' : 'team',
+      target_domain_slug: isPlatformTarget ? undefined : escalateTargetTeam.value,
     });
     activeTicket.value = detail;
     escalateModalOpen.value = false;
@@ -405,7 +407,10 @@ watch(
 );
 
 onMounted(() => {
-  void refreshConfig();
+  // 匿名首屏不主动发起探测请求（减少首屏请求数，展开抽屉或登录后再按需加载）。
+  if (isLoggedIn.value) {
+    void refreshConfig();
+  }
 });
 </script>
 

@@ -105,6 +105,7 @@ export function useSupport() {
       category?: SupportCategory;
       priority?: SupportPriority;
       reason?: string;
+      target_scope?: 'platform' | 'team';
       target_domain_slug?: string;
     } = {},
   ): Promise<SupportTicketDetail> {

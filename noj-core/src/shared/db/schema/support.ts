@@ -50,6 +50,7 @@ export interface SupportSuggestedAction {
   requires_confirmation?: boolean;
   risk_level?: "normal" | "warning" | "danger";
   params?: Record<string, unknown>;
+  claiming_at?: string;
   executed_at?: string;
   execution_summary?: string;
 }

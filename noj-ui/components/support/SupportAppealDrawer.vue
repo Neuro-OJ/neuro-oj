@@ -34,6 +34,8 @@ const alreadySubmitted = computed(
   () => Boolean(state.value?.ticket && state.value.ticket.status !== 'ai_handling'),
 );
 
+const isClosed = computed(() => state.value?.ticket?.status === 'closed');
+
 async function loadState() {
   if (!props.appealToken) return;
   loading.value = true;
@@ -141,8 +143,8 @@ watch(
             </div>
           </div>
 
-          <!-- 对话输入区 -->
-          <div class="flex items-end gap-2">
+          <!-- 对话输入区（已关闭裁决态隐藏输入框，保留上方管理员最终回复只读展示） -->
+          <div v-if="!isClosed" class="flex items-end gap-2">
             <UTextarea
               v-model="chatInput"
               :rows="2"
@@ -163,7 +165,14 @@ watch(
           </div>
 
           <!-- 正式提交申诉表单（未正式提交前展示） -->
-          <div v-if="!alreadySubmitted" class="pt-2 border-t border-border space-y-2">
+          <UAlert
+            v-if="isClosed"
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-info"
+            :title="`该封禁申诉（${state.ticket?.ticket_no}）已审结关闭，上方已展示管理员最终回复。`"
+          />
+          <div v-else-if="!alreadySubmitted" class="pt-2 border-t border-border space-y-2">
             <div v-if="submitConfirmOpen" class="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
               <div class="text-xs font-semibold text-text">确认提交正式封禁申诉</div>
               <UTextarea

@@ -6,7 +6,7 @@
  * 分发的 `data/support-kb-docs.json`，开箱即用。
  */
 import { and, desc, eq, isNull, or } from "drizzle-orm";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { nowIso } from "../../shared/base/dates.ts";
 import { BadRequestError, NotFoundError } from "../../shared/base/errors.ts";
 import { userActorFromAuthenticatedId } from "../../shared/access/actor.ts";
@@ -50,27 +50,48 @@ export interface KbCandidate {
 
 let cachedBundledDocs: readonly BundledKbChunk[] | null = null;
 
-/** 读取构建期打包的 `data/support-kb-docs.json`（缓存于进程内存）。 */
+/**
+ * 解析 `noj-core` 运行时根目录（与 `features/knowledge/pack.ts` 口径一致）：
+ * - 优先 `NOJ_PROJECT_ROOT`（生产镜像为 `/app`，其下直接是 `data/`）；
+ * - 源码运行取 `import.meta.dirname` 上三级（跳过 `deno compile` 的虚拟路径）；
+ * - 单二进制编译产物回退到可执行文件目录上一级（`/app/bin/noj-server` → `/app`）。
+ */
+export function resolveSupportProjectRoot(): string {
+  const fromEnv = Deno.env.get("NOJ_PROJECT_ROOT");
+  if (fromEnv) return resolve(fromEnv);
+  const moduleDir = import.meta.dirname;
+  if (
+    moduleDir &&
+    !moduleDir.includes("$deno$") &&
+    !moduleDir.startsWith("/deno-dir/")
+  ) {
+    return resolve(moduleDir, "../../..");
+  }
+  return resolve(dirname(Deno.execPath()), "..");
+}
+
+/** 随包分发的 `noj-docs` 静态分块索引绝对路径。 */
+export function resolveBundledDocsPath(): string {
+  return join(resolveSupportProjectRoot(), "data", "support-kb-docs.json");
+}
+
+/** 读取构建期打包的 `data/support-kb-docs.json`（仅在读取成功且非空时缓存，避免瞬态缺文件永久锁空）。 */
 export async function loadBundledDocsChunks(): Promise<
   readonly BundledKbChunk[]
 > {
   if (cachedBundledDocs !== null) return cachedBundledDocs;
   try {
-    const filePath = resolve(
-      import.meta.dirname ?? ".",
-      "../../../data/support-kb-docs.json",
-    );
+    const filePath = resolveBundledDocsPath();
     const raw = await Deno.readTextFile(filePath);
     const parsed = JSON.parse(raw) as Partial<BundledKbFile>;
-    if (Array.isArray(parsed.chunks)) {
+    if (Array.isArray(parsed.chunks) && parsed.chunks.length > 0) {
       cachedBundledDocs = parsed.chunks;
       return cachedBundledDocs;
     }
   } catch {
-    // 测试或精简环境未生成静态包时安全回退为空数组。
+    // 精简/测试环境缺失静态包时安全回退为空数组，但不永久缓存以便后续就绪后自动恢复。
   }
-  cachedBundledDocs = [];
-  return cachedBundledDocs;
+  return [];
 }
 
 /** 仅供单测注入或清空内置文档缓存。 */

@@ -209,7 +209,55 @@ export interface ExecuteActionResult {
   system_message_id: string;
 }
 
-/** 服务端受控执行 AI 提议的用户代理动作。 */
+/** 抢占标记的崩溃恢复兜底时长（2 分钟）；仅防止进程异常退出后永久锁死。 */
+const CLAIM_STALE_MS = 120_000;
+
+/**
+ * 纯逻辑原子抢占检查：动作不存在抛 NotFoundError；已完成或仍在有效抢占期内抛 ConflictError。
+ * 成功时返回写入 `claiming_at` 后的新动作数组与目标动作。
+ */
+export function claimActionInList(
+  actions: readonly SupportSuggestedAction[],
+  actionId: string,
+  now: string,
+): {
+  nextActions: SupportSuggestedAction[];
+  actionIndex: number;
+  action: SupportSuggestedAction;
+} {
+  const nextActions = [...actions];
+  const actionIndex = nextActions.findIndex(
+    (a) => a.type === "execute_action" && a.id === actionId,
+  );
+  if (actionIndex === -1) {
+    throw new NotFoundError("未找到对应的可执行操作");
+  }
+  const action = nextActions[actionIndex]!;
+  if (action.executed_at) {
+    throw new ConflictError(
+      "该操作已执行，请勿重复提交",
+      "ACTION_ALREADY_EXECUTED",
+    );
+  }
+  if (action.claiming_at) {
+    const claimedMs = Date.parse(action.claiming_at);
+    const nowMs = Date.parse(now);
+    if (
+      Number.isNaN(claimedMs) ||
+      Number.isNaN(nowMs) ||
+      nowMs - claimedMs < CLAIM_STALE_MS
+    ) {
+      throw new ConflictError(
+        "该操作正在执行中，请勿重复提交",
+        "ACTION_ALREADY_EXECUTED",
+      );
+    }
+  }
+  nextActions[actionIndex] = { ...action, claiming_at: now };
+  return { nextActions, actionIndex, action };
+}
+
+/** 服务端受控执行 AI 提议的用户代理动作（先在行锁事务内原子抢占，再执行副作用）。 */
 export async function executeSupportMessageAction(input: {
   userId: string;
   ticketId: string;
@@ -230,235 +278,281 @@ export async function executeSupportMessageAction(input: {
     throw new NotFoundError("工单不存在");
   }
 
-  const [msg] = await db
-    .select()
-    .from(supportMessages)
-    .where(eq(supportMessages.id, input.messageId))
-    .limit(1);
-  if (!msg || msg.ticket_id !== ticket.id || msg.visibility !== "public") {
-    throw new NotFoundError("消息不存在");
-  }
-
-  const actions = Array.isArray(msg.suggested_actions)
-    ? [...msg.suggested_actions]
-    : [];
-  const actionIdx = actions.findIndex(
-    (a) => a.type === "execute_action" && a.id === input.actionId,
-  );
-  if (actionIdx === -1) {
-    throw new NotFoundError("未找到对应的可执行操作");
-  }
-  const action = actions[actionIdx]!;
-  const kind = action.action_kind;
-  if (!kind || !(kind in SUPPORT_ACTION_POLICIES)) {
-    throw new BadRequestError("不支持的操作类型");
-  }
-  if (action.executed_at) {
-    throw new ConflictError(
-      "该操作已执行，请勿重复提交",
-      "ACTION_ALREADY_EXECUTED",
-    );
-  }
-
-  const policy = SUPPORT_ACTION_POLICIES[kind];
-  if (policy.requires_confirmation && !input.confirmed) {
-    throw new BadRequestError(
-      "该操作属于敏感变更，需要你明确确认后才能执行",
-      "CONFIRMATION_REQUIRED",
-    );
-  }
-
   const contestRestricted = await isActorSilencedByRunningContest(
     ticket.domain_id,
     db,
     input.userId,
   ).catch(() => false);
-  if (contestRestricted && !policy.allowed_in_contest) {
-    throw new ForbiddenError(
-      "保密竞赛静默期仅允许执行工单类操作，当前操作暂不可用",
-      "CONTEST_ACTION_RESTRICTED",
-    );
-  }
 
+  // 第一阶段：在短事务中通过 `FOR UPDATE` 行锁原子校验并写入 `claiming_at`，彻底杜绝并发重放。
+  const claimTime = nowIso();
+  const claimed = await db.transaction(async (tx) => {
+    const [lockedMsg] = await tx
+      .select()
+      .from(supportMessages)
+      .where(eq(supportMessages.id, input.messageId))
+      .for("update")
+      .limit(1);
+    if (
+      !lockedMsg || lockedMsg.ticket_id !== ticket.id ||
+      lockedMsg.visibility !== "public"
+    ) {
+      throw new NotFoundError("消息不存在");
+    }
+
+    const rawActions = Array.isArray(lockedMsg.suggested_actions)
+      ? lockedMsg.suggested_actions
+      : [];
+    const { nextActions, action } = claimActionInList(
+      rawActions,
+      input.actionId,
+      claimTime,
+    );
+    const kind = action.action_kind;
+    if (!kind || !(kind in SUPPORT_ACTION_POLICIES)) {
+      throw new BadRequestError("不支持的操作类型");
+    }
+    const policy = SUPPORT_ACTION_POLICIES[kind];
+    if (policy.requires_confirmation && !input.confirmed) {
+      throw new BadRequestError(
+        "该操作属于敏感变更，需要你明确确认后才能执行",
+        "CONFIRMATION_REQUIRED",
+      );
+    }
+    if (contestRestricted && !policy.allowed_in_contest) {
+      throw new ForbiddenError(
+        "保密竞赛静默期仅允许执行工单类操作，当前操作暂不可用",
+        "CONTEST_ACTION_RESTRICTED",
+      );
+    }
+
+    await tx
+      .update(supportMessages)
+      .set({ suggested_actions: nextActions })
+      .where(eq(supportMessages.id, lockedMsg.id));
+
+    return { msgId: lockedMsg.id, action, kind };
+  });
+
+  const { msgId, action, kind } = claimed;
   let summary = "";
   let extraData: Record<string, unknown> | undefined;
   const params = action.params ?? {};
 
-  switch (kind) {
-    case "daily_checkin": {
-      try {
-        const result = await checkIn(input.userId);
-        summary = `已为你完成今日签到！当前连续签到 ${result.streak} 天。`;
-        extraData = {
-          already_checked_in: false,
-          streak: result.streak,
-        };
-      } catch (err) {
-        if (err instanceof ConflictError) {
-          const today = await getTodayCheckIn(input.userId).catch(() => null);
-          const streak = today?.streak ?? 0;
-          summary = `你今日已完成签到（当前连续 ${streak} 天）。`;
-          extraData = { already_checked_in: true, streak };
-        } else {
-          throw err;
+  try {
+    switch (kind) {
+      case "daily_checkin": {
+        try {
+          const result = await checkIn(input.userId);
+          summary = `已为你完成今日签到！当前连续签到 ${result.streak} 天。`;
+          extraData = {
+            already_checked_in: false,
+            streak: result.streak,
+          };
+        } catch (err) {
+          if (err instanceof ConflictError) {
+            const today = await getTodayCheckIn(input.userId).catch(() => null);
+            const streak = today?.streak ?? 0;
+            summary = `你今日已完成签到（当前连续 ${streak} 天）。`;
+            extraData = { already_checked_in: true, streak };
+          } else {
+            throw err;
+          }
         }
+        break;
       }
-      break;
-    }
-    case "mark_notifications_read": {
-      await markNotificationsRead(input.userId);
-      summary = "已将你的全部站内通知标记为已读。";
-      break;
-    }
-    case "test_byok": {
-      const testRes = await testByok(input.userId);
-      summary = testRes.status === "ok"
-        ? "你的 BYOK 模型连通性测试通过！"
-        : `BYOK 连通性测试失败：${
-          testRes.message ?? testRes.code ?? "未知错误"
-        }`;
-      extraData = { ...testRes };
-      break;
-    }
-    case "update_profile_bio": {
-      const bio = normalizeTextField(params.bio, "个人简介", 1, 500);
-      await db
-        .update(users)
-        .set({ bio, updated_at: nowIso() })
-        .where(eq(users.id, input.userId));
-      summary = `已更新你的个人简介为：「${bio.slice(0, 80)}${
-        bio.length > 80 ? "…" : ""
-      }」`;
-      break;
-    }
-    case "delete_byok": {
-      await removeByok(input.userId);
-      summary = "已永久删除你的个人 BYOK 模型配置与密钥。";
-      break;
-    }
-    case "create_team_ticket": {
-      const slug = normalizeTextField(params.domain_slug, "团队标识", 2, 64);
-      const subject = normalizeTextField(params.subject, "工单标题", 2, 120);
-      const content = normalizeTextField(params.content, "工单内容", 2, 3000);
-      const category = parseSupportCategory(params.category, "general");
-      if (category === "ban_appeal") {
-        throw new ForbiddenError("封禁申诉需提交给平台管理员，不可发往团队");
+      case "mark_notifications_read": {
+        await markNotificationsRead(input.userId);
+        summary = "已将你的全部站内通知标记为已读。";
+        break;
       }
-      const workspace = await loadWorkspace(
-        slug,
-        userActorFromAuthenticatedId(input.userId),
-      );
-      const createdAt = nowIso();
-      const newTicketId = crypto.randomUUID();
-      const newTicketNo = input.generateTicketNo();
-      await db.insert(supportTickets).values({
-        id: newTicketId,
-        ticket_no: newTicketNo,
-        domain_id: workspace.domain.id,
-        user_id: input.userId,
-        category,
-        status: "open",
-        priority: "normal",
-        subject,
-        ai_summary: buildEscalationSummary({
-          subject,
+      case "test_byok": {
+        const testRes = await testByok(input.userId);
+        summary = testRes.status === "ok"
+          ? "你的 BYOK 模型连通性测试通过！"
+          : `BYOK 连通性测试失败：${
+            testRes.message ?? testRes.code ?? "未知错误"
+          }`;
+        extraData = { ...testRes };
+        break;
+      }
+      case "update_profile_bio": {
+        const bio = normalizeTextField(params.bio, "个人简介", 1, 500);
+        await db
+          .update(users)
+          .set({ bio, updated_at: nowIso() })
+          .where(eq(users.id, input.userId));
+        summary = `已更新你的个人简介为：「${bio.slice(0, 80)}${
+          bio.length > 80 ? "…" : ""
+        }」`;
+        break;
+      }
+      case "delete_byok": {
+        await removeByok(input.userId);
+        summary = "已永久删除你的个人 BYOK 模型配置与密钥。";
+        break;
+      }
+      case "create_team_ticket": {
+        const slug = normalizeTextField(params.domain_slug, "团队标识", 2, 64);
+        const subject = normalizeTextField(params.subject, "工单标题", 2, 120);
+        const content = normalizeTextField(params.content, "工单内容", 2, 3000);
+        const category = parseSupportCategory(params.category, "general");
+        if (category === "ban_appeal") {
+          throw new ForbiddenError("封禁申诉需提交给平台管理员，不可发往团队");
+        }
+        const workspace = await loadWorkspace(
+          slug,
+          userActorFromAuthenticatedId(input.userId),
+        );
+        const createdAt = nowIso();
+        const newTicketId = crypto.randomUUID();
+        const newTicketNo = input.generateTicketNo();
+        await db.insert(supportTickets).values({
+          id: newTicketId,
+          ticket_no: newTicketNo,
+          domain_id: workspace.domain.id,
+          user_id: input.userId,
           category,
-          messages: [{ sender_type: "user", content }],
-          reason: `经 AI 客服确认转发至团队「${workspace.domain.name}」`,
-        }),
-        context_snapshot: {
-          ...(ticket.context_snapshot ?? {}),
-          routed_from_ticket_no: ticket.ticket_no,
-          target_team_slug: workspace.domain.slug,
-          target_team_name: workspace.domain.name,
-        },
-        ai_turn_count: 0,
-        user_unread_count: 0,
-        admin_unread_count: 1,
-        escalated_at: createdAt,
-        created_at: createdAt,
-        updated_at: createdAt,
-      });
-      await db.insert(supportMessages).values([
-        {
-          id: crypto.randomUUID(),
-          ticket_id: newTicketId,
-          sender_type: "user",
-          sender_id: input.userId,
-          visibility: "public",
-          content,
-          citations: [],
-          suggested_actions: [],
-          created_at: createdAt,
-        },
-        {
-          id: crypto.randomUUID(),
-          ticket_id: newTicketId,
-          sender_type: "system",
-          sender_id: null,
-          visibility: "public",
-          content:
-            `工单已由 AI 客服经用户确认转发至团队「${workspace.domain.name}」收件箱。`,
-          citations: [],
-          suggested_actions: [],
-          created_at: nowIso(),
-        },
-      ]);
-      summary =
-        `已向团队「${workspace.domain.name}」发送工单（编号 ${newTicketNo}），团队管理员将在工单收件箱收到通知。`;
-      extraData = {
-        ticket_id: newTicketId,
-        ticket_no: newTicketNo,
-        team_name: workspace.domain.name,
-        team_slug: workspace.domain.slug,
-      };
-      break;
-    }
-    case "close_ticket": {
-      const now = nowIso();
-      await db
-        .update(supportTickets)
-        .set({
-          status: "closed",
-          resolved_at: ticket.resolved_at ?? now,
+          status: "open",
+          priority: "normal",
+          subject,
+          ai_summary: buildEscalationSummary({
+            subject,
+            category,
+            messages: [{ sender_type: "user", content }],
+            reason: `经 AI 客服确认转发至团队「${workspace.domain.name}」`,
+          }),
+          context_snapshot: {
+            ...(ticket.context_snapshot ?? {}),
+            routed_from_ticket_no: ticket.ticket_no,
+            target_team_slug: workspace.domain.slug,
+            target_team_name: workspace.domain.name,
+          },
+          ai_turn_count: 0,
           user_unread_count: 0,
-          updated_at: now,
-        })
-        .where(eq(supportTickets.id, ticket.id));
-      summary = "已为你关闭当前工单。";
-      break;
+          admin_unread_count: 1,
+          escalated_at: createdAt,
+          created_at: createdAt,
+          updated_at: createdAt,
+        });
+        await db.insert(supportMessages).values([
+          {
+            id: crypto.randomUUID(),
+            ticket_id: newTicketId,
+            sender_type: "user",
+            sender_id: input.userId,
+            visibility: "public",
+            content,
+            citations: [],
+            suggested_actions: [],
+            created_at: createdAt,
+          },
+          {
+            id: crypto.randomUUID(),
+            ticket_id: newTicketId,
+            sender_type: "system",
+            sender_id: null,
+            visibility: "public",
+            content:
+              `工单已由 AI 客服经用户确认转发至团队「${workspace.domain.name}」收件箱。`,
+            citations: [],
+            suggested_actions: [],
+            created_at: nowIso(),
+          },
+        ]);
+        summary =
+          `已向团队「${workspace.domain.name}」发送工单（编号 ${newTicketNo}），团队管理员将在工单收件箱收到通知。`;
+        extraData = {
+          ticket_id: newTicketId,
+          ticket_no: newTicketNo,
+          team_name: workspace.domain.name,
+          team_slug: workspace.domain.slug,
+        };
+        break;
+      }
+      case "close_ticket": {
+        const now = nowIso();
+        await db
+          .update(supportTickets)
+          .set({
+            status: "closed",
+            resolved_at: ticket.resolved_at ?? now,
+            user_unread_count: 0,
+            updated_at: now,
+          })
+          .where(eq(supportTickets.id, ticket.id));
+        summary = "已为你关闭当前工单。";
+        break;
+      }
     }
+  } catch (err) {
+    // 副作用执行失败时释放抢占标记，允许用户在修复前置条件后重试。
+    await db.transaction(async (tx) => {
+      const [latest] = await tx
+        .select({ suggested_actions: supportMessages.suggested_actions })
+        .from(supportMessages)
+        .where(eq(supportMessages.id, msgId))
+        .for("update")
+        .limit(1);
+      if (!latest || !Array.isArray(latest.suggested_actions)) return;
+      const released = latest.suggested_actions.map((item) => {
+        if (item.id !== input.actionId) return item;
+        const { claiming_at: _drop, ...rest } = item;
+        return rest;
+      });
+      await tx
+        .update(supportMessages)
+        .set({ suggested_actions: released })
+        .where(eq(supportMessages.id, msgId));
+    }).catch(() => undefined);
+    throw err;
   }
 
+  // 第二阶段：在行锁事务内落库 `executed_at` + `execution_summary` 并追加系统审计消息。
   const executedAt = nowIso();
-  actions[actionIdx] = {
-    ...action,
-    executed_at: executedAt,
-    execution_summary: summary,
-  };
-
-  await db
-    .update(supportMessages)
-    .set({ suggested_actions: actions })
-    .where(eq(supportMessages.id, msg.id));
-
   const systemMessageId = crypto.randomUUID();
-  await db.insert(supportMessages).values({
-    id: systemMessageId,
-    ticket_id: ticket.id,
-    sender_type: "system",
-    sender_id: null,
-    visibility: "public",
-    content: `【已执行操作：${action.label}】${summary}`,
-    citations: [],
-    suggested_actions: [],
-    created_at: executedAt,
-  });
+  await db.transaction(async (tx) => {
+    const [latest] = await tx
+      .select({ suggested_actions: supportMessages.suggested_actions })
+      .from(supportMessages)
+      .where(eq(supportMessages.id, msgId))
+      .for("update")
+      .limit(1);
+    const finalized = (Array.isArray(latest?.suggested_actions)
+      ? latest!.suggested_actions
+      : []).map((item) => {
+        if (item.id !== input.actionId) {
+          return item;
+        }
+        const { claiming_at: _drop, ...rest } = item;
+        return {
+          ...rest,
+          executed_at: executedAt,
+          execution_summary: summary,
+        };
+      });
+    await tx
+      .update(supportMessages)
+      .set({ suggested_actions: finalized })
+      .where(eq(supportMessages.id, msgId));
 
-  await db
-    .update(supportTickets)
-    .set({ updated_at: executedAt })
-    .where(eq(supportTickets.id, ticket.id));
+    await tx.insert(supportMessages).values({
+      id: systemMessageId,
+      ticket_id: ticket.id,
+      sender_type: "system",
+      sender_id: null,
+      visibility: "public",
+      content: `【已执行操作：${action.label}】${summary}`,
+      citations: [],
+      suggested_actions: [],
+      created_at: executedAt,
+    });
+
+    await tx
+      .update(supportTickets)
+      .set({ updated_at: executedAt })
+      .where(eq(supportTickets.id, ticket.id));
+  });
 
   return {
     action_id: input.actionId,

@@ -10,7 +10,8 @@ export const instanceAccessMiddleware: MiddlewareHandler = async (c, next) => {
   if (
     path.startsWith("/api/v1/auth/") || path === "/api/v1/instance" ||
     path === "/api/v1/site/meta" || path.startsWith("/api/v1/legal/") ||
-    path.startsWith("/api/v1/judge-agent/")
+    path.startsWith("/api/v1/judge-agent/") ||
+    path.startsWith("/api/v1/support/appeal/")
   ) return await next();
   await optionalAuthMiddleware(c, async () => {});
   if (!c.get("userId")) {

@@ -517,12 +517,40 @@ export async function postUserSupportMessage(input: {
 }
 
 /** 一键将 AI 会话升级为人工工单（无缝保留对话历史并自动生成摘要）。 */
+/** 显式计算转人工目标域：支持保持当前域、显式转给平台官方（DEFAULT_DOMAIN_ID）或指定团队域。 */
+export function resolveEscalationTargetDomain(input: {
+  currentDomainId: string;
+  targetScope?: "platform" | "team";
+  targetDomainSlug?: string;
+  resolvedTeamDomain?: { id: string; name: string } | null;
+}): { domainId: string; destinationLabel: string } {
+  if (input.targetScope === "platform") {
+    return {
+      domainId: DEFAULT_DOMAIN_ID,
+      destinationLabel: "平台官方客服收件箱",
+    };
+  }
+  if (input.resolvedTeamDomain) {
+    return {
+      domainId: input.resolvedTeamDomain.id,
+      destinationLabel: `团队「${input.resolvedTeamDomain.name}」管理员收件箱`,
+    };
+  }
+  return {
+    domainId: input.currentDomainId,
+    destinationLabel: input.currentDomainId === DEFAULT_DOMAIN_ID
+      ? "平台官方客服收件箱"
+      : "当前团队管理员收件箱",
+  };
+}
+
 export async function escalateSupportConversation(input: {
   userId: string;
   ticketId: string;
   category?: unknown;
   priority?: unknown;
   reason?: unknown;
+  targetScope?: "platform" | "team";
   targetDomainSlug?: string;
   db?: DbRoot;
 }): Promise<SupportTicketDetail> {
@@ -551,9 +579,12 @@ export async function escalateSupportConversation(input: {
     ? "high"
     : ticket.priority as SupportPriority;
 
-  let targetDomainId = ticket.domain_id;
-  let targetTeamName: string | null = null;
-  if (input.targetDomainSlug && input.targetDomainSlug.trim()) {
+  let resolvedTeamDomain: { id: string; name: string } | null = null;
+  if (
+    input.targetScope !== "platform" &&
+    input.targetDomainSlug &&
+    input.targetDomainSlug.trim()
+  ) {
     if (nextCategory === "ban_appeal") {
       throw new ForbiddenError("封禁申诉需提交给平台管理员，不可发往团队");
     }
@@ -561,9 +592,19 @@ export async function escalateSupportConversation(input: {
       input.targetDomainSlug.trim(),
       userActorFromAuthenticatedId(input.userId),
     );
-    targetDomainId = workspace.domain.id;
-    targetTeamName = workspace.domain.name;
+    resolvedTeamDomain = {
+      id: workspace.domain.id,
+      name: workspace.domain.name,
+    };
   }
+
+  const { domainId: targetDomainId, destinationLabel: destination } =
+    resolveEscalationTargetDomain({
+      currentDomainId: ticket.domain_id,
+      targetScope: input.targetScope,
+      targetDomainSlug: input.targetDomainSlug,
+      resolvedTeamDomain,
+    });
 
   const existingMessages = await db
     .select()
@@ -584,9 +625,6 @@ export async function escalateSupportConversation(input: {
       messages: existingMessages,
       reason,
     });
-    const destination = targetTeamName
-      ? `团队「${targetTeamName}」管理员收件箱`
-      : "管理员收件箱";
     const sysContent = reason
       ? `用户已请求转人工处理（已路由至${destination}）。补充说明：${reason}`
       : `用户已请求转人工处理，工单已进入${destination}。`;

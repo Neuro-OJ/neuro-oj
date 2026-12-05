@@ -54,6 +54,9 @@ const includeAi = ref(false);
 
 const tickets = ref<SupportTicketSummary[]>([]);
 const ticketsTotal = ref(0);
+const ticketsPage = ref(1);
+const ticketsPerPage = 30;
+const ticketsTotalPages = computed(() => Math.max(1, Math.ceil(ticketsTotal.value / ticketsPerPage)));
 const ticketsLoading = ref(false);
 
 const selectedTicket = ref<SupportTicketDetail | null>(null);
@@ -103,8 +106,9 @@ const replyStatusOptions = [
   { label: '直接关闭', value: 'closed' },
 ];
 
-async function loadTickets() {
+async function loadTickets(page = ticketsPage.value) {
   ticketsLoading.value = true;
+  ticketsPage.value = Math.max(1, page);
   try {
     const res = await support.listAdminTickets(
       {
@@ -112,8 +116,8 @@ async function loadTickets() {
         category: filterCategory.value === 'all' ? undefined : filterCategory.value,
         include_ai: includeAi.value,
         q: filterQuery.value.trim() || undefined,
-        page: 1,
-        per_page: 50,
+        page: ticketsPage.value,
+        per_page: ticketsPerPage,
       },
       props.domainSlug,
     );
@@ -194,6 +198,9 @@ const kbSourceFilter = ref<string>('custom_faq');
 const kbQuery = ref('');
 const kbArticles = ref<SupportKbArticleView[]>([]);
 const kbTotal = ref(0);
+const kbPage = ref(1);
+const kbPerPage = 30;
+const kbTotalPages = computed(() => Math.max(1, Math.ceil(kbTotal.value / kbPerPage)));
 const kbLoading = ref(false);
 const syncingDocs = ref(false);
 
@@ -218,15 +225,16 @@ const kbSourceOptions = [
   { label: '全部来源', value: 'all' },
 ];
 
-async function loadKb() {
+async function loadKb(page = kbPage.value) {
   kbLoading.value = true;
+  kbPage.value = Math.max(1, page);
   try {
     const res = await support.listKbArticles(
       {
         source: isPlatformScope.value && kbSourceFilter.value !== 'all' ? kbSourceFilter.value : undefined,
         q: kbQuery.value.trim() || undefined,
-        page: 1,
-        per_page: 50,
+        page: kbPage.value,
+        per_page: kbPerPage,
       },
       props.domainSlug,
     );
@@ -341,11 +349,11 @@ function formatDateTime(iso: string | null | undefined): string {
 }
 
 watch([filterStatus, filterCategory, includeAi], () => {
-  void loadTickets();
+  void loadTickets(1);
 });
 
 watch(kbSourceFilter, () => {
-  void loadKb();
+  void loadKb(1);
 });
 
 watch(activeTab, (tab) => {
@@ -435,14 +443,14 @@ onMounted(() => {
           icon="i-lucide-search"
           size="sm"
           class="flex-1 min-w-48"
-          @keyup.enter="loadTickets"
+          @keyup.enter="loadTickets(1)"
         />
         <label class="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer select-none px-1">
           <input v-model="includeAi" type="checkbox" class="rounded border-border" />
           <span>含 AI 接待中</span>
         </label>
         <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="ticketsLoading"
-          @click="loadTickets">
+          @click="loadTickets()">
           刷新
         </UButton>
       </div>
@@ -453,7 +461,7 @@ onMounted(() => {
         <aside class="rounded-lg border border-border bg-bg-panel overflow-hidden">
           <div class="px-3 py-2 border-b border-border text-xs font-semibold text-text-muted flex justify-between">
             <span>工单队列</span>
-            <span>{{ tickets.length }} 条</span>
+            <span>共 {{ ticketsTotal }} 条</span>
           </div>
           <div class="max-h-[640px] overflow-y-auto divide-y divide-border/70">
             <div v-if="ticketsLoading" class="py-12 text-center text-xs text-text-muted">加载工单中...</div>
@@ -498,6 +506,30 @@ onMounted(() => {
                 <span class="shrink-0">{{ formatDateTime(item.updated_at) }}</span>
               </div>
             </button>
+          </div>
+          <div
+            v-if="ticketsTotalPages > 1"
+            class="flex items-center justify-between gap-2 px-3 py-2 border-t border-border bg-bg-sunken/30 text-xs"
+          >
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :disabled="ticketsPage <= 1 || ticketsLoading"
+              @click="loadTickets(ticketsPage - 1)"
+            >
+              上一页
+            </UButton>
+            <span class="text-[11px] text-text-muted">第 {{ ticketsPage }} / {{ ticketsTotalPages }} 页</span>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :disabled="ticketsPage >= ticketsTotalPages || ticketsLoading"
+              @click="loadTickets(ticketsPage + 1)"
+            >
+              下一页
+            </UButton>
           </div>
         </aside>
 
@@ -741,9 +773,9 @@ onMounted(() => {
             icon="i-lucide-search"
             size="sm"
             class="flex-1 min-w-48"
-            @keyup.enter="loadKb"
+            @keyup.enter="loadKb(1)"
           />
-          <UButton size="sm" color="neutral" variant="outline" :loading="kbLoading" @click="loadKb">查询</UButton>
+          <UButton size="sm" color="neutral" variant="outline" :loading="kbLoading" @click="loadKb(1)">查询</UButton>
         </div>
         <div class="flex items-center gap-2">
           <UButton
@@ -814,6 +846,32 @@ onMounted(() => {
               aria-label="删除"
               @click="removeKbArticle(item)"
             />
+          </div>
+        </div>
+        <div
+          v-if="kbTotalPages > 1"
+          class="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-bg-sunken/30 text-xs"
+        >
+          <span class="text-[11px] text-text-muted">共 {{ kbTotal }} 条 · 第 {{ kbPage }} / {{ kbTotalPages }} 页</span>
+          <div class="flex items-center gap-2">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :disabled="kbPage <= 1 || kbLoading"
+              @click="loadKb(kbPage - 1)"
+            >
+              上一页
+            </UButton>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :disabled="kbPage >= kbTotalPages || kbLoading"
+              @click="loadKb(kbPage + 1)"
+            >
+              下一页
+            </UButton>
           </div>
         </div>
       </div>

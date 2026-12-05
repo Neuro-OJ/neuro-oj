@@ -16,7 +16,8 @@ import {
   signSupportAppealToken,
   verifySupportAppealToken,
 } from "../../shared/security/appeal-token.ts";
-import { normalizeProposedAction } from "./actions.ts";
+import { DEFAULT_DOMAIN_ID } from "../../shared/workspace/types.ts";
+import { claimActionInList, normalizeProposedAction } from "./actions.ts";
 import {
   buildDegradedReply,
   buildEscalationSummary,
@@ -29,10 +30,14 @@ import {
 import {
   extractKbExcerpt,
   type KbCandidate,
+  resolveBundledDocsPath,
   scoreKbCandidate,
   tokenizeSearchQuery,
 } from "./kb.ts";
-import { generateSupportTicketNo } from "./service.ts";
+import {
+  generateSupportTicketNo,
+  resolveEscalationTargetDomain,
+} from "./service.ts";
 import {
   normalizeTextField,
   parseFeedbackRating,
@@ -401,4 +406,69 @@ Deno.test("support/actions: 敏感操作强制二次确认、团队白名单校�
     appealParsed.suggested_actions.some((a) => a.type === "execute_action"),
     false,
   );
+});
+
+Deno.test("support/review-fixes: 显式转平台路由、运行时 KB 路径、动作并发原子抢占与嵌套注释清理", () => {
+  // 1. 域内会话显式转给平台官方时，必须落到 DEFAULT_DOMAIN_ID 而非留在原团队域。
+  const toPlatform = resolveEscalationTargetDomain({
+    currentDomainId: "domain-team-xyz",
+    targetScope: "platform",
+  });
+  assertEquals(toPlatform.domainId, DEFAULT_DOMAIN_ID);
+
+  const toTeam = resolveEscalationTargetDomain({
+    currentDomainId: DEFAULT_DOMAIN_ID,
+    targetScope: "team",
+    targetDomainSlug: "ai-lab",
+    resolvedTeamDomain: { id: "domain-ai-lab", name: "AI 实验室" },
+  });
+  assertEquals(toTeam.domainId, "domain-ai-lab");
+
+  // 2. 生产镜像 NOJ_PROJECT_ROOT=/app 时，静态知识库路径落到 /app/data/support-kb-docs.json。
+  const prevRoot = Deno.env.get("NOJ_PROJECT_ROOT");
+  Deno.env.set("NOJ_PROJECT_ROOT", "/app");
+  try {
+    assertEquals(resolveBundledDocsPath(), "/app/data/support-kb-docs.json");
+  } finally {
+    if (prevRoot === undefined) Deno.env.delete("NOJ_PROJECT_ROOT");
+    else Deno.env.set("NOJ_PROJECT_ROOT", prevRoot);
+  }
+
+  // 3. 动作原子抢占：首次写入 claiming_at，并发二次抢占立即抛 ConflictError；超时后允许恢复。
+  const initialActions = [
+    {
+      id: "act-1",
+      type: "execute_action" as const,
+      label: "测试 BYOK",
+      action_kind: "test_byok" as const,
+      requires_confirmation: true,
+    },
+  ];
+  const first = claimActionInList(
+    initialActions,
+    "act-1",
+    "2026-12-05T12:00:00.000Z",
+  );
+  assertEquals(first.nextActions[0]!.claiming_at, "2026-12-05T12:00:00.000Z");
+  assertThrows(() =>
+    claimActionInList(first.nextActions, "act-1", "2026-12-05T12:00:05.000Z")
+  );
+  const recovered = claimActionInList(
+    first.nextActions,
+    "act-1",
+    "2026-12-05T12:03:00.000Z",
+  );
+  assertEquals(
+    recovered.nextActions[0]!.claiming_at,
+    "2026-12-05T12:03:00.000Z",
+  );
+
+  // 4. 嵌套/重叠 HTML 注释彻底清理，不残留 `<!--` 或 `-->`。
+  const chunks = chunkMarkdownDocument(
+    "intro/test.md",
+    "# 标题\n\n## 段落\n这是一段用于验证嵌套 HTML 注释清理逻辑的说明正文内容，长度超过最小分块阈值 <!<!-- nested -->--> 并且保留完整的末尾可读文本。",
+  );
+  assertEquals(chunks.length, 1);
+  assert(!chunks[0]!.content.includes("<!--"));
+  assert(!chunks[0]!.content.includes("-->"));
 });

@@ -7,7 +7,7 @@
  * - 针对同一条 `ban_id` 最多允许 1 条活跃申诉工单（防刷单）；
  * - AI 申诉咨询最多 5 轮，始终提供一键提交正式申诉单入口。
  */
-import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { nowIso } from "../../shared/base/dates.ts";
 import {
   BadRequestError,
@@ -88,7 +88,10 @@ async function loadVerifiedActiveBan(
   return { ban, username: user.username };
 }
 
-async function loadActiveAppealTicket(
+/**
+ * 查询该封禁记录下最新一条申诉单（含已关闭 `closed` 状态，确保被封禁用户仍能查看管理员最终回复与裁决）。
+ */
+async function loadLatestAppealTicket(
   db: DbRoot,
   userId: string,
   banId: string,
@@ -100,7 +103,6 @@ async function loadActiveAppealTicket(
       and(
         eq(supportTickets.user_id, userId),
         eq(supportTickets.linked_ban_id, banId),
-        ne(supportTickets.status, "closed"),
       ),
     )
     .orderBy(desc(supportTickets.updated_at))
@@ -155,7 +157,7 @@ async function loadActiveAppealTicket(
   };
 }
 
-/** 读取被封禁账号当前的封禁信息与已有的活跃申诉会话/工单。 */
+/** 读取被封禁账号当前的封禁信息与最新申诉会话/工单（含已关闭裁决结果）。 */
 export async function readCurrentBanAppeal(input: {
   userId: string;
   banId: string;
@@ -167,7 +169,7 @@ export async function readCurrentBanAppeal(input: {
     input.userId,
     input.banId,
   );
-  const ticket = await loadActiveAppealTicket(db, input.userId, input.banId);
+  const ticket = await loadLatestAppealTicket(db, input.userId, input.banId);
   return {
     ban: {
       id: ban.id,
@@ -196,7 +198,13 @@ export async function postBanAppealMessage(input: {
     input.userId,
     input.banId,
   );
-  const existing = await loadActiveAppealTicket(db, input.userId, input.banId);
+  const existing = await loadLatestAppealTicket(db, input.userId, input.banId);
+  if (existing?.status === "closed") {
+    throw new BadRequestError(
+      "该封禁申诉已审结关闭，无法继续发送消息",
+      "APPEAL_ALREADY_CLOSED",
+    );
+  }
   const now = nowIso();
 
   const contextSnapshot: Record<string, unknown> = {
@@ -326,7 +334,13 @@ export async function submitBanAppealTicket(input: {
     input.userId,
     input.banId,
   );
-  const existing = await loadActiveAppealTicket(db, input.userId, input.banId);
+  const existing = await loadLatestAppealTicket(db, input.userId, input.banId);
+  if (existing?.status === "closed") {
+    throw new BadRequestError(
+      "该封禁申诉已审结关闭，不能针对同一封禁记录重复提交",
+      "APPEAL_ALREADY_CLOSED",
+    );
+  }
   const reasonText = typeof input.reason === "string" && input.reason.trim()
     ? normalizeTextField(input.reason, "申诉理由", 5, 3000)
     : undefined;

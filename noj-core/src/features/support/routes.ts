@@ -307,12 +307,17 @@ supportRouter.post(
     const body = await parseJsonBody<Record<string, unknown>>(c).catch(
       () => ({} as Record<string, unknown>),
     );
+    const targetScope = body.target_scope === "platform" ||
+        body.target_scope === "team"
+      ? body.target_scope
+      : undefined;
     const detail = await escalateSupportConversation({
       userId,
       ticketId: requireParam(c, "id"),
       category: body.category,
       priority: body.priority,
       reason: body.reason,
+      targetScope,
       targetDomainSlug: typeof body.target_domain_slug === "string"
         ? body.target_domain_slug
         : undefined,
