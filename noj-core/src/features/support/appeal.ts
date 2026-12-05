@@ -15,7 +15,7 @@ import {
   NotFoundError,
 } from "../../shared/base/errors.ts";
 import { getDb } from "../../shared/db/connection.ts";
-import type { DbRoot } from "../../shared/db/executor.ts";
+import type { DbRoot, Executor } from "../../shared/db/executor.ts";
 import {
   supportMessages,
   supportTickets,
@@ -52,11 +52,12 @@ export interface BanAppealStateView {
 }
 
 async function loadVerifiedActiveBan(
-  db: DbRoot,
+  executor: Executor,
   userId: string,
   banId: string,
+  options: { lockForUpdate?: boolean } = {},
 ) {
-  const [ban] = await db
+  const baseQuery = executor
     .select()
     .from(userBans)
     .where(
@@ -65,8 +66,11 @@ async function loadVerifiedActiveBan(
         eq(userBans.user_id, userId),
         isNull(userBans.unbanned_at),
       ),
-    )
-    .limit(1);
+    );
+  const [ban] =
+    await (options.lockForUpdate ? baseQuery.for("update") : baseQuery).limit(
+      1,
+    );
   if (!ban) {
     throw new ForbiddenError(
       "该封禁记录已解除或申诉凭证已失效",
@@ -79,7 +83,7 @@ async function loadVerifiedActiveBan(
       "APPEAL_EXPIRED",
     );
   }
-  const [user] = await db
+  const [user] = await executor
     .select({ id: users.id, username: users.username })
     .from(users)
     .where(eq(users.id, userId))
@@ -92,11 +96,11 @@ async function loadVerifiedActiveBan(
  * 查询该封禁记录下最新一条申诉单（含已关闭 `closed` 状态，确保被封禁用户仍能查看管理员最终回复与裁决）。
  */
 async function loadLatestAppealTicket(
-  db: DbRoot,
+  executor: Executor,
   userId: string,
   banId: string,
 ): Promise<SupportTicketDetail | null> {
-  const [ticket] = await db
+  const [ticket] = await executor
     .select()
     .from(supportTickets)
     .where(
@@ -109,7 +113,7 @@ async function loadLatestAppealTicket(
     .limit(1);
   if (!ticket) return null;
 
-  const msgs = await db
+  const msgs = await executor
     .select()
     .from(supportMessages)
     .where(
@@ -184,7 +188,7 @@ export async function readCurrentBanAppeal(input: {
   };
 }
 
-/** 在封禁申诉受限模式下发送消息（未建单则自动建 `ai_handling` 申诉会话；已正式提交则追加补充说明）。 */
+/** 在封禁申诉受限模式下发送消息（对 `user_bans` 行加 `FOR UPDATE` 串行建单，彻底杜绝并发重复建单）。 */
 export async function postBanAppealMessage(input: {
   userId: string;
   banId: string;
@@ -193,79 +197,106 @@ export async function postBanAppealMessage(input: {
 }): Promise<BanAppealStateView> {
   const db = input.db ?? getDb();
   const content = normalizeTextField(input.content, "申诉内容", 2, 3000);
-  const { ban, username } = await loadVerifiedActiveBan(
-    db,
-    input.userId,
-    input.banId,
-  );
-  const existing = await loadLatestAppealTicket(db, input.userId, input.banId);
-  if (existing?.status === "closed") {
-    throw new BadRequestError(
-      "该封禁申诉已审结关闭，无法继续发送消息",
-      "APPEAL_ALREADY_CLOSED",
-    );
-  }
   const now = nowIso();
 
-  const contextSnapshot: Record<string, unknown> = {
-    page_path: "/login",
-    user_role: "banned_user",
-    contest_restricted: false,
-    ban_scope: ban.scope,
-    ban_reason: ban.reason,
-    banned_until: ban.banned_until,
-    banned_at: ban.banned_at,
-    captured_at: now,
-  };
+  // 在短事务中锁住对应 `user_bans` 行，串行化检查/建单与用户消息写入（不把 LLM 网络调用放进事务锁）。
+  const prepared = await db.transaction(async (tx) => {
+    const { ban, username } = await loadVerifiedActiveBan(
+      tx,
+      input.userId,
+      input.banId,
+      { lockForUpdate: true },
+    );
+    const existing = await loadLatestAppealTicket(
+      tx,
+      input.userId,
+      input.banId,
+    );
+    if (existing?.status === "closed") {
+      throw new BadRequestError(
+        "该封禁申诉已审结关闭，无法继续发送消息",
+        "APPEAL_ALREADY_CLOSED",
+      );
+    }
 
-  let ticketId = existing?.id;
-  let currentStatus = existing?.status ?? "ai_handling";
-  let currentAiTurns = existing?.ai_turn_count ?? 0;
+    const contextSnapshot: Record<string, unknown> = {
+      page_path: "/login",
+      user_role: "banned_user",
+      contest_restricted: false,
+      ban_scope: ban.scope,
+      ban_reason: ban.reason,
+      banned_until: ban.banned_until,
+      banned_at: ban.banned_at,
+      captured_at: now,
+    };
 
-  if (!ticketId) {
-    ticketId = crypto.randomUUID();
-    await db.insert(supportTickets).values({
-      id: ticketId,
-      ticket_no: generateSupportTicketNo(),
-      domain_id: DEFAULT_DOMAIN_ID,
-      user_id: input.userId,
-      category: "ban_appeal",
-      status: "ai_handling",
-      priority: "high",
-      subject: `账号封禁申诉 · ${username}`,
-      ai_summary: null,
-      context_snapshot: contextSnapshot,
-      linked_ban_id: ban.id,
-      ai_turn_count: 0,
-      user_unread_count: 0,
-      admin_unread_count: 0,
+    let ticketId = existing?.id;
+    let currentStatus = existing?.status ?? "ai_handling";
+    let currentAiTurns = existing?.ai_turn_count ?? 0;
+
+    if (!ticketId) {
+      ticketId = crypto.randomUUID();
+      await tx.insert(supportTickets).values({
+        id: ticketId,
+        ticket_no: generateSupportTicketNo(),
+        domain_id: DEFAULT_DOMAIN_ID,
+        user_id: input.userId,
+        category: "ban_appeal",
+        status: "ai_handling",
+        priority: "high",
+        subject: `账号封禁申诉 · ${username}`,
+        ai_summary: null,
+        context_snapshot: contextSnapshot,
+        linked_ban_id: ban.id,
+        ai_turn_count: 0,
+        user_unread_count: 0,
+        admin_unread_count: 0,
+        created_at: now,
+        updated_at: now,
+      });
+      currentStatus = "ai_handling";
+      currentAiTurns = 0;
+    }
+
+    await tx.insert(supportMessages).values({
+      id: crypto.randomUUID(),
+      ticket_id: ticketId,
+      sender_type: "user",
+      sender_id: input.userId,
+      visibility: "public",
+      content,
+      citations: [],
+      suggested_actions: [],
       created_at: now,
-      updated_at: now,
     });
-    currentStatus = "ai_handling";
-    currentAiTurns = 0;
-  }
 
-  await db.insert(supportMessages).values({
-    id: crypto.randomUUID(),
-    ticket_id: ticketId,
-    sender_type: "user",
-    sender_id: input.userId,
-    visibility: "public",
-    content,
-    citations: [],
-    suggested_actions: [],
-    created_at: now,
+    if (currentStatus !== "ai_handling") {
+      await tx
+        .update(supportTickets)
+        .set({
+          status: currentStatus === "waiting_user" ? "open" : currentStatus,
+          admin_unread_count: (existing?.admin_unread_count ?? 0) + 1,
+          updated_at: now,
+        })
+        .where(eq(supportTickets.id, ticketId));
+    }
+
+    return {
+      ticketId,
+      currentStatus,
+      currentAiTurns,
+      contextSnapshot,
+      history: existing?.messages ?? [],
+    };
   });
 
-  if (currentStatus === "ai_handling") {
+  if (prepared.currentStatus === "ai_handling") {
     const kbHits = await searchSupportKb(`${content} 封禁 申诉`, {
       domainId: DEFAULT_DOMAIN_ID,
       limit: 4,
       db,
     });
-    const history = existing?.messages ?? [];
-    const aiDecision = currentAiTurns >= MAX_APPEAL_AI_TURNS
+    const aiDecision = prepared.currentAiTurns >= MAX_APPEAL_AI_TURNS
       ? buildDegradedReply({
         reason: "ai_turn_limit",
         kbHits,
@@ -274,16 +305,16 @@ export async function postBanAppealMessage(input: {
       : await runSupportAiTurn({
         mode: "appeal",
         kbHits,
-        history,
+        history: prepared.history,
         userMessage: content,
-        contextSnapshot,
+        contextSnapshot: prepared.contextSnapshot,
         domainId: DEFAULT_DOMAIN_ID,
       });
 
     const aiTime = nowIso();
     await db.insert(supportMessages).values({
       id: crypto.randomUUID(),
-      ticket_id: ticketId,
+      ticket_id: prepared.ticketId,
       sender_type: "ai",
       sender_id: null,
       visibility: "public",
@@ -298,20 +329,11 @@ export async function postBanAppealMessage(input: {
       .update(supportTickets)
       .set({
         ai_turn_count: aiDecision.degraded_reason === null
-          ? currentAiTurns + 1
-          : currentAiTurns,
+          ? prepared.currentAiTurns + 1
+          : prepared.currentAiTurns,
         updated_at: aiTime,
       })
-      .where(eq(supportTickets.id, ticketId));
-  } else {
-    await db
-      .update(supportTickets)
-      .set({
-        status: currentStatus === "waiting_user" ? "open" : currentStatus,
-        admin_unread_count: (existing?.admin_unread_count ?? 0) + 1,
-        updated_at: now,
-      })
-      .where(eq(supportTickets.id, ticketId));
+      .where(eq(supportTickets.id, prepared.ticketId));
   }
 
   return await readCurrentBanAppeal({
@@ -321,7 +343,7 @@ export async function postBanAppealMessage(input: {
   });
 }
 
-/** 正式提交封禁申诉单进入平台管理员收件箱（同一封禁记录防重复建单）。 */
+/** 正式提交封禁申诉单进入平台管理员收件箱（对 `user_bans` 行加 `FOR UPDATE` 串行防重复建单）。 */
 export async function submitBanAppealTicket(input: {
   userId: string;
   banId: string;
@@ -329,80 +351,117 @@ export async function submitBanAppealTicket(input: {
   db?: DbRoot;
 }): Promise<BanAppealStateView> {
   const db = input.db ?? getDb();
-  const { ban, username } = await loadVerifiedActiveBan(
-    db,
-    input.userId,
-    input.banId,
-  );
-  const existing = await loadLatestAppealTicket(db, input.userId, input.banId);
-  if (existing?.status === "closed") {
-    throw new BadRequestError(
-      "该封禁申诉已审结关闭，不能针对同一封禁记录重复提交",
-      "APPEAL_ALREADY_CLOSED",
-    );
-  }
   const reasonText = typeof input.reason === "string" && input.reason.trim()
     ? normalizeTextField(input.reason, "申诉理由", 5, 3000)
     : undefined;
 
-  if (!existing && !reasonText) {
-    throw new BadRequestError("请填写至少 5 个字的申诉理由");
-  }
+  await db.transaction(async (tx) => {
+    const { ban, username } = await loadVerifiedActiveBan(
+      tx,
+      input.userId,
+      input.banId,
+      { lockForUpdate: true },
+    );
+    const existing = await loadLatestAppealTicket(
+      tx,
+      input.userId,
+      input.banId,
+    );
+    if (existing?.status === "closed") {
+      throw new BadRequestError(
+        "该封禁申诉已审结关闭，不能针对同一封禁记录重复提交",
+        "APPEAL_ALREADY_CLOSED",
+      );
+    }
 
-  const now = nowIso();
-  const contextSnapshot: Record<string, unknown> = {
-    page_path: "/login",
-    user_role: "banned_user",
-    contest_restricted: false,
-    ban_scope: ban.scope,
-    ban_reason: ban.reason,
-    banned_until: ban.banned_until,
-    banned_at: ban.banned_at,
-    captured_at: now,
-  };
+    if (!existing && !reasonText) {
+      throw new BadRequestError("请填写至少 5 个字的申诉理由");
+    }
 
-  if (!existing) {
-    const ticketId = crypto.randomUUID();
-    const subject = `账号封禁申诉 · ${username}`;
-    await db.insert(supportTickets).values({
-      id: ticketId,
-      ticket_no: generateSupportTicketNo(),
-      domain_id: DEFAULT_DOMAIN_ID,
-      user_id: input.userId,
-      category: "ban_appeal",
-      status: "open",
-      priority: "high",
-      subject,
-      ai_summary: buildEscalationSummary({
-        subject,
+    const now = nowIso();
+    const contextSnapshot: Record<string, unknown> = {
+      page_path: "/login",
+      user_role: "banned_user",
+      contest_restricted: false,
+      ban_scope: ban.scope,
+      ban_reason: ban.reason,
+      banned_until: ban.banned_until,
+      banned_at: ban.banned_at,
+      captured_at: now,
+    };
+
+    if (!existing) {
+      const ticketId = crypto.randomUUID();
+      const subject = `账号封禁申诉 · ${username}`;
+      await tx.insert(supportTickets).values({
+        id: ticketId,
+        ticket_no: generateSupportTicketNo(),
+        domain_id: DEFAULT_DOMAIN_ID,
+        user_id: input.userId,
         category: "ban_appeal",
-        messages: [{ sender_type: "user", content: reasonText! }],
-        reason: `关联封禁原因：${ban.reason || "未填写"}`,
-      }),
-      context_snapshot: contextSnapshot,
-      linked_ban_id: ban.id,
-      ai_turn_count: 0,
-      user_unread_count: 0,
-      admin_unread_count: 1,
-      escalated_at: now,
-      created_at: now,
-      updated_at: now,
-    });
-    await db.insert(supportMessages).values([
-      {
-        id: crypto.randomUUID(),
-        ticket_id: ticketId,
-        sender_type: "user",
-        sender_id: input.userId,
-        visibility: "public",
-        content: reasonText!,
-        citations: [],
-        suggested_actions: [],
+        status: "open",
+        priority: "high",
+        subject,
+        ai_summary: buildEscalationSummary({
+          subject,
+          category: "ban_appeal",
+          messages: [{ sender_type: "user", content: reasonText! }],
+          reason: `关联封禁原因：${ban.reason || "未填写"}`,
+        }),
+        context_snapshot: contextSnapshot,
+        linked_ban_id: ban.id,
+        ai_turn_count: 0,
+        user_unread_count: 0,
+        admin_unread_count: 1,
+        escalated_at: now,
         created_at: now,
-      },
-      {
+        updated_at: now,
+      });
+      await tx.insert(supportMessages).values([
+        {
+          id: crypto.randomUUID(),
+          ticket_id: ticketId,
+          sender_type: "user",
+          sender_id: input.userId,
+          visibility: "public",
+          content: reasonText!,
+          citations: [],
+          suggested_actions: [],
+          created_at: now,
+        },
+        {
+          id: crypto.randomUUID(),
+          ticket_id: ticketId,
+          sender_type: "system",
+          sender_id: null,
+          visibility: "public",
+          content:
+            "封禁申诉已正式提交，平台管理员将在后台工单收件箱中复核处理。",
+          citations: [],
+          suggested_actions: [],
+          created_at: nowIso(),
+        },
+      ]);
+    } else if (existing.status === "ai_handling") {
+      const messagesForSummary = reasonText
+        ? [...existing.messages, { sender_type: "user", content: reasonText }]
+        : existing.messages;
+      if (reasonText) {
+        await tx.insert(supportMessages).values({
+          id: crypto.randomUUID(),
+          ticket_id: existing.id,
+          sender_type: "user",
+          sender_id: input.userId,
+          visibility: "public",
+          content: reasonText,
+          citations: [],
+          suggested_actions: [],
+          created_at: now,
+        });
+      }
+      await tx.insert(supportMessages).values({
         id: crypto.randomUUID(),
-        ticket_id: ticketId,
+        ticket_id: existing.id,
         sender_type: "system",
         sender_id: null,
         visibility: "public",
@@ -410,53 +469,25 @@ export async function submitBanAppealTicket(input: {
         citations: [],
         suggested_actions: [],
         created_at: nowIso(),
-      },
-    ]);
-  } else if (existing.status === "ai_handling") {
-    const messagesForSummary = reasonText
-      ? [...existing.messages, { sender_type: "user", content: reasonText }]
-      : existing.messages;
-    if (reasonText) {
-      await db.insert(supportMessages).values({
-        id: crypto.randomUUID(),
-        ticket_id: existing.id,
-        sender_type: "user",
-        sender_id: input.userId,
-        visibility: "public",
-        content: reasonText,
-        citations: [],
-        suggested_actions: [],
-        created_at: now,
       });
+      await tx
+        .update(supportTickets)
+        .set({
+          status: "open",
+          priority: "high",
+          ai_summary: buildEscalationSummary({
+            subject: existing.subject,
+            category: "ban_appeal",
+            messages: messagesForSummary,
+            reason: `关联封禁原因：${ban.reason || "未填写"}`,
+          }),
+          escalated_at: now,
+          admin_unread_count: existing.admin_unread_count + 1,
+          updated_at: now,
+        })
+        .where(eq(supportTickets.id, existing.id));
     }
-    await db.insert(supportMessages).values({
-      id: crypto.randomUUID(),
-      ticket_id: existing.id,
-      sender_type: "system",
-      sender_id: null,
-      visibility: "public",
-      content: "封禁申诉已正式提交，平台管理员将在后台工单收件箱中复核处理。",
-      citations: [],
-      suggested_actions: [],
-      created_at: nowIso(),
-    });
-    await db
-      .update(supportTickets)
-      .set({
-        status: "open",
-        priority: "high",
-        ai_summary: buildEscalationSummary({
-          subject: existing.subject,
-          category: "ban_appeal",
-          messages: messagesForSummary,
-          reason: `关联封禁原因：${ban.reason || "未填写"}`,
-        }),
-        escalated_at: now,
-        admin_unread_count: existing.admin_unread_count + 1,
-        updated_at: now,
-      })
-      .where(eq(supportTickets.id, existing.id));
-  }
+  });
 
   return await readCurrentBanAppeal({
     userId: input.userId,

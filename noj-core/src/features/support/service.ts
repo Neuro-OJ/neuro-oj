@@ -27,8 +27,10 @@ import {
 import { DEFAULT_DOMAIN_ID } from "../../shared/workspace/types.ts";
 import { loadWorkspace } from "../../modules/access/index.ts";
 import { createNotification } from "../../modules/communication/index.ts";
-import { isActorSilencedByRunningContest } from "../contest-community-silence/index.ts";
-import { collectUserReadOnlyDiagnostics } from "./diagnostics.ts";
+import {
+  collectUserReadOnlyDiagnostics,
+  isSupportUserContestRestricted,
+} from "./diagnostics.ts";
 import {
   buildDegradedReply,
   buildEscalationSummary,
@@ -167,11 +169,11 @@ export async function readSupportConfig(input: {
   let unreadCount = 0;
 
   if (enabled) {
-    contestRestricted = await isActorSilencedByRunningContest(
+    contestRestricted = await isSupportUserContestRestricted({
       domainId,
       db,
-      input.userId ?? null,
-    ).catch(() => false);
+      userId: input.userId ?? null,
+    });
 
     if (input.userId) {
       const [row] = await db
@@ -224,11 +226,11 @@ export async function createSupportConversation(input: {
     ? normalizeTextField(input.subject, "工单标题", 2, 120)
     : deriveSubjectFromMessage(content);
 
-  const contestRestricted = await isActorSilencedByRunningContest(
+  const contestRestricted = await isSupportUserContestRestricted({
     domainId,
     db,
-    input.userId,
-  ).catch(() => false);
+    userId: input.userId,
+  });
 
   const diagnostics = await collectUserReadOnlyDiagnostics({
     userId: input.userId,
@@ -404,11 +406,11 @@ export async function postUserSupportMessage(input: {
     .returning();
 
   if (ticket.status === "ai_handling") {
-    const contestRestricted = await isActorSilencedByRunningContest(
-      ticket.domain_id,
+    const contestRestricted = await isSupportUserContestRestricted({
+      domainId: ticket.domain_id,
       db,
-      input.userId,
-    ).catch(() => false);
+      userId: input.userId,
+    });
     const kbHits = await searchSupportKb(content, {
       domainId: ticket.domain_id,
       limit: 5,

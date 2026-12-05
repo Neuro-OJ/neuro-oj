@@ -30,7 +30,7 @@ import { loadWorkspace } from "../../modules/access/index.ts";
 import { markNotificationsRead } from "../../modules/communication/index.ts";
 import { removeByok, testByok } from "../byok/index.ts";
 import { checkIn, getTodayCheckIn } from "../checkin/index.ts";
-import { isActorSilencedByRunningContest } from "../contest-community-silence/index.ts";
+import { isSupportUserContestRestricted } from "./diagnostics.ts";
 import {
   buildEscalationSummary,
   normalizeTextField,
@@ -278,11 +278,11 @@ export async function executeSupportMessageAction(input: {
     throw new NotFoundError("工单不存在");
   }
 
-  const contestRestricted = await isActorSilencedByRunningContest(
-    ticket.domain_id,
+  const contestRestricted = await isSupportUserContestRestricted({
+    domainId: ticket.domain_id,
     db,
-    input.userId,
-  ).catch(() => false);
+    userId: input.userId,
+  });
 
   // 第一阶段：在短事务中通过 `FOR UPDATE` 行锁原子校验并写入 `claiming_at`，彻底杜绝并发重放。
   const claimTime = nowIso();

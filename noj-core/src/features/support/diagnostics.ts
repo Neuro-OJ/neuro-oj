@@ -6,10 +6,12 @@
  * - BYOK 仅暴露 host、模型名与启停状态，绝不暴露 API Key；
  * - 保密竞赛静默期（`contestRestricted = true`）自动屏蔽近期提交明细，防止泄露测试信息。
  */
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../shared/db/connection.ts";
 import type { DbRoot } from "../../shared/db/executor.ts";
 import {
+  contestParticipants,
+  contests,
   domainMemberships,
   domains,
   submissions,
@@ -19,6 +21,73 @@ import { DEFAULT_DOMAIN_ID } from "../../shared/workspace/types.ts";
 import { getNotificationUnreadCount } from "../../modules/communication/index.ts";
 import { readByok } from "../byok/index.ts";
 import { getTodayCheckIn } from "../checkin/index.ts";
+import { isActorSilencedByRunningContest } from "../contest-community-silence/index.ts";
+
+const CONTEST_TIME_ISO_REGEX_SQL =
+  "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$";
+
+function runningContestWindowSql() {
+  return sql`CASE
+    WHEN ${contests.start_time} ~ ${CONTEST_TIME_ISO_REGEX_SQL}
+     AND ${contests.end_time} ~ ${CONTEST_TIME_ISO_REGEX_SQL}
+     AND pg_input_is_valid(${contests.start_time}, 'timestamptz')
+     AND pg_input_is_valid(${contests.end_time}, 'timestamptz')
+    THEN ${contests.start_time}::timestamptz <= now()
+     AND ${contests.end_time}::timestamptz > now()
+    ELSE true
+  END`;
+}
+
+/**
+ * 判定用户在客服侧是否应进入保密竞赛受限模式（独立于工单归属域）：
+ * 1. 当前访问域命中 `isActorSilencedByRunningContest`；
+ * 2. 或该用户在任意域存在正在进行中的保密竞赛参赛记录（`contest_participants`），
+ *    或所属活跃团队域存在进行中的 `domain_all` 保密赛，防止切回主站/其他域绕过竞赛策略。
+ */
+export async function isSupportUserContestRestricted(input: {
+  userId?: string | null;
+  domainId?: string;
+  db?: DbRoot;
+}): Promise<boolean> {
+  const db = input.db ?? getDb();
+  const inCurrentDomain = await isActorSilencedByRunningContest(
+    input.domainId,
+    db,
+    input.userId ?? null,
+  ).catch(() => false);
+  if (inCurrentDomain) return true;
+  if (!input.userId) return false;
+
+  const modeExpr =
+    sql`COALESCE(${contests.config}->>'community_silence_mode', 'domain_all')`;
+  const rows = await db
+    .select({ id: contests.id })
+    .from(contests)
+    .where(and(
+      eq(contests.secrecy_enabled, true),
+      runningContestWindowSql(),
+      sql`${modeExpr} <> 'none'`,
+      sql`(
+        EXISTS (
+          SELECT 1 FROM ${contestParticipants} cp
+          WHERE cp.contest_id = ${contests.id} AND cp.user_id = ${input.userId}
+        )
+        OR (
+          ${modeExpr} = 'domain_all'
+          AND EXISTS (
+            SELECT 1 FROM ${domainMemberships} dm
+            WHERE dm.domain_id = COALESCE(${contests.domain_id}, ${DEFAULT_DOMAIN_ID})
+              AND dm.user_id = ${input.userId}
+              AND dm.status = 'active'
+          )
+        )
+      )`,
+    ))
+    .limit(1)
+    .catch(() => []);
+
+  return rows.length > 0;
+}
 
 export interface SupportTeamOption {
   id: string;

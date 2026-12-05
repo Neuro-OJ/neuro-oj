@@ -8,6 +8,7 @@
  * - 竞赛静默期切换到严格 `contest_restricted` 提示词，严禁解题或泄漏测试信息。
  */
 import { getSetting } from "../../shared/config/system-settings.ts";
+import { DEFAULT_DOMAIN_ID } from "../../shared/workspace/types.ts";
 import {
   type PlatformChatMessage,
   platformCompletion,
@@ -80,6 +81,10 @@ export function setSupportUsageReaderForTest(
   usageReaderOverride = fn;
 }
 
+/**
+ * 默认调用：与 `knowledge.tag` 一致，平台级客服调用始终归口到 `DEFAULT_DOMAIN_ID`，
+ * 确保实例级 `platform.support` 别名与 `support_ai_monthly_token_budget` 跨所有工作空间统一计费与统计。
+ */
 const defaultCompleter: SupportCompleter = async (input) => {
   const result = await platformCompletion({
     purpose: "support.chat",
@@ -88,7 +93,7 @@ const defaultCompleter: SupportCompleter = async (input) => {
     max_tokens: input.max_tokens,
     temperature: input.temperature,
     response_format: { type: "json_object" },
-    domainId: input.domainId,
+    domainId: DEFAULT_DOMAIN_ID,
   });
   return {
     content: result.content,
@@ -99,8 +104,12 @@ const defaultCompleter: SupportCompleter = async (input) => {
   };
 };
 
-const defaultUsageReader: SupportUsageReader = async (since, domainId) => {
-  const summary = await queryPlatformUsage("support.chat", since, domainId);
+const defaultUsageReader: SupportUsageReader = async (since) => {
+  const summary = await queryPlatformUsage(
+    "support.chat",
+    since,
+    DEFAULT_DOMAIN_ID,
+  );
   return {
     input_tokens: summary.input_tokens,
     output_tokens: summary.output_tokens,
@@ -416,7 +425,6 @@ export function buildDegradedReply(input: {
 
 /** 读取本月 AI 客服用量与预算状态（供管理端查看与调用前预算检查）。 */
 export async function readSupportAiUsage(
-  domainId?: string,
   now: Date = new Date(),
 ): Promise<{
   ai_enabled: boolean;
@@ -434,7 +442,7 @@ export async function readSupportAiUsage(
   const reader = usageReaderOverride ?? defaultUsageReader;
   let usage = { input_tokens: 0, output_tokens: 0, requests: 0, cost: 0 };
   try {
-    usage = await reader(since, domainId);
+    usage = await reader(since, DEFAULT_DOMAIN_ID);
   } catch {
     // 网关不可达时视作 0，具体调用时仍由网关错误触发优雅降级。
   }
@@ -491,7 +499,7 @@ export async function runSupportAiTurn(input: {
 
   const reader = usageReaderOverride ?? defaultUsageReader;
   try {
-    const usage = await reader(utcMonthStart(), input.domainId);
+    const usage = await reader(utcMonthStart(), DEFAULT_DOMAIN_ID);
     if (usage.input_tokens + usage.output_tokens >= budget) {
       return buildDegradedReply({
         reason: "budget_exhausted",
@@ -510,7 +518,7 @@ export async function runSupportAiTurn(input: {
       messages,
       max_tokens: SUPPORT_AI_MAX_OUTPUT_TOKENS,
       temperature: 0.2,
-      domainId: input.domainId,
+      domainId: DEFAULT_DOMAIN_ID,
     });
     const parsed = parseSupportAiOutput(
       result.content,

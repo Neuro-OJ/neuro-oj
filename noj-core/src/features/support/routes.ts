@@ -45,7 +45,6 @@ import type { AuthEnv } from "../../shared/http/hono-env.ts";
 import { parsePagination } from "../../shared/http/pagination.ts";
 import { parseJsonBody } from "../../shared/http/request.ts";
 import { verifySupportAppealToken } from "../../shared/security/appeal-token.ts";
-import { isActorSilencedByRunningContest } from "../contest-community-silence/index.ts";
 import { executeSupportMessageAction } from "./actions.ts";
 import { isSupportEnabled, readSupportAiUsage } from "./ai.ts";
 import {
@@ -55,6 +54,7 @@ import {
 } from "./appeal.ts";
 import {
   collectUserReadOnlyDiagnostics,
+  isSupportUserContestRestricted,
   listUserSupportTeams,
 } from "./diagnostics.ts";
 import {
@@ -256,11 +256,10 @@ supportRouter.get("/support/diagnostics", authMiddleware, async (c) => {
     c.req.query("domain"),
     userId,
   );
-  const contestRestricted = await isActorSilencedByRunningContest(
+  const contestRestricted = await isSupportUserContestRestricted({
     domainId,
-    undefined,
     userId,
-  ).catch(() => false);
+  });
   const diagnostics = await collectUserReadOnlyDiagnostics({
     userId,
     contestRestricted,
