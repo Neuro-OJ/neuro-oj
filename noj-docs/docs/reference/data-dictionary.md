@@ -59,7 +59,7 @@
 | `ip_bans` / `user_bans` / `contest_clarifications`             | 风控与申诉数据                                                                                                                                                            | 误删放开攻击者；误加封禁误伤用户                                                   |
 | `search_entries`                                               | <span class="noj-danger-col">`body`</span> 含索引内容正文                                                                                                     | 整表导出等同于导出用户私信，必须脱敏                                               |
 | `community_posts` / `community_comments` / `community_reports` | 用户生成内容与举报数据                                                                                                                                                    | 泄露用户隐私；误删破坏审核证据                                                     |
-| Redis 会话/限流键                                              | 见下文「Redis 键族」                                                                                                                                                      | `DEL jwt:revoked:*` 会让已撤销令牌复活；`DEL` 评测队列会丢评测任务                 |
+| Redis 会话/限流键                                              | 见下文「Redis 键族」                                                                                                                                                      | `DEL jwt:revoked:*` 会让已撤销令牌复活                 |
 
 ---
 
@@ -1000,33 +1000,17 @@ Redis 承担 MQ、限流、撤销、观测与跨副本事件分发。以下按�
 
 ::: danger 通用警告
 
-- **不要**对评测队列执行 `DEL`：会直接丢弃待评测任务。
 - **不要**随意 `DEL jwt:revoked:*`：会让已撤销的令牌"复活"。
 - 限流键删除等同于**临时放宽限流**，可用于误伤恢复，但会影响正在进行的攻击防护。
 - 跨副本共享状态全部走
   Redis；本页中的多数键在重启后会以自然过期方式恢复，但**队列类键携带的是真实待处理数据**。
   :::
 
-### 评测 MQ（noj-core ↔ noj-judge）
+### 评测任务与租约
 
-| 键模式                                         | 类型 | 写入方                                                            | TTL | 作用                                                                                 | 能否删除           |
-| ---------------------------------------------- | ---- | ----------------------------------------------------------------- | --- | ------------------------------------------------------------------------------------ | ------------------ |
-| `noj:judge:queue:high` / `:medium` / `:low`    | List | noj-core LPUSH；noj-judge RPOPLPUSH                               | 无  | 三级优先级评测任务队列（前缀由 `JUDGE_QUEUE` 决定）                                  | **否**（丢任务）   |
-| `noj:judge:queue:{high,medium,low}:processing` | List | noj-judge（RPOPLPUSH/BRPOPLPUSH）                                 | 无  | 已领取未确认任务；崩溃残留在 core sweeper 超时（约 10 分钟起，随最大时限放宽）后重投 | **否**             |
-| `noj:judge:queue:{high,medium,low}:dead`       | List | noj-judge（坏消息）                                               | 无  | 反序列化失败的死信，便于审计                                                         | 谨慎（审计后可清） |
-| `noj:judge:results`                            | List | noj-judge LPUSH；noj-core BRPOPLPUSH（先入 `:processing` 再确认） | 无  | 评测结果队列                                                                         | **否**（丢结果）   |
-| `noj:judge:results:processing`                 | List | noj-core（消费者移入）                                            | 无  | 已取未确认结果；超时 2 分钟由 sweeper 重投                                           | **否**             |
-
-::: tip 背压 每级队列有容量上限（high 5000、medium 10000、low 20000），入队前用
-Lua 原子检查；满则拒绝新提交。主队列**不设 TTL**（空列表 Redis 自动删除
-key；对非空列表设 TTL 会连未消费任务一起删）。 :::
-
-### 评测公平调度与观测（noj-judge）
-
-| 键模式                                  | 类型   | 写入方                      | TTL                                                   | 作用                                                                                                                                     | 能否删除                 |
-| --------------------------------------- | ------ | --------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `noj:judge:active_users:<user_id>`      | ZSet   | noj-judge（Lua 原子 claim） | claim 级 + key 级兜底过期（约 2×claim TTL，最小 60s） | 每用户评测并发占用（member=`<instance>:<submission>`，score=占用时刻）；保证同一用户同时最多 1 个评测。旧 claim 按时间戳清理，崩溃可自愈 | 可（最坏是瞬时放宽互斥） |
-| `noj:observability:judge:<instance_id>` | String | noj-judge（`SET ... EX`）   | 30 秒（每 10 秒续期）                                 | Judge worker 心跳快照（活跃任务、完成/失败计数、缓存大小等），供 core 聚合平台指标                                                       | 可（下一轮心跳重建）     |
+当前评测任务与租约存放在 PostgreSQL 的 `judge_task_leases` 表。评测机经
+HTTP Agent API 领取任务、续租和回传结果。接入与监控见
+[评测机运维指南](../operators/judge-workers.md)。
 
 ### 跨副本事件与 SSE（noj-core）
 

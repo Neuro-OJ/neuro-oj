@@ -5,7 +5,7 @@
 > / MinIO 容器、开发凭据、`docker compose up -d`）见
 > [`../../AGENTS.md`](../../AGENTS.md)。
 >
-> noj-core 负责认证授权、题目/提交/竞赛/社区 CRUD、Redis MQ 分发与结果落库、
+> noj-core 负责认证授权、题目/提交/竞赛/社区 CRUD、评测租约调度与结果落库、
 > 审计。
 
 ## 1. 启动顺序
@@ -18,7 +18,7 @@
 3. 数据库 schema 只读兼容检查（HTTP 进程**不执行 DDL**）。
 4. 系统设置注册表校验 + 设置缓存初始化。
 5. 生产配置校验（`NOJ_ENV=production` 时）。
-6. 连接 Redis、恢复评测 token 撤销记录、准备队列。
+6. 连接 Redis 并恢复评测 token 撤销记录。
 7. 启动后台消费者、worker 与定时任务。
 8. 启动 HTTP（默认 `PORT=8000`）并注册优雅关闭。
 

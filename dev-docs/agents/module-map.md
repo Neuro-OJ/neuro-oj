@@ -72,9 +72,9 @@ VS Code 扩展原为本仓的 `noj-lmcc-extension`，已于 2026-11-26 拆到独
 
 | 模块               | 运行时                             | 职责                                                                         |
 | ------------------ | ---------------------------------- | ---------------------------------------------------------------------------- |
-| noj-core           | Deno 2 + Hono                      | RESTful API、JWT + 固定角色授权、业务 CRUD、Redis MQ Producer/Consumer、审计 |
+| noj-core           | Deno 2 + Hono                      | RESTful API、JWT + 固定角色授权、业务 CRUD、评测租约调度、审计 |
 | noj-ui             | Nuxt 4 + Vue 3                     | Web 前端、Nitro 代理注入 JWT Cookie                                          |
-| noj-judge          | Rust + Tokio                       | Docker 沙箱评测、双容器 Evaluator + Solution                                 |
+| noj-judge          | Rust + Tokio                       | 经 HTTP Agent API 领取任务并回传结果，使用 Docker 沙箱执行评测 |
 | noj-llm-gateway    | Deno + Hono                        | LLM 调用可信代理、Provider Key 加密、eval_token、限流/额度/审计              |
 | noj-cli            | Deno 2（`deno compile` 单二进制）  | 生产安装、启停、升级、备份/恢复、配置校验                                    |
 

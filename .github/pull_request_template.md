@@ -58,7 +58,7 @@ Closes #
 - [ ] 新功能 / 修复有对应测试
 - [ ] 数据库 schema 变更已通过 `deno task db:generate` 生成迁移
 - [ ] 提交信息符合 Conventional Commits（`<type>(<scope>): 中文描述`）
-- [ ] 非平凡变更包含 Agent Note（`.agents/notes/implemented/`）
+- [ ] 非平凡变更的背景与取舍已记录在 PR 描述或提交信息中
 - [ ] 相关文档已同步（`AGENTS.md` / `dev-docs` / `noj-docs`）
 - [ ] 注释与实现一致
 - [ ] GPG 签名可用

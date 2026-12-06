@@ -21,19 +21,13 @@
 - **竞赛提交隐私**：进行中竞赛排行榜仅返回本人一行；SSE 不下发他人的 `user_id` /
   `submission_id`。
 
-## 3. Redis MQ 与评测协议
+## 3. 评测租约与协议
 
-- 向 noj-judge 分发评测任务，并消费结果落库。
-- 队列：`noj:judge:queue:{high,medium,low}` 下发任务；`:processing` 由 sweeper
-  超时重投；`noj:judge:results` 回流结果。
-- 顺序：**先写 DB，再推 MQ**：提交、attempt 与可恢复的 `evaluation.dispatch`
-  任务同事务落库，提交后再推队列（见
-  [`dispatch-handlers.ts`](../src/modules/application/dispatch-handlers.ts)）。
-- Redis **暂时**不可用（`network` / `capacity`）时 submission 保持
-  `pending`：后台派发任务沿用同一 attempt / run identity 按退避重试（5
-  秒起、上限 5 分钟）；pending 恢复扫描也会补派。
-- 只有**永久**入队失败（消息超限、队列布局需升级、准入事实无法重建）才写
-  `DISPATCH_FAILED`，把 attempt 标成 `platform_error`。
+- 任务存入 PostgreSQL 的 `judge_task_leases`。评测节点通过
+  `/api/v1/judge-agent/*` 长轮询领取任务、续租和回传结果。
+- Core 负责回收过期租约，校验节点身份和租约令牌后持久化评测结果。
+- 后台补派沿用原 attempt 与 run identity。永久派发失败记为 `DISPATCH_FAILED`，
+  评测尝试进入 `platform_error`。
 - 评测脚本（AI 题 dual 双容器）输出 `---RESULT---` + `{score, details}`。
 - 协议 v3 携带 `attempt_id` / `problem_version_id` / `run_id` / `result_kind`；
   `details.cases[].hidden` 必须为布尔，隐藏用例不得输出输入 / 期望 / 实际输出。

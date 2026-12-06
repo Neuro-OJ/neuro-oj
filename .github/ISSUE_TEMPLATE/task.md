@@ -41,4 +41,4 @@ assignees: ""
 
 ## 补充信息
 
-<!-- 相关 PR、Issue、Agent Note（`.agents/notes/`）或基准数据链接。 -->
+<!-- 相关 PR、Issue、工程文档或基准数据链接。 -->
