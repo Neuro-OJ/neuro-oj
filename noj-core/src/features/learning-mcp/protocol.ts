@@ -6,12 +6,17 @@
  * `resources/list`、`resources/read` 及通知消息（无 `id`）。
  */
 
+import { AppError } from "../../shared/base/errors.ts";
+
 export const SUPPORTED_PROTOCOL_VERSIONS = [
   "2025-03-26",
   "2024-11-05",
 ] as const;
 
 export const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
+
+/** 单次 JSON-RPC 批量请求允许的最大消息条数，防止批处理放大负载。 */
+export const MAX_MCP_BATCH_SIZE = 20;
 
 export const MCP_SERVER_INFO = {
   name: "neuro-oj-learning-mcp",
@@ -30,6 +35,7 @@ export const JSON_RPC_ERROR = {
   METHOD_NOT_FOUND: -32601,
   INVALID_PARAMS: -32602,
   INTERNAL_ERROR: -32603,
+  SERVER_ERROR: -32000,
 } as const;
 
 export type JsonRpcId = string | number | null;
@@ -224,84 +230,100 @@ export async function handleJsonRpcMessage(
     return null;
   }
 
-  switch (method) {
-    case "initialize": {
-      const protocolVersion = negotiateProtocolVersion(params.protocolVersion);
-      return okResponse(id, {
-        protocolVersion,
-        capabilities: {
-          tools: { listChanged: false },
-          resources: { subscribe: false, listChanged: false },
-        },
-        serverInfo: MCP_SERVER_INFO,
-        instructions: MCP_SERVER_INSTRUCTIONS,
+  try {
+    switch (method) {
+      case "initialize": {
+        const protocolVersion = negotiateProtocolVersion(
+          params.protocolVersion,
+        );
+        return okResponse(id, {
+          protocolVersion,
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { subscribe: false, listChanged: false },
+          },
+          serverInfo: MCP_SERVER_INFO,
+          instructions: MCP_SERVER_INSTRUCTIONS,
+        });
+      }
+
+      case "ping":
+        return okResponse(id, {});
+
+      case "tools/list":
+        return okResponse(id, { tools: adapter.listTools() });
+
+      case "tools/call": {
+        const toolName = params.name;
+        if (typeof toolName !== "string" || toolName.trim() === "") {
+          return errorResponse(
+            id,
+            JSON_RPC_ERROR.INVALID_PARAMS,
+            "tools/call 缺少有效的 name 参数",
+          );
+        }
+        const rawArgs = params.arguments;
+        if (rawArgs !== undefined && !isPlainObject(rawArgs)) {
+          return errorResponse(
+            id,
+            JSON_RPC_ERROR.INVALID_PARAMS,
+            "tools/call 的 arguments 必须为 JSON 对象",
+          );
+        }
+        const exists = adapter.listTools().some((t) => t.name === toolName);
+        if (!exists) {
+          return errorResponse(
+            id,
+            JSON_RPC_ERROR.INVALID_PARAMS,
+            `未知工具：${toolName}`,
+          );
+        }
+        const result = await adapter.callTool(toolName, rawArgs ?? {}, ctx);
+        return okResponse(id, result);
+      }
+
+      case "resources/list":
+        return okResponse(id, { resources: adapter.listResources() });
+
+      case "resources/read": {
+        const uri = params.uri;
+        if (typeof uri !== "string" || uri.trim() === "") {
+          return errorResponse(
+            id,
+            JSON_RPC_ERROR.INVALID_PARAMS,
+            "resources/read 缺少有效的 uri 参数",
+          );
+        }
+        const result = await adapter.readResource(uri, ctx);
+        if (!result) {
+          return errorResponse(
+            id,
+            JSON_RPC_ERROR.INVALID_PARAMS,
+            `未知资源：${uri}`,
+          );
+        }
+        return okResponse(id, result);
+      }
+
+      default:
+        return errorResponse(
+          id,
+          JSON_RPC_ERROR.METHOD_NOT_FOUND,
+          `不支持的 MCP 方法：${method}`,
+        );
+    }
+  } catch (err) {
+    if (err instanceof AppError) {
+      return errorResponse(id, JSON_RPC_ERROR.SERVER_ERROR, err.message, {
+        code: err.code,
+        status: err.statusCode,
       });
     }
-
-    case "ping":
-      return okResponse(id, {});
-
-    case "tools/list":
-      return okResponse(id, { tools: adapter.listTools() });
-
-    case "tools/call": {
-      const toolName = params.name;
-      if (typeof toolName !== "string" || toolName.trim() === "") {
-        return errorResponse(
-          id,
-          JSON_RPC_ERROR.INVALID_PARAMS,
-          "tools/call 缺少有效的 name 参数",
-        );
-      }
-      const rawArgs = params.arguments;
-      if (rawArgs !== undefined && !isPlainObject(rawArgs)) {
-        return errorResponse(
-          id,
-          JSON_RPC_ERROR.INVALID_PARAMS,
-          "tools/call 的 arguments 必须为 JSON 对象",
-        );
-      }
-      const exists = adapter.listTools().some((t) => t.name === toolName);
-      if (!exists) {
-        return errorResponse(
-          id,
-          JSON_RPC_ERROR.INVALID_PARAMS,
-          `未知工具：${toolName}`,
-        );
-      }
-      const result = await adapter.callTool(toolName, rawArgs ?? {}, ctx);
-      return okResponse(id, result);
-    }
-
-    case "resources/list":
-      return okResponse(id, { resources: adapter.listResources() });
-
-    case "resources/read": {
-      const uri = params.uri;
-      if (typeof uri !== "string" || uri.trim() === "") {
-        return errorResponse(
-          id,
-          JSON_RPC_ERROR.INVALID_PARAMS,
-          "resources/read 缺少有效的 uri 参数",
-        );
-      }
-      const result = await adapter.readResource(uri, ctx);
-      if (!result) {
-        return errorResponse(
-          id,
-          JSON_RPC_ERROR.INVALID_PARAMS,
-          `未知资源：${uri}`,
-        );
-      }
-      return okResponse(id, result);
-    }
-
-    default:
-      return errorResponse(
-        id,
-        JSON_RPC_ERROR.METHOD_NOT_FOUND,
-        `不支持的 MCP 方法：${method}`,
-      );
+    return errorResponse(
+      id,
+      JSON_RPC_ERROR.INTERNAL_ERROR,
+      "内部服务器错误",
+    );
   }
 }
 
@@ -328,6 +350,16 @@ export async function handleJsonRpcPayload(
           null,
           JSON_RPC_ERROR.INVALID_REQUEST,
           "批量请求不能为空数组",
+        ),
+      };
+    }
+    if (payload.length > MAX_MCP_BATCH_SIZE) {
+      return {
+        kind: "json",
+        body: errorResponse(
+          null,
+          JSON_RPC_ERROR.INVALID_REQUEST,
+          `单次批量请求最多包含 ${MAX_MCP_BATCH_SIZE} 条消息`,
         ),
       };
     }

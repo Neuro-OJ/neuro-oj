@@ -4,14 +4,24 @@
  * 其他功能与旧模块只能从这里引用本切片能力；路由挂载在 `/api/v1/mcp`。
  */
 import { defineFeature } from "../../shared/feature.ts";
-import { createLearningMcpRouter, learningMcpRouter } from "./routes.ts";
+import {
+  createLearningMcpRouter,
+  learningMcpRouter,
+  type LearningMcpRouterOptions,
+  MCP_ENDPOINT_RATE_LIMIT,
+} from "./routes.ts";
 
 export const feature = defineFeature({
   name: "learning-mcp",
   router: learningMcpRouter,
 });
 
-export { createLearningMcpRouter, learningMcpRouter };
+export {
+  createLearningMcpRouter,
+  learningMcpRouter,
+  type LearningMcpRouterOptions,
+  MCP_ENDPOINT_RATE_LIMIT,
+};
 export {
   createLearningMcpAdapter,
   LEARNING_MCP_RESOURCES,
@@ -27,6 +37,7 @@ export {
   type JsonRpcId,
   type JsonRpcRequest,
   type JsonRpcResponse,
+  MAX_MCP_BATCH_SIZE,
   MCP_SERVER_INFO,
   MCP_SERVER_INSTRUCTIONS,
   type McpDispatchContext,

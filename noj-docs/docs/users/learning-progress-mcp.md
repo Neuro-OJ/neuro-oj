@@ -17,16 +17,43 @@ Neuro OJ 内置了符合 **Model Context Protocol (MCP) Streamable HTTP** 规范
 | 传输协议     | Streamable HTTP（JSON-RPC 2.0，支持 `2025-03-26` / `2024-11-05`） |
 | 鉴权方式     | HTTP 请求头 `Authorization: Bearer <你的 NOJ JWT>`            |
 | HTTP 方法    | `POST`（JSON-RPC 请求/通知）、`DELETE`（优雅结束会话，204）；`GET` 返回 405 |
-| 限流策略     | 端点总限流 120 次/分钟；自评更新 30 次/分钟；每日打卡 10 次/分钟 |
+| 限流策略     | 端点 120 次操作/分钟（单次批量最多 20 条，按批内条数逐条计费）；自评更新 30 次/分钟；每日打卡 10 次/分钟 |
 
 ---
 
 ## 2. 第一步：获取访问令牌（JWT）
 
-目前 MCP 复用 Neuro OJ 的登录态 JWT。你可以通过登录接口换取令牌：
+目前 MCP 复用 Neuro OJ 的登录态 JWT。调用 `/api/v1/mcp` 时，无论直连 `noj-core` 还是经公网反代（Nginx → Nitro），客户端发送 `Authorization: Bearer <JWT>` 都会透传到后端鉴权。
+
+### 方式一：标准生产部署（经公网域名 Nginx → Nitro 代理）
+
+在标准生产部署下，公网域名的 `POST /api/v1/auth/login` 会由 Nitro 代理拦截：为防止浏览器端 XSS 读取令牌，代理会从 JSON 响应体中移除 `data.token`，并通过 **`Set-Cookie: noj:token=<JWT>; HttpOnly`** 响应头下发令牌（若站点自定义了 `NUXT_PUBLIC_AUTH_COOKIE_PREFIX`，Cookie 名为 `<prefix>:token`）。
+
+你可以直接用 `curl` 读取响应头中的 `noj:token`（如账号已开启两步验证 2FA，请在请求体补充 `"code": "<6位验证码或恢复码>"`；需要更长有效期可加 `"remember": true`）：
 
 ```bash
-curl -sS -X POST "https://<你的 NOJ 域名>/api/v1/auth/login" \
+NOJ_JWT="$(curl -sS -D - -o /dev/null \
+  -X POST "https://<你的 NOJ 域名>/api/v1/auth/login" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "login": "<你的用户名或邮箱>",
+    "password": "<你的密码>",
+    "remember": true
+  }' \
+  | sed -n 's/^[Ss]et-[Cc]ookie:[[:space:]]*noj:token=\([^;]*\).*/\1/p' \
+  | tr -d '\r' | head -n 1)"
+
+echo "$NOJ_JWT"
+```
+
+也可以在已登录的浏览器中打开开发者工具（DevTools → Application / Storage → Cookies），直接复制当前站点下的 `noj:token` Cookie 值。
+
+### 方式二：本地开发 / 直连 `noj-core`（不经 Nitro 代理）
+
+如果你直连 `noj-core` 端口（如本地开发 `http://localhost:8000`），`POST /api/v1/auth/login` 会直接在 JSON 响应体的 `data.token` 字段返回 JWT：
+
+```bash
+curl -sS -X POST "http://localhost:8000/api/v1/auth/login" \
   -H "Content-Type: application/json" \
   -d '{
     "login": "<你的用户名或邮箱>",
@@ -34,19 +61,8 @@ curl -sS -X POST "https://<你的 NOJ 域名>/api/v1/auth/login" \
   }'
 ```
 
-成功响应中 `data.token` 即为你的 Bearer JWT：
-
-```json
-{
-  "data": {
-    "user": { "id": "...", "username": "..." },
-    "token": "eyJhbGciOiJIUzI1NiIs..."
-  }
-}
-```
-
 ::: warning 令牌保管与有效期
-- 默认 JWT 有效期为 **24 小时**；过期后重新登录获取即可。
+- 默认 JWT 有效期为 **24 小时**（登录时传 `"remember": true` 可使用站点配置的长有效期）；过期后重新登录获取即可。
 - **修改或重置密码**后，所有旧令牌会立即失效，需要重新获取并更新客户端配置。
 - 请勿将令牌写入公开仓库、截图或分享给他人。
 :::

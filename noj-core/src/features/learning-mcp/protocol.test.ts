@@ -2,11 +2,13 @@
  * MCP Streamable HTTP JSON-RPC 2.0 协议层纯逻辑单元测试（无需数据库/Redis）。
  */
 import { assertEquals, assertExists } from "jsr:@std/assert@^1";
+import { AppError } from "../../shared/base/errors.ts";
 import {
   DEFAULT_PROTOCOL_VERSION,
   handleJsonRpcMessage,
   handleJsonRpcPayload,
   JSON_RPC_ERROR,
+  MAX_MCP_BATCH_SIZE,
   MCP_SERVER_INFO,
   type McpServerAdapter,
   toolError,
@@ -254,5 +256,80 @@ Deno.test("protocol: 未知方法、非法参数与批量请求处理", async ()
   assertEquals(emptyBatch.kind, "json");
   if (emptyBatch.kind === "json" && !Array.isArray(emptyBatch.body)) {
     assertEquals(emptyBatch.body.error?.code, JSON_RPC_ERROR.INVALID_REQUEST);
+  }
+
+  const oversized = Array.from({ length: MAX_MCP_BATCH_SIZE + 1 }, (_, i) => ({
+    jsonrpc: "2.0",
+    id: i + 1,
+    method: "ping",
+  }));
+  const oversizedRes = await handleJsonRpcPayload(oversized, adapter, CTX);
+  assertEquals(oversizedRes.kind, "json");
+  if (oversizedRes.kind === "json" && !Array.isArray(oversizedRes.body)) {
+    assertEquals(
+      oversizedRes.body.error?.code,
+      JSON_RPC_ERROR.INVALID_REQUEST,
+    );
+  }
+});
+
+Deno.test("protocol: 单条资源/工具抛错转为带原 id 的 JSON-RPC 错误且不丢弃批次中其他成功响应", async () => {
+  const base = makeStubAdapter();
+  const adapter: McpServerAdapter = {
+    ...base,
+    readResource(uri) {
+      if (uri === "noj://test/disabled") {
+        return Promise.reject(
+          new AppError("知识图谱功能已关闭", 404, "KNOWLEDGE_DISABLED"),
+        );
+      }
+      if (uri === "noj://test/boom") {
+        return Promise.reject(new Error("unexpected db crash"));
+      }
+      return base.readResource(uri, CTX);
+    },
+  };
+
+  const outcome = await handleJsonRpcPayload(
+    [
+      {
+        jsonrpc: "2.0",
+        id: "ok-1",
+        method: "tools/call",
+        params: { name: "echo_tool", arguments: { msg: "saved" } },
+      },
+      {
+        jsonrpc: "2.0",
+        id: "err-disabled",
+        method: "resources/read",
+        params: { uri: "noj://test/disabled" },
+      },
+      {
+        jsonrpc: "2.0",
+        id: "err-boom",
+        method: "resources/read",
+        params: { uri: "noj://test/boom" },
+      },
+    ],
+    adapter,
+    CTX,
+  );
+
+  assertEquals(outcome.kind, "json");
+  if (outcome.kind === "json" && Array.isArray(outcome.body)) {
+    assertEquals(outcome.body.length, 3);
+    assertEquals(outcome.body[0].id, "ok-1");
+    assertEquals(outcome.body[0].error, undefined);
+
+    assertEquals(outcome.body[1].id, "err-disabled");
+    assertEquals(outcome.body[1].error?.code, JSON_RPC_ERROR.SERVER_ERROR);
+    assertEquals(outcome.body[1].error?.data, {
+      code: "KNOWLEDGE_DISABLED",
+      status: 404,
+    });
+
+    assertEquals(outcome.body[2].id, "err-boom");
+    assertEquals(outcome.body[2].error?.code, JSON_RPC_ERROR.INTERNAL_ERROR);
+    assertEquals(outcome.body[2].error?.message, "内部服务器错误");
   }
 });

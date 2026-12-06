@@ -4,7 +4,10 @@
  * 运行：`cd noj-core && deno task test:domain learning-mcp`
  */
 import { assertEquals, assertExists } from "jsr:@std/assert@^1";
+import { Hono } from "hono";
 import { createApp } from "../../app.ts";
+import { AppError, RateLimitedError } from "../../shared/base/errors.ts";
+import type { AuthEnv } from "../../shared/http/hono-env.ts";
 import { initRedisForTest } from "../../../tests/helper.ts";
 import { resetDbForTest } from "../../../tests/helpers/db.ts";
 import { getDb } from "../../shared/db/connection.ts";
@@ -23,6 +26,8 @@ import {
   addDomainMember,
   createDomain,
 } from "../../../tests/helpers/workspace-actors.ts";
+import { createLearningMcpRouter } from "./routes.ts";
+import { JSON_RPC_ERROR, MAX_MCP_BATCH_SIZE } from "./protocol.ts";
 
 await resetDbForTest();
 await initRedisForTest();
@@ -365,5 +370,106 @@ Deno.test({
       masteryDisabled.result.structuredContent.code,
       "KNOWLEDGE_DISABLED",
     );
+
+    // 资源读取在知识图谱关闭时应返回 HTTP 200 + JSON-RPC 错误（带原 id），且不丢弃同批成功写操作
+    const batchRes = await mcpPost(app, user.token, [
+      {
+        jsonrpc: "2.0",
+        id: "checkin-1",
+        method: "tools/call",
+        params: { name: "daily_checkin", arguments: {} },
+      },
+      {
+        jsonrpc: "2.0",
+        id: "res-mastery",
+        method: "resources/read",
+        params: { uri: "noj://learning/mastery" },
+      },
+    ]);
+    assertEquals(batchRes.status, 200);
+    const batchJson = await batchRes.json();
+    assertEquals(Array.isArray(batchJson), true);
+    assertEquals(batchJson.length, 2);
+    assertEquals(batchJson[0].id, "checkin-1");
+    assertEquals(batchJson[0].result.isError, false);
+    assertEquals(batchJson[0].result.structuredContent.checked_in, true);
+    assertEquals(batchJson[1].id, "res-mastery");
+    assertEquals(batchJson[1].error.code, JSON_RPC_ERROR.SERVER_ERROR);
+    assertEquals(batchJson[1].error.data.code, "KNOWLEDGE_DISABLED");
+
+    // 超过 MAX_MCP_BATCH_SIZE 的批次直接返回 INVALID_REQUEST
+    const oversized = Array.from(
+      { length: MAX_MCP_BATCH_SIZE + 1 },
+      (_, i) => ({ jsonrpc: "2.0", id: i + 1, method: "ping" }),
+    );
+    const oversizedRes = await mcpPost(app, user.token, oversized);
+    assertEquals(oversizedRes.status, 200);
+    const oversizedJson = await oversizedRes.json();
+    assertEquals(oversizedJson.error.code, JSON_RPC_ERROR.INVALID_REQUEST);
+  },
+});
+
+Deno.test({
+  name: "learning-mcp: 批量请求在分发前按消息条数计入用户限流配额",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    await resetDbForTest();
+    const user = await createUserWithToken("mcplimit");
+
+    let charged = 0;
+    const budget = 4;
+    const testApp = new Hono<AuthEnv>();
+    testApp.onError((err, c) => {
+      if (err instanceof AppError) {
+        return c.json(
+          { error: err.message, code: err.code },
+          err.statusCode as 400 | 401 | 403 | 404 | 429 | 500,
+        );
+      }
+      return c.json({ error: "内部错误" }, 500);
+    });
+    testApp.route(
+      "/api/v1",
+      createLearningMcpRouter(undefined, {
+        rateLimiter: () => {
+          charged++;
+          if (charged > budget) {
+            return Promise.reject(new RateLimitedError("请求过于频繁", 60));
+          }
+          return Promise.resolve();
+        },
+      }),
+    );
+
+    // 3 条批量请求消耗 3 单位配额（<= 4）→ 成功
+    const okBatch = await testApp.request("http://localhost/api/v1/mcp", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        { jsonrpc: "2.0", id: 1, method: "ping" },
+        { jsonrpc: "2.0", id: 2, method: "ping" },
+        { jsonrpc: "2.0", id: 3, method: "ping" },
+      ]),
+    });
+    assertEquals(okBatch.status, 200);
+    assertEquals(charged, 3);
+
+    // 再发 2 条批量请求（累计 5 > 4）→ 分发前即返回 429
+    const limitedBatch = await testApp.request("http://localhost/api/v1/mcp", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${user.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        { jsonrpc: "2.0", id: 4, method: "ping" },
+        { jsonrpc: "2.0", id: 5, method: "ping" },
+      ]),
+    });
+    assertEquals(limitedBatch.status, 429);
   },
 });
