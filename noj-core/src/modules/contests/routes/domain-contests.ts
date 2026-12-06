@@ -28,7 +28,6 @@ import {
 } from "../services/domain-contests.ts";
 import {
   findDomainContestSimilarSubmissions,
-  getDomainContestFinalRanking,
   getDomainContestProblems,
   getDomainContestRanking,
   getDomainContestSettlement,
@@ -357,32 +356,6 @@ domainContestRouter.get(
         c.var.userId!,
       ),
     ),
-);
-domainContestRouter.get(
-  `${path}/:id/final-ranking`,
-  async (c) => {
-    const rawVersion = c.req.query("version")?.trim();
-    let version: number | undefined;
-    if (rawVersion !== undefined && rawVersion !== "") {
-      if (!/^[1-9][0-9]*$/.test(rawVersion)) {
-        throw new BadRequestError("正式成绩版本号必须是正整数");
-      }
-      const parsed = Number(rawVersion);
-      if (!Number.isSafeInteger(parsed) || parsed < 1) {
-        throw new BadRequestError("正式成绩版本号必须是正整数");
-      }
-      version = parsed;
-    }
-    return c.json(
-      await getDomainContestFinalRanking(
-        c.req.param("slug")!,
-        c.req.param("id")!,
-        c.var.userId ?? null,
-        c.req.query("classroom_id"),
-        version,
-      ),
-    );
-  },
 );
 domainContestRouter.get(
   `${path}/:id/participants`,

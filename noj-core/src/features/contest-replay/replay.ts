@@ -101,8 +101,9 @@ export function buildContestTimeline(input: {
     .sort(compareReceiptSequence);
 
   // 跟踪每位选手在每道题上的状态以计算 is_improvement
+  // Kaggle 与权威计分引擎 `scoreContest` 一致：在加权四舍五入前按原始分比较刷新。
   const acAchieved = new Set<string>();
-  const bestScoreByKey = new Map<string, number>();
+  const bestRawScoreByKey = new Map<string, number>();
   const lastScoreByKey = new Map<string, number>();
 
   const events: ContestTimelineEvent[] = [];
@@ -113,6 +114,7 @@ export function buildContestTimeline(input: {
     const key = `${sub.user_id}\0${sub.problem_id}`;
 
     let score: number | null = null;
+    const rawScore = sub.state === "graded" ? sub.raw_score : null;
     if (sub.state === "graded") {
       if (input.type === "acm") {
         score = sub.accepted ? problem.max_score : 0;
@@ -129,10 +131,10 @@ export function buildContestTimeline(input: {
           isImprovement = true;
         }
       } else if (input.type === "kaggle") {
-        if (score !== null) {
-          const prev = bestScoreByKey.get(key);
-          if (prev === undefined || score > prev) {
-            bestScoreByKey.set(key, score);
+        if (rawScore !== null) {
+          const prev = bestRawScoreByKey.get(key);
+          if (prev === undefined || rawScore > prev) {
+            bestRawScoreByKey.set(key, rawScore);
             isImprovement = true;
           }
         }
@@ -157,6 +159,7 @@ export function buildContestTimeline(input: {
         elapsed_ms: Math.max(0, receivedMs - startMs),
         state: sub.state,
         score,
+        raw_score: rawScore,
         accepted: sub.state === "graded" ? sub.accepted : false,
         verdict: sub.verdict,
         is_improvement: isImprovement,

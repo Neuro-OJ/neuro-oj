@@ -370,6 +370,8 @@ export interface ContestTimelineEvent {
   state: "graded" | "pending" | "platform_error";
   /** 换算为竞赛权重后的单题得分（×100 量纲）；未完成为 null */
   score: number | null;
+  /** 评测原始得分（×100 量纲，未做赛题权重换算；供 Kaggle 精确刷新判定）；未完成为 null */
+  raw_score: number | null;
   accepted: boolean;
   verdict: string | null;
   /** 本次提交是否刷新该选手在该题上的有效成绩 */

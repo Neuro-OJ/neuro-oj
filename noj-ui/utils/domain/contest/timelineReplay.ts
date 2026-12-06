@@ -99,11 +99,12 @@ export function computeReplayStandings(
         const graded = candidates.filter((item) => item.state === 'graded' && item.score !== null);
         if (!graded.length) return { ...empty, pending: true };
         let chosen = graded[0]!;
-        let best = -1;
+        let bestRaw = -Infinity;
         for (const candidate of graded) {
-          const score = candidate.score!;
-          if (score > best) {
-            best = score;
+          // 与主计分引擎 `scoreContest` 对齐：按加权四舍五入前的原始分判定刷新与平分时间。
+          const selectionScore = candidate.raw_score ?? candidate.score!;
+          if (selectionScore > bestRaw) {
+            bestRaw = selectionScore;
             chosen = candidate;
             if (lastImprovement === null || candidate.received_at > lastImprovement) {
               lastImprovement = candidate.received_at;

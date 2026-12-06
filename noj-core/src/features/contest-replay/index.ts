@@ -21,10 +21,19 @@ export {
   weightedTimelineScore,
 } from "./replay.ts";
 export {
+  type ContestFinalRankingServiceDeps,
+  getDomainContestFinalRanking,
+  parseOfficialRankingVersion,
+} from "./final-ranking.ts";
+export {
   type ContestReplayServiceDeps,
   getDomainContestTimeline,
 } from "./service.ts";
-export { contestReplayRouter, createContestReplayRouter } from "./routes.ts";
+export {
+  contestReplayRouter,
+  type ContestReplayRouterDeps,
+  createContestReplayRouter,
+} from "./routes.ts";
 export type {
   ContestReplayContestType,
   ContestTimelineEvent,

@@ -10,12 +10,15 @@ import {
 import type { AuthEnv } from "../../modules/access/index.ts";
 import {
   buildContestTimeline,
+  type ContestFinalRankingServiceDeps,
   type ContestReplayServiceDeps,
   createContestReplayRouter,
   DEFAULT_TIMELINE_LIMIT,
+  getDomainContestFinalRanking,
   getDomainContestTimeline,
   MAX_TIMELINE_LIMIT,
   normalizeTimelineProblemKind,
+  parseOfficialRankingVersion,
   parseTimelineLimit,
   weightedTimelineScore,
 } from "./index.ts";
@@ -402,5 +405,187 @@ Deno.test("contest-replay: 路由正常返回 200 与 Cache-Control: no-store", 
   assertEquals(body.data.contest_id, "contest-1");
   assertEquals(body.data.total_events, 1);
   assertEquals(body.data.events[0].receipt_sequence, "42");
+  assertEquals(body.data.events[0].raw_score, 10000);
   assertEquals(body.data.events[0].is_improvement, true);
+});
+
+Deno.test("contest-replay: Kaggle 在权重四舍五入碰撞时仍按原始分识别刷新", () => {
+  const result = buildContestTimeline({
+    contest_id: "c-round",
+    type: "kaggle",
+    start_time: "2026-01-01T00:00:00.000Z",
+    end_time: "2026-01-01T03:00:00.000Z",
+    penalty_minutes: 20,
+    problems: [
+      { id: "p1", label: "A", title: "Weighted", kind: "ai", max_score: 5000 },
+    ],
+    participants: [
+      { user_id: "u1", username: "alice" },
+      { user_id: "u2", username: "bob" },
+    ],
+    submissions: [
+      {
+        id: "s1",
+        user_id: "u1",
+        problem_id: "p1",
+        received_at: "2026-01-01T00:01:00.000Z",
+        receipt_sequence: "1",
+        state: "graded",
+        raw_score: 5001,
+        accepted: false,
+        verdict: "PA",
+      },
+      {
+        id: "s2",
+        user_id: "u2",
+        problem_id: "p1",
+        received_at: "2026-01-01T00:02:00.000Z",
+        receipt_sequence: "2",
+        state: "graded",
+        raw_score: 5001,
+        accepted: false,
+        verdict: "PA",
+      },
+      {
+        id: "s3",
+        user_id: "u1",
+        problem_id: "p1",
+        received_at: "2026-01-01T00:03:00.000Z",
+        receipt_sequence: "3",
+        state: "graded",
+        raw_score: 5002,
+        accepted: false,
+        verdict: "PA",
+      },
+    ],
+  });
+
+  // 5001 与 5002 在 max_score=5000 下加权后同为 2501，但原始分刷新必须保留
+  assertEquals(result.events.map((e) => e.score), [2501, 2501, 2501]);
+  assertEquals(result.events.map((e) => e.raw_score), [5001, 5001, 5002]);
+  assertEquals(result.events.map((e) => e.is_improvement), [true, true, true]);
+});
+
+Deno.test("contest-replay: 正式成绩多版本切换解析、门控与路由", async () => {
+  assertEquals(parseOfficialRankingVersion(undefined), undefined);
+  assertEquals(parseOfficialRankingVersion(""), undefined);
+  assertEquals(parseOfficialRankingVersion("2"), 2);
+  for (const invalid of ["0", "-1", "abc", "1.5"]) {
+    let failed = false;
+    try {
+      parseOfficialRankingVersion(invalid);
+    } catch (error) {
+      failed = error instanceof BadRequestError;
+    }
+    assertEquals(failed, true, `expected BadRequestError for ${invalid}`);
+  }
+
+  const snapshots = [
+    {
+      version: 2,
+      note: "rejudge",
+      created_at: "2026-01-01T06:00:00.000Z",
+      rows: [{ user_id: "u2", rank: 1 }],
+    },
+    {
+      version: 1,
+      note: "initial",
+      created_at: "2026-01-01T05:30:00.000Z",
+      rows: [{ user_id: "u1", rank: 1 }],
+    },
+  ];
+  const finalDeps: ContestFinalRankingServiceDeps = {
+    loadContest: () => Promise.resolve(makeContestAccess({ organizer: false })),
+    getLatestSnapshot: () =>
+      Promise.resolve(
+        snapshots[0] as unknown as Awaited<
+          ReturnType<
+            NonNullable<ContestFinalRankingServiceDeps["getLatestSnapshot"]>
+          >
+        >,
+      ),
+    getSnapshotByVersion: (_contestId, version) =>
+      Promise.resolve(
+        (snapshots.find((item) => item.version === version) ??
+          null) as unknown as Awaited<
+            ReturnType<
+              NonNullable<
+                ContestFinalRankingServiceDeps["getSnapshotByVersion"]
+              >
+            >
+          >,
+      ),
+    listSnapshots: () =>
+      Promise.resolve(
+        snapshots as unknown as Awaited<
+          ReturnType<
+            NonNullable<ContestFinalRankingServiceDeps["listSnapshots"]>
+          >
+        >,
+      ),
+    partitionClassroom: <T extends { user_id: string; rank: number }>(
+      _contestId: string,
+      rows: T[],
+    ) =>
+      Promise.resolve({
+        rows,
+        classrooms: [],
+        classroom_rows: rows,
+        other_rows: [] as T[],
+      }),
+  };
+
+  const v1 = await getDomainContestFinalRanking(
+    "main",
+    "contest-1",
+    "u1",
+    undefined,
+    1,
+    finalDeps,
+  );
+  assertEquals(v1.snapshot.version, 1);
+  assertEquals(v1.snapshots.map((item) => item.version), [2, 1]);
+
+  await assertRejects(
+    () =>
+      getDomainContestFinalRanking(
+        "main",
+        "contest-1",
+        "u1",
+        undefined,
+        99,
+        finalDeps,
+      ),
+    NotFoundError,
+    "正式成绩第 99 版不存在",
+  );
+
+  const app = new Hono<AuthEnv>();
+  app.onError((err, c) => {
+    if (err instanceof AppError) {
+      return c.json({ error: err.message, code: err.code }, err.status as 400);
+    }
+    throw err;
+  });
+  app.route(
+    "/api/v1",
+    createContestReplayRouter(finalDeps, async (c, next) => {
+      c.set("userId", "u1");
+      await next();
+    }),
+  );
+
+  const okRes = await app.request(
+    "/api/v1/domains/main/contests/contest-1/final-ranking?version=1",
+  );
+  assertEquals(okRes.status, 200);
+  assertEquals(okRes.headers.get("Cache-Control"), "no-store");
+  const okBody = await okRes.json();
+  assertEquals(okBody.snapshot.version, 1);
+  assertEquals(okBody.snapshots.length, 2);
+
+  const badRes = await app.request(
+    "/api/v1/domains/main/contests/contest-1/final-ranking?version=0",
+  );
+  assertEquals(badRes.status, 400);
 });

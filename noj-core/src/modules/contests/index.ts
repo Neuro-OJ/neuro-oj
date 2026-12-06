@@ -52,6 +52,7 @@ export {
 } from "./services/contest-clarifications.ts";
 export {
   getContestFreezeWindow,
+  getContestRankingSnapshotByVersion,
   getContestRankingView,
   getContestSettlementStatus,
   getLatestContestRankingSnapshot,
@@ -59,6 +60,7 @@ export {
   listContestRankingSnapshots,
   publishContestRankingSnapshot,
 } from "./services/contest-ranking.ts";
+export { partitionClassroomRanking } from "./services/classroom-contests.ts";
 export {
   CONTEST_STATUSES,
   CONTEST_TYPES,
@@ -112,7 +114,6 @@ export {
 } from "./services/domain-contests.ts";
 export { loadDomainContest } from "./services/domain-access.ts";
 export {
-  getDomainContestFinalRanking,
   getDomainContestProblems,
   getDomainContestRanking,
   getDomainContestSettlement,

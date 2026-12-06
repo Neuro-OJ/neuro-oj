@@ -251,11 +251,11 @@ import { resolveDomainProblem } from "../../../problems/services/workspace/probl
 import { listDomainProblems } from "../../../problems/services/workspace/problem-read.ts";
 import { readDomainProblemSummaries } from "../../../problems/services/workspace/problem-summaries.ts";
 import { assertDomainPracticeAllowed } from "../../services/practice-admission.ts";
+import { getDomainContestFinalRanking } from "../../../../features/contest-replay/index.ts";
 import {
   addDomainContestParticipants,
   createDomainContest,
   getDomainContest,
-  getDomainContestFinalRanking,
   getDomainContestProblems,
   getDomainContestRanking,
   getDomainContestSettlement,

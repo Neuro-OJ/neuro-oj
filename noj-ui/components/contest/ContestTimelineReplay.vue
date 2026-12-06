@@ -102,6 +102,13 @@ function seekTo(step: number) {
   cursor.value = Math.max(0, Math.min(step, total.value));
 }
 
+function handleSliderUpdate(value: number | number[] | undefined) {
+  const next = Array.isArray(value) ? value[0] : value;
+  if (typeof next === 'number' && Number.isFinite(next)) {
+    seekTo(next);
+  }
+}
+
 function eventResultText(event: ContestTimelineEvent): string {
   if (event.state === 'pending') return '待评测';
   if (event.state === 'platform_error') return '平台异常';
@@ -183,15 +190,15 @@ function eventResultText(event: ContestTimelineEvent): string {
       </div>
 
       <div class="mt-3">
-        <input
-          type="range"
+        <USlider
+          :model-value="cursor"
           :min="0"
           :max="total"
-          :value="cursor"
+          :step="1"
           :disabled="total === 0"
+          size="sm"
           aria-label="提交时间轴进度"
-          class="h-1.5 w-full cursor-pointer accent-primary"
-          @input="seekTo(Number(($event.target as HTMLInputElement).value))"
+          @update:model-value="handleSliderUpdate"
         />
       </div>
     </section>

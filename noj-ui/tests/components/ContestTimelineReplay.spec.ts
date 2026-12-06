@@ -30,6 +30,7 @@ const sampleTimeline: ContestTimelineResponse = {
       elapsed_ms: 600_000,
       state: 'graded',
       score: 6000,
+      raw_score: 6000,
       accepted: false,
       verdict: 'PA',
       is_improvement: true,
@@ -45,6 +46,7 @@ const sampleTimeline: ContestTimelineResponse = {
       elapsed_ms: 1_500_000,
       state: 'graded',
       score: 9000,
+      raw_score: 9000,
       accepted: false,
       verdict: 'PA',
       is_improvement: true,
@@ -67,6 +69,12 @@ describe('ContestTimelineReplay', () => {
             props: ['modelValue', 'items'],
             template: '<select :value="modelValue" />',
           },
+          USlider: {
+            props: ['modelValue', 'min', 'max', 'step', 'disabled'],
+            emits: ['update:modelValue'],
+            template:
+              '<div data-testid="replay-slider" :data-value="modelValue" :data-min="min" :data-max="max" @click="$emit(\'update:modelValue\', 1)" />',
+          },
         },
       },
     });
@@ -76,14 +84,24 @@ describe('ContestTimelineReplay', () => {
     expect(wrapper.text()).toContain('90.00');
     expect(wrapper.text()).toContain('seq 20');
 
-    // 点击事件流里的第一条提交（#1 · seq 10），回到 alice 领跑时刻
-    const eventButtons = wrapper.findAll('ul button');
-    expect(eventButtons).toHaveLength(2);
-    await eventButtons[0]!.trigger('click');
+    // 通过 USlider 拖动定位到第 1 条（#1 · seq 10），回到 alice 领跑时刻
+    const slider = wrapper.find('[data-testid="replay-slider"]');
+    expect(slider.attributes('data-min')).toBe('0');
+    expect(slider.attributes('data-max')).toBe('2');
+    expect(slider.attributes('data-value')).toBe('2');
+    await slider.trigger('click');
 
     expect(wrapper.text()).toContain('#1 / 2');
     expect(wrapper.text()).toContain('seq 10');
     expect(wrapper.text()).toContain('60.00');
+
+    // 点击事件流里的第 2 条提交（#2 · seq 20），跳回终盘
+    const eventButtons = wrapper.findAll('ul button');
+    expect(eventButtons).toHaveLength(2);
+    await eventButtons[1]!.trigger('click');
+
+    expect(wrapper.text()).toContain('#2 / 2');
+    expect(wrapper.text()).toContain('seq 20');
     wrapper.unmount();
   });
 });
