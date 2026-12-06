@@ -26,3 +26,4 @@ Status: implemented
 - 端点为无状态设计：`GET /api/v1/mcp` 按规范返回 405，`DELETE /api/v1/mcp` 返回 204，天然支持多副本水平扩展。
 - 知识图谱功能关闭（`knowledge_enabled=false`）时，总览工具优雅降级返回 `knowledge.enabled=false`，知识图谱资源读取返回带原 `id` 的 JSON-RPC 错误（`code: -32000`, `data.code: "KNOWLEDGE_DISABLED"`），打卡与作业查询及同批次其他请求不受影响。
 - 标准生产部署中 Nitro 代理会从 `/api/v1/auth/login` 响应体删除 `data.token` 并经 `Set-Cookie: noj:token` 下发，用户文档已区分公网代理取 Cookie 与直连 `noj-core` 取 `data.token` 两种获取方式。
+- `noj-ui/server/utils/sse-proxy.ts` 的 `isSseRequest` 现限定仅匹配 `GET` 请求，避免携带 `Accept: application/json, text/event-stream` 的 MCP `POST /api/v1/mcp` 被误路由至不透传请求体的 SSE 转发分支。

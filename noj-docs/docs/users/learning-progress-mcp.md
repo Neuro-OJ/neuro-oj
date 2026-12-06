@@ -99,9 +99,10 @@ curl -sS -X POST "http://localhost:8000/api/v1/auth/login" \
 你可以先用 `curl` 验证令牌和 MCP 握手是否正常：
 
 ```bash
-# 1. MCP 初始化握手
+# 1. MCP 初始化握手（按 MCP Streamable HTTP 规范携带 Accept 头）
 curl -sS -X POST "https://<你的 NOJ 域名>/api/v1/mcp" \
   -H "Authorization: Bearer <你的 NOJ JWT>" \
+  -H "Accept: application/json, text/event-stream" \
   -H "Content-Type: application/json" \
   -d '{
     "jsonrpc": "2.0",
@@ -117,6 +118,7 @@ curl -sS -X POST "https://<你的 NOJ 域名>/api/v1/mcp" \
 # 2. 查看可用工具列表
 curl -sS -X POST "https://<你的 NOJ 域名>/api/v1/mcp" \
   -H "Authorization: Bearer <你的 NOJ JWT>" \
+  -H "Accept: application/json, text/event-stream" \
   -H "Content-Type: application/json" \
   -d '{
     "jsonrpc": "2.0",
