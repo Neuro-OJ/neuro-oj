@@ -18,7 +18,7 @@ Neuro OJ 是本项目的全称（英文 "Neuro" + "Online Judge"）。文档正�
 
 （`JudgeTask`）
 
-一条从 noj-core 经 Redis 队列分发给 Judge Worker 的消息，包含 `submission_id`、`problem_id`、`download_url`、`runtime_config`、`code` 等字段。
+由 noj-core 管理并通过 HTTP Agent API 派给 Judge Worker 的任务，包含 `submission_id`、`problem_id`、`download_url`、`runtime_config`、`code` 等字段。
 
 ### 提交
 
@@ -76,7 +76,7 @@ Solution 容器中的协议进程，负责加载用户模块、接收 Evaluator 
 
 （`noj-judge` 进程）
 
-负责从 Redis 获取评测任务、下载纯净评测包、运行 Docker 评测容器并回传结果的评测进程。
+负责通过 HTTP Agent API 领取评测任务、下载评测包、运行 Docker 评测容器并回传结果的进程。
 
 ::: warning 易混淆
 "Judge"是 Judge Worker 的简称，正文应避免单独使用（如"Judge 交付层"应写作"评测交付层"）；`noj-judge` 是仓库/模块名，指实现 Judge Worker 的 Rust 项目。

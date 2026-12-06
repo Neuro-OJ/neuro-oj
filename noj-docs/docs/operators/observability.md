@@ -106,19 +106,15 @@ trigram 索引。
 
 ### 评测结果消费者异常 {#评测结果消费者异常}
 
-触发：`NojResultConsumerDown`、`NojResultQueueBacklog`。
-
-1. `noj-cli logs core` 查找结果消费者启动与写入错误；确认 PostgreSQL 可写。
-2. results processing
-   积压通常是数据库写入失败重试：先恢复数据库，再观察积压回落。
-3. 消费者重启后确认 `noj_result_consumer_up == 1` 且积压清零。
+`NojResultConsumerDown` 与 `NojResultQueueBacklog` 依赖旧 Redis 结果消费者指标。
+诊断当前 HTTP Agent 回传时，核对 Worker 请求结果、Core 的租约校验与写入日志以及
+PostgreSQL 的可写状态，并用实际提交确认结果能持久化。
 
 ### Judge Worker 异常 {#judge-worker-异常}
 
 触发：`NojJudgeWorkersDown`、`NojJudgeHeartbeatMissing`。
 
-1. 检查 Worker 心跳、活跃任务和 `noj-cli logs judge`；确认独立 rootless Docker
-   daemon 可用。
+1. 检查 Worker 心跳、活跃任务和 `noj-cli logs judge`，并确认宿主 Docker Engine 可用。
 2. `NojJudgeHeartbeatMissing` 通常伴随 core 失联：先按 Core 失联处理。
 3. 恢复后确认心跳指标恢复且队列开始消费；不要直接删除 Redis 数据卷或队列。
 

@@ -17,6 +17,7 @@
 - [系统架构评审（2026-09-12）](architecture-review-2026-09-12.md)
 - [架构整治 P0 基线（2026-10-20）](architecture-baseline-2026-10-20.md)
 - [架构整治 P8：协调发布、旧路退役与隔离恢复演练](architecture-remediation-p8.md)
+- [后量子 TLS 与密钥基线加固（2026-12-03）](2026-12-03-pqc-cnsa-hardening.md)
 - [noj-core 域边界与所有权（含多副本约束）](domain-boundaries.md)
 - [事件域分离](event-domains.md)
 - [工作空间授权矩阵与关键数据约束](workspace-authorization-matrix.md)

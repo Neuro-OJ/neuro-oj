@@ -1,7 +1,7 @@
 # 设计说明：`noj-cli problem test` 本地验题（方案选型）
 
-> 状态：已采纳（2026-11-19） · 关联：P0-2 出题提效 A · Agent Note：
-> `.agents/notes/implemented/feature/2026-11-19-problem-local-test.md`
+> 状态：已采纳（2026-11-19） · 关联：P0-2 出题提效 A ·
+> [历史决策记录](https://github.com/Neuro-OJ/neuro-oj/blob/8331121a3e9cfcd4ab0f274556063e782f6eb6d4/.agents/notes/implemented/feature/2026-11-19-problem-local-test.md)
 
 ## 背景
 

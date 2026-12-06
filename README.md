@@ -97,6 +97,7 @@ noj-ui               Nuxt 4 + Vue 3 前端
 noj-core             Deno + Hono API 与业务服务
 noj-judge            Rust + Docker 评测 Worker
 noj-llm-gateway      LLM 调用网关
+noj-cli              生产部署与运维工具
 noj-tests            跨模块全链路测试
 noj-docs             用户、运营者和出题人文档站
 ```
@@ -106,7 +107,8 @@ noj-docs             用户、运营者和出题人文档站
 核心评测链路：
 
 ```text
-浏览器 → noj-ui → noj-core → Redis 队列 → noj-judge → 评测结果
+浏览器 → noj-ui → noj-core → PostgreSQL 评测任务
+noj-judge → noj-core Agent API（长轮询领取任务、回传结果）
 ```
 
 题目内容按**草稿 →

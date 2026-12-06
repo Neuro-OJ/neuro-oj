@@ -1,0 +1,6 @@
+# Review snapshots
+/review-snapshots/
+
+# Generated catalogs
+/engineering/route-catalog.md
+/engineering/event-catalog.md

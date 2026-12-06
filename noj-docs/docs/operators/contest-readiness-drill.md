@@ -5,26 +5,26 @@
 > 相关基线与工具：
 > - 容量基线方法见 [公测容量基线](./capacity-baseline.md)；
 > - 监控指标与告警规则定义在仓库 `deploy/monitoring/noj-alerts.yml` 与 `deploy/monitoring/noj-slo-alerts.yml`；
-> - 压测与混沌演练套件位于 `noj-tests/stress/`（`contest-load-test.ts` 与 `chaos-drain-verify.ts`）；
+> - 模拟赛压测器位于 `noj-tests/stress/contest-load-test.ts`。`chaos-drain-verify.ts` 的 live 模式仅检查旧版 Redis 队列；
 > - 生产生命周期由宿主机 `noj-cli` 执行（详见 [生产部署指南](./production-deploy.md) 与 [Judge Worker 运维](./judge-workers.md)）；数据备份使用标准 `pg_dump` + `mc mirror` / `restic`。
 
 ---
 
 ## 一、压测指标基线与告警对齐
 
-公开赛前必须在隔离演练环境使用 `noj-tests/stress/contest-load-test.ts` 与 `chaos-drain-verify.ts` 完成波峰模拟压测与排空恢复验证，并核对如下基线与 `deploy/monitoring/noj-alerts.yml` 告警阈值：
+公开赛前在隔离演练环境运行 `noj-tests/stress/contest-load-test.ts` 模拟流量波峰，并按下文验证评测租约的排空与恢复。告警阈值见 `deploy/monitoring/noj-alerts.yml`。
 
 | 观测维度 | 基线验收指标 | 对应告警规则（`noj-alerts.yml` / `noj-slo-alerts.yml`） | 触发告警说明 |
 | --- | --- | --- | --- |
 | **端到端评测延迟（OI / AI 混合）** | P50 ≤ 3s，P95 ≤ 15s，P99 ≤ 30s | `NojSloSubmissionE2eLatencyFast` / `Slow` | 5s 桶 SLO 错误预算快速消耗 |
 | **API 可用性与延迟** | 5xx 错误率 < 0.5%，API P95 < 500ms | `NojApiErrorRateRecentWarning` (≥5%) / `Critical` (≥20%) / `NojApiLatencyHigh` (≥1s) | Core 接口错误或数据库慢查询 |
 | **pending 队列积压** | 波峰结束后 5 分钟内消化归零 | `NojQueueBacklogWarning` (`≥100`) / `NojQueueBacklogCritical` (`≥500`) | 评测算力不足或队列消费阻塞 |
-| **结果回写积压** | `noj_queue_result_processing_jobs < 10` | `NojResultQueueBacklog` (`≥10`) / `NojResultConsumerDown` | 结果消费者停摆或 DB 写入失败 |
+| **结果回写** | 抽查提交均收到结果，Core 无 Agent 结果写入失败 | 检查 Core 与 Worker 日志 | Core 或 PostgreSQL 写入异常 |
 | **在途滞留时长** | 最老 judging 任务 < 180s | `NojStaleJudging` (`≥600s`) | 容器卡死、沙箱异常或 Worker 失联 |
-| **Judge Worker 在线率** | 全部注册节点心跳正常 | `NojJudgeWorkersDown` / `NojJudgeHeartbeatMissing` | Worker 崩溃或 Redis 失联 |
+| **Judge Worker 在线率** | 全部注册节点心跳正常 | `NojJudgeWorkersDown` / `NojJudgeHeartbeatMissing` | Worker 退出、Core 不可达或心跳指标缺失 |
 | **优先级公平性（4:2:1）** | `high` 平均排队显著优于 `low`，且 `low` 完成率 ≥ 95% | —（`contest-load-test.ts` 断言） | 验证竞赛提交不被普通/重测流量拖垮且不饿死 |
 | **背压与限流响应** | 过载时返回 HTTP 429 / 503 而非 OOM | —（压测器统计 `rateLimited429` / `backpressure503`） | 确认核心节点具备优雅降级能力 |
-| **排空与重投幂等** | `pending=0`、`processing=0`、`waiting=0`、`dead=0`，无重复结果 | —（`chaos-drain-verify.ts` 断言） | Worker 中断或排空后状态完全收敛 |
+| **排空与重投幂等** | `queued`、`leased` 租约均归零，无重复应用结果 | 核对 Core 租约状态和抽样提交结果 | Worker 中断或排空后状态收敛 |
 | **磁盘与工作目录** | 宿主机根分区剩余 ≥ 20%，工作目录 < 8 GiB | `NojHostDiskLow` (<10%) / `NojJudgeWorkDirPressure` (≥8 GiB) | 预防磁盘写满导致评测容器创建失败 |
 | **备份新鲜度** | 赛前 < 2 小时完成完整快照并校验通过 | `NojBackupStale` (>25h) / `NojBackupVeryStale` (>49h) | 确保随时具备 RPO 可控的回滚锚点 |
 
@@ -51,14 +51,11 @@ deno run -A stress/contest-load-test.ts \
   --max-p95-ms 15000 \
   --max-p99-ms 30000 \
   --json
-
-# 3. 验证 Worker 排空与中断重投幂等性（检查 Redis processing / waiting 状态清零）
-deno run -A stress/chaos-drain-verify.ts \
-  --live \
-  --redis-url "$DRILL_REDIS_URL" \
-  --queue-prefix "noj:judge:queue" \
-  --json
 ```
+
+在隔离环境暂停新增任务，中断一个有活动租约的 Worker。确认过期任务按配置回收，
+恢复 Worker 后观察 PostgreSQL `judge_task_leases` 中的 `queued` 与 `leased` 归零，
+并核对抽样提交的终态结果只应用一次。
 
 ---
 
@@ -88,7 +85,7 @@ deno run -A stress/chaos-drain-verify.ts \
    grep '^NOJ_VERSION=' /opt/neuro-oj/.env.prod
    docker compose --env-file /opt/neuro-oj/.env.prod -f /opt/neuro-oj/docker-compose.prod.yml config --quiet
    ```
-4. **沙箱与题包验收**：所有比赛正式题包通过 `noj-cli problem lint` 与 `noj-cli problem test` 验证；确认评测机使用独立 rootless Docker socket 且 `JUDGE_EVALUATOR_NETWORK` 禁止设为 `bridge`/`host`。
+4. **沙箱与题包验收**：所有比赛正式题包通过 `noj-cli problem lint` 与 `noj-cli problem test` 验证。确认评测机可连接宿主 Docker Engine，且 `JUDGE_EVALUATOR_NETWORK` 禁止设为 `bridge`/`host`。
 
 ### T-2h：算力就绪与监控大盘检查
 
@@ -119,7 +116,7 @@ deno run -A stress/chaos-drain-verify.ts \
 
 1. **确认瓶颈归属**：
    - 查看状态与日志：`noj-cli status --dir /opt/neuro-oj`、`noj-cli logs core --tail 200`、`noj-cli judge logs --dir /srv/noj-judge --tail 200`。
-   - 检查 Redis 队列与消费者：`NojResultConsumerDown` 或 `NojResultQueueBacklog` 触发时，优先排查 Core 与 PostgreSQL 写入锁/连接池。
+   - 检查 Core 的 Agent 领取与结果回传日志，排查 PostgreSQL 写入锁及连接池。
 2. **削峰与降级止血**：
    - 立即暂停管理员触发的非必要批量重测与赛后重测，确保 `high`（进行中竞赛）优先占用 `4:2:1` 配额；
    - 若某道题目出现恶意死循环或超大评测包阻塞槽位，结合 `NojStaleJudging`（`>600s`）与管理后台下线/限流异常账号（参见 [竞赛代码相似度与风控](./contest-similarity.md)）。
@@ -155,7 +152,7 @@ deno run -A stress/chaos-drain-verify.ts \
 3. **回退后验证**：
    - 执行 `noj-cli status --dir /opt/neuro-oj` 与 `noj-cli maintain status` 确认服务全部 `Up` 且已退出维护模式；
    - 若因异常中断导致服务停留在维护模式，执行 `noj-cli maintain exit` 恢复写请求；
-   - 配合 `chaos-drain-verify.ts --live` 核对 Redis `processing` / `waiting` 状态正常收敛，随后同步回退独立 Judge Worker 版本（编辑 `.env.judge` 或使用对应版本镜像重启）。
+   - 同步回退独立 Judge Worker 版本（编辑 `.env.judge` 或使用对应版本镜像重启），核对 Core 中的待领取与执行中租约正常收敛。
 
 ### 场景 C：磁盘压力告警（`NojJudgeWorkDirPressure` / `NojHostDiskLow`）
 
@@ -191,7 +188,7 @@ deno run -A stress/chaos-drain-verify.ts \
 
 ## 4. 赛后一致性核对
 - [ ] `noj-cli maintain status` 确认非维护态，队列全部归零
-- [ ] `chaos-drain-verify.ts --live` 确认 Redis `pending=0`、`processing=0`、`waiting=0`
+- [ ] 确认 PostgreSQL 中没有 `queued` 或 `leased` 评测租约，抽样核对提交终态
 - [ ] 完成赛后全量备份（`pg_dump -Fc` + 对象存储 `mc mirror`）与校验（`pg_restore --list`）
 - [ ] 榜单冻结/解封与代码相似度复核已按 [竞赛代码相似度SOP](./contest-similarity.md) 收口
 

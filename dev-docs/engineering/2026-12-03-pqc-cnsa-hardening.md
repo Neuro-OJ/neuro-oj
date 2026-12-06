@@ -1,6 +1,6 @@
-# Agent Note: PQC 与 CNSA 2.0 传输层及密钥基线加固
+# PQC 与 CNSA 2.0 传输层及密钥基线加固
 
-Status: implemented
+> 2026-12-03 实施记录。[生产部署指引](../../noj-docs/docs/operators/production-deploy.md)维护当前配置。
 
 ## Problem
 
