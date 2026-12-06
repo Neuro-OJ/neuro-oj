@@ -261,7 +261,7 @@ Deno.test("contest-replay: 门控校验（未结束 409 / hidden 404 / participa
     Promise.resolve({ problems: [], participants: [], submissions: [] });
 
   // 1. 进行中比赛拒绝
-  await assertRejects(
+  const notEndedErr = await assertRejects(
     () =>
       getDomainContestTimeline("main", "c1", "u1", {}, {
         loadContest: () =>
@@ -273,6 +273,7 @@ Deno.test("contest-replay: 门控校验（未结束 409 / hidden 404 / participa
     ConflictError,
     "比赛结束后才可查看赛后提交时间轴",
   );
+  assertEquals(notEndedErr.code, "CONTEST_NOT_ENDED");
 
   // 2. hidden 榜单非组织者 404
   await assertRejects(
@@ -310,7 +311,7 @@ Deno.test("contest-replay: 门控校验（未结束 409 / hidden 404 / participa
   );
 
   // 4. 非组织者在正式成绩未发布前拒绝（409），防止绕过封榜/结算门控
-  await assertRejects(
+  const unpublishedErr = await assertRejects(
     () =>
       getDomainContestTimeline("main", "c1", "u1", {}, {
         loadContest: () =>
@@ -321,6 +322,7 @@ Deno.test("contest-replay: 门控校验（未结束 409 / hidden 404 / participa
     ConflictError,
     "正式成绩尚未发布，暂不可查看赛后提交时间轴",
   );
+  assertEquals(unpublishedErr.code, "CONTEST_RESULTS_UNPUBLISHED");
 
   // 4b. 组织者在未发布正式成绩时仍可预演回放
   const orgPreview = await getDomainContestTimeline(

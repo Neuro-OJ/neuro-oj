@@ -192,7 +192,10 @@ export async function getDomainContestTimeline(
     access.contest.end_time,
   );
   if (status !== "ended") {
-    throw new ConflictError("比赛结束后才可查看赛后提交时间轴");
+    throw new ConflictError(
+      "比赛结束后才可查看赛后提交时间轴",
+      "CONTEST_NOT_ENDED",
+    );
   }
   if (!access.organizer && access.contest.ranking_visibility === "hidden") {
     throw new NotFoundError("竞赛排名不可见");
@@ -208,7 +211,10 @@ export async function getDomainContestTimeline(
       getLatestContestRankingSnapshot;
     const published = await getLatestSnapshot(access.contest.id);
     if (!published) {
-      throw new ConflictError("正式成绩尚未发布，暂不可查看赛后提交时间轴");
+      throw new ConflictError(
+        "正式成绩尚未发布，暂不可查看赛后提交时间轴",
+        "CONTEST_RESULTS_UNPUBLISHED",
+      );
     }
   }
 

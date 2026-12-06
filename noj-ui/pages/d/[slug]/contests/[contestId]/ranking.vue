@@ -176,16 +176,27 @@ const activeSnapshotVersion = computed<number | undefined>({
     selectedVersion.value = next;
   },
 });
+const timelineErrorInfo = computed(() => (timelineError.value ? extractApiError(timelineError.value) : null));
 const timelineNotEnded = computed(() => {
   if (!timelineMode.value) return false;
   if (phase.value !== 'ended') return true;
-  if (!timelineError.value) return false;
-  const info = extractApiError(timelineError.value);
-  return info.status === 409 || /比赛结束后才可查看/.test(info.message);
+  const info = timelineErrorInfo.value;
+  if (!info) return false;
+  return info.code === 'CONTEST_NOT_ENDED' || /比赛结束后才可查看/.test(info.message);
+});
+const timelinePendingPublish = computed(() => {
+  if (!timelineMode.value || timelineNotEnded.value) return false;
+  const info = timelineErrorInfo.value;
+  if (!info) return false;
+  return (
+    info.code === 'CONTEST_RESULTS_UNPUBLISHED' ||
+    /正式成绩尚未发布/.test(info.message) ||
+    info.status === 409
+  );
 });
 const timelineErrorMessage = computed(() => {
-  if (!timelineError.value || timelineNotEnded.value) return undefined;
-  return extractApiError(timelineError.value).message;
+  if (!timelineErrorInfo.value || timelineNotEnded.value || timelinePendingPublish.value) return undefined;
+  return timelineErrorInfo.value.message;
 });
 const rows = computed<DomainContestRankingRow[]>(() => {
   const current = view.value;
@@ -295,6 +306,12 @@ onUnmounted(() => document.removeEventListener('visibilitychange', onVisible));
         color="info"
         title="比赛结束后开放提交时间轴回放"
         description="为防止赛中借受理顺序探测封榜或他人作答情况，时间轴回放仅在比赛结束后可用。"
+      />
+      <UAlert
+        v-else-if="timelinePendingPublish"
+        color="info"
+        title="正式成绩尚未发布，暂不可查看提交时间轴"
+        description="比赛已结束，待组织者发布正式成绩快照后即可回放完整提交时间轴。"
       />
       <AsyncContent
         v-else
