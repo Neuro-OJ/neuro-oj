@@ -125,6 +125,7 @@ export default withMermaid(defineConfig({
           text: "做题客户端",
           items: [
             { text: "LMCC IDE 插件", link: "/users/lmcc-extension" },
+            { text: "学习进度 MCP 接入", link: "/users/learning-progress-mcp" },
           ],
         },
         {
@@ -165,6 +166,7 @@ export default withMermaid(defineConfig({
           text: "做题客户端",
           items: [
             { text: "LMCC IDE 插件", link: "/users/lmcc-extension" },
+            { text: "学习进度 MCP 接入", link: "/users/learning-progress-mcp" },
           ],
         },
         {

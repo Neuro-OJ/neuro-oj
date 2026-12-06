@@ -19,6 +19,7 @@
 
 ### 2. 本地提效工具
 - [LMCC IDE / VS Code 插件](./lmcc-extension.md)：无需频繁切换浏览器，直接在 VS Code 或 LMCC IDE 中一键登录、拉取题目、本地调试并提交代码。
+- [学习进度 MCP 接入](./learning-progress-mcp.md)：将你的 AI 助手或本地 Agent 接入 Neuro OJ MCP，直接查询和更新个人学习进度与每日打卡。
 
 ### 3. 平台竞赛与社区功能
 - [竞赛模式](../features/contests.md)：查看并报名参与实时竞赛，掌握赛制与封榜规则。
