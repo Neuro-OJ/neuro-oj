@@ -1,7 +1,7 @@
 /// <reference lib="deno.ns" />
 // deno-lint-ignore no-import-prefix -- jsr: 前缀由 deno.lock 固定版本
 import { assert, assertEquals } from 'jsr:@std/assert@^1';
-import { proxySseRequest, type SseProxyEventLike } from '../../server/utils/sse-proxy.ts';
+import { isSseRequest, proxySseRequest, type SseProxyEventLike } from '../../server/utils/sse-proxy.ts';
 import { extractFencedLanguages, normalizeCodeLanguage } from '../../utils/markdown-render.ts';
 
 function createNodeEmitter() {
@@ -89,6 +89,41 @@ Deno.test('SSE 代理：客户端断开连接时立即中止上游 fetch 并清�
   await response.body?.cancel();
   assertEquals(resEmitter.count('close'), 0);
   assertEquals(reqEmitter.count('aborted'), 0);
+});
+
+Deno.test('SSE 代理：isSseRequest 仅匹配 GET，放行携带 text/event-stream 的 MCP POST 保留请求体', () => {
+  assertEquals(
+    isSseRequest({
+      method: 'GET',
+      path: '/api/v1/notifications/events',
+      headers: new Headers(),
+    }),
+    true,
+  );
+  assertEquals(
+    isSseRequest({
+      method: 'GET',
+      path: '/api/v1/mcp',
+      headers: new Headers({ accept: 'text/event-stream' }),
+    }),
+    true,
+  );
+  assertEquals(
+    isSseRequest({
+      method: 'POST',
+      path: '/api/v1/mcp',
+      headers: new Headers({ accept: 'application/json, text/event-stream' }),
+    }),
+    false,
+  );
+  assertEquals(
+    isSseRequest({
+      method: 'POST',
+      path: '/api/v1/notifications/events',
+      headers: new Headers({ accept: 'text/event-stream' }),
+    }),
+    false,
+  );
 });
 
 Deno.test('SSE 代理：req aborted 时中止上游 fetch 并清理监听', async () => {

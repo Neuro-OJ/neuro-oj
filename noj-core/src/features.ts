@@ -17,6 +17,7 @@ import * as contestReplay from "./features/contest-replay/index.ts";
 import * as evaluationFeedback from "./features/evaluation-feedback/index.ts";
 import * as judgeNodes from "./features/judge-nodes/index.ts";
 import * as knowledge from "./features/knowledge/index.ts";
+import * as learningMcp from "./features/learning-mcp/index.ts";
 import * as legal from "./features/legal/index.ts";
 import * as practiceRating from "./features/practice-rating/index.ts";
 import * as tags from "./features/tags/index.ts";
@@ -29,6 +30,7 @@ export const FEATURES: readonly FeatureDefinition[] = [
   tags.feature,
   checkin.feature,
   knowledge.feature,
+  learningMcp.feature,
   practiceRating.feature,
   byok.feature,
   evaluationFeedback.feature,

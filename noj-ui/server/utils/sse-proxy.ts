@@ -26,8 +26,20 @@ export interface SseProxyEventLike {
   };
 }
 
-/** 判断是否为 SSE 流式请求：路径以 /events 结尾，或客户端显式要求 text/event-stream。 */
-export function isSseRequest(event: { path: string; headers: Headers }): boolean {
+/**
+ * 判断是否为 SSE 流式请求：仅匹配 GET 请求（EventSource 规范），且路径以 /events 结尾
+ * 或客户端显式要求 text/event-stream。
+ *
+ * 非 GET 请求（如符合 MCP Streamable HTTP 规范、携带
+ * `Accept: application/json, text/event-stream` 的 `POST /api/v1/mcp`）
+ * 必须走常规 `proxyRequest` 以完整透传请求体。
+ */
+export function isSseRequest(event: {
+  method?: string;
+  path: string;
+  headers: Headers;
+}): boolean {
+  if ((event.method ?? 'GET').toUpperCase() !== 'GET') return false;
   if (event.path.endsWith('/events')) return true;
   const accept = event.headers.get('accept') ?? '';
   return accept.includes('text/event-stream');
