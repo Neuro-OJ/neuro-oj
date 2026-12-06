@@ -309,12 +309,48 @@ Deno.test("contest-replay: 门控校验（未结束 409 / hidden 404 / participa
     "仅参赛者可查看赛后提交时间轴",
   );
 
-  // 4. 受其他未结束比赛保护的赛题 → 非组织者 403 CONTEST_PROBLEM_RESTRICTED
+  // 4. 非组织者在正式成绩未发布前拒绝（409），防止绕过封榜/结算门控
   await assertRejects(
     () =>
       getDomainContestTimeline("main", "c1", "u1", {}, {
         loadContest: () =>
           Promise.resolve(makeContestAccess({ organizer: false })),
+        getLatestSnapshot: () => Promise.resolve(null),
+        loadDataset: emptyDataset,
+      }),
+    ConflictError,
+    "正式成绩尚未发布，暂不可查看赛后提交时间轴",
+  );
+
+  // 4b. 组织者在未发布正式成绩时仍可预演回放
+  const orgPreview = await getDomainContestTimeline(
+    "main",
+    "c1",
+    "admin-1",
+    {},
+    {
+      loadContest: () =>
+        Promise.resolve(makeContestAccess({ organizer: true })),
+      getLatestSnapshot: () => Promise.resolve(null),
+      loadDataset: emptyDataset,
+    },
+  );
+  assertEquals(orgPreview.contest_id, "contest-1");
+
+  // 5. 受其他未结束比赛保护的赛题 → 非组织者 403 CONTEST_PROBLEM_RESTRICTED
+  await assertRejects(
+    () =>
+      getDomainContestTimeline("main", "c1", "u1", {}, {
+        loadContest: () =>
+          Promise.resolve(makeContestAccess({ organizer: false })),
+        getLatestSnapshot: () =>
+          Promise.resolve(
+            { version: 1 } as unknown as Awaited<
+              ReturnType<
+                NonNullable<ContestReplayServiceDeps["getLatestSnapshot"]>
+              >
+            >,
+          ),
         loadDataset: () =>
           Promise.resolve({
             problems: [

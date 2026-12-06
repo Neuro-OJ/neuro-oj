@@ -75,6 +75,18 @@ describe('ContestTimelineReplay', () => {
             template:
               '<div data-testid="replay-slider" :data-value="modelValue" :data-min="min" :data-max="max" @click="$emit(\'update:modelValue\', 1)" />',
           },
+          UTable: {
+            props: ['data', 'columns', 'meta', 'ui'],
+            template: `<div data-testid="replay-table">
+              <div v-for="item in data" :key="item.user_id">
+                <slot name="rank-cell" :row="{ original: item }" />
+                <span>{{ item.username }}</span>
+                <slot name="score-cell" :row="{ original: item }" />
+                <slot name="penalty_ms-cell" :row="{ original: item }" />
+                <slot name="cells-cell" :row="{ original: item }" />
+              </div>
+            </div>`,
+          },
         },
       },
     });

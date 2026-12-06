@@ -14,7 +14,13 @@ import {
 
 export interface ContestFinalRankingServiceDeps {
   loadContest?: typeof loadDomainContest;
-  getLatestSnapshot?: typeof getLatestContestRankingSnapshot;
+  getLatestSnapshot?: (
+    contestId: string,
+  ) => Promise<
+    | Awaited<ReturnType<typeof getLatestContestRankingSnapshot>>
+    | null
+    | undefined
+  >;
   getSnapshotByVersion?: typeof getContestRankingSnapshotByVersion;
   listSnapshots?: typeof listContestRankingSnapshots;
   partitionClassroom?: typeof partitionClassroomRanking;

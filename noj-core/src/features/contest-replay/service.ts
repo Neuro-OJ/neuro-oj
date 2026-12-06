@@ -17,6 +17,7 @@ import { loadDomainProblemProtection } from "../../modules/access/index.ts";
 import {
   computeContestStatus,
   type ContestType,
+  getLatestContestRankingSnapshot,
   loadDomainContest,
 } from "../../modules/contests/index.ts";
 import {
@@ -33,6 +34,13 @@ import type {
 
 export interface ContestReplayServiceDeps {
   loadContest?: typeof loadDomainContest;
+  getLatestSnapshot?: (
+    contestId: string,
+  ) => Promise<
+    | Awaited<ReturnType<typeof getLatestContestRankingSnapshot>>
+    | null
+    | undefined
+  >;
   loadProtection?: (
     domainId: string,
     problemIds: string[],
@@ -165,7 +173,8 @@ async function defaultLoadDataset(
  * 门控：
  * 1. 比赛必须已结束（赛前/赛中返回 409，防止借时间轴绕过封榜或窥探他人提交）；
  * 2. 遵循比赛 `ranking_visibility`（hidden→404，participants→403）；
- * 3. 若非组织者且赛题仍受其他未结束比赛保护，返回 403 `CONTEST_PROBLEM_RESTRICTED`。
+ * 3. 非组织者须等待正式成绩快照发布后才可读取（未发布返回 409，与 `getContestRankingView` 结算门控对齐）；
+ * 4. 若非组织者且赛题仍受其他未结束比赛保护，返回 403 `CONTEST_PROBLEM_RESTRICTED`。
  */
 export async function getDomainContestTimeline(
   slug: string,
@@ -193,6 +202,14 @@ export async function getDomainContestTimeline(
     !access.registered
   ) {
     throw new ForbiddenError("仅参赛者可查看赛后提交时间轴");
+  }
+  if (!access.organizer) {
+    const getLatestSnapshot = deps.getLatestSnapshot ??
+      getLatestContestRankingSnapshot;
+    const published = await getLatestSnapshot(access.contest.id);
+    if (!published) {
+      throw new ConflictError("正式成绩尚未发布，暂不可查看赛后提交时间轴");
+    }
   }
 
   const loadDataset = deps.loadDataset ?? defaultLoadDataset;

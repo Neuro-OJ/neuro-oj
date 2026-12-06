@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import type { ContestTimelineEvent, ContestTimelineResponse } from '~/utils/generated/api-contracts';
 import { contestPenaltyText } from '~/utils/domain/contest/domain-contests';
-import { computeRankDelta, computeReplayStandings, formatElapsedClock } from '~/utils/domain/contest/timelineReplay';
+import {
+  computeRankDelta,
+  computeReplayStandings,
+  formatElapsedClock,
+  type ReplayStandingRow,
+} from '~/utils/domain/contest/timelineReplay';
 
 const props = defineProps<{
   timeline: ContestTimelineResponse;
@@ -73,6 +79,69 @@ const previousStandings = computed(() =>
 const rankDelta = computed(() =>
   cursor.value > 0 ? computeRankDelta(currentStandings.value, previousStandings.value) : new Map<string, number>()
 );
+
+const standingsColumns = computed<TableColumn<ReplayStandingRow>[]>(() => [
+  {
+    accessorKey: 'rank',
+    header: '名次',
+    meta: {
+      class: {
+        th: 'px-3 py-2 text-left',
+        td: 'whitespace-nowrap px-3 py-2 font-mono tabular-nums',
+      },
+    },
+  },
+  {
+    accessorKey: 'username',
+    header: '选手',
+    meta: {
+      class: {
+        th: 'px-3 py-2 text-left',
+        td: 'px-3 py-2 font-medium text-text',
+      },
+    },
+  },
+  {
+    id: 'score',
+    accessorKey: 'total_score',
+    header: props.timeline.type === 'acm' ? '解题' : '总分',
+    meta: {
+      class: {
+        th: 'px-3 py-2 text-right',
+        td: 'px-3 py-2 text-right font-mono tabular-nums',
+      },
+    },
+  },
+  ...(props.timeline.type === 'acm'
+    ? [{
+      accessorKey: 'penalty_ms',
+      header: '罚时',
+      meta: {
+        class: {
+          th: 'px-3 py-2 text-right',
+          td: 'px-3 py-2 text-right font-mono tabular-nums text-text-secondary',
+        },
+      },
+    } satisfies TableColumn<ReplayStandingRow>]
+    : []),
+  {
+    accessorKey: 'cells',
+    header: '各题',
+    meta: {
+      class: {
+        th: 'px-3 py-2 text-left',
+        td: 'px-3 py-2',
+      },
+    },
+  },
+]);
+
+const standingsTableMeta = computed(() => ({
+  class: {
+    tr: (row: { original: ReplayStandingRow }) =>
+      currentEvent.value?.user_id === row.original.user_id ? 'bg-primary-bg/40' : '',
+  },
+}));
 
 const problemFilterItems = computed(() => [
   { label: '全部赛题', value: '' },
@@ -217,72 +286,59 @@ function eventResultText(event: ContestTimelineEvent): string {
             共 {{ currentStandings.length }} 名选手
           </span>
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full min-w-[600px] text-xs sm:text-sm">
-            <thead class="bg-bg-sunken text-text-muted">
-              <tr>
-                <th scope="col" class="px-3 py-2 text-left">名次</th>
-                <th scope="col" class="px-3 py-2 text-left">选手</th>
-                <th scope="col" class="px-3 py-2 text-right">
-                  {{ timeline.type === 'acm' ? '解题' : '总分' }}
-                </th>
-                <th v-if="timeline.type === 'acm'" scope="col" class="px-3 py-2 text-right">罚时</th>
-                <th scope="col" class="px-3 py-2 text-left">各题</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-border">
-              <tr
-                v-for="row in currentStandings"
-                :key="row.user_id"
-                :class="currentEvent?.user_id === row.user_id ? 'bg-primary-bg/40' : ''"
-              >
-                <td class="whitespace-nowrap px-3 py-2 font-mono tabular-nums">
-                  <span>{{ row.rank }}</span>
-                  <span
-                    v-if="(rankDelta.get(row.user_id) ?? 0) > 0"
-                    class="ml-1 text-[11px] font-semibold text-signal-deep"
-                  >
-                    ▲{{ rankDelta.get(row.user_id) }}
-                  </span>
-                  <span
-                    v-else-if="(rankDelta.get(row.user_id) ?? 0) < 0"
-                    class="ml-1 text-[11px] font-semibold text-warning-text"
-                  >
-                    ▼{{ Math.abs(rankDelta.get(row.user_id) ?? 0) }}
-                  </span>
-                </td>
-                <td class="px-3 py-2 font-medium text-text">{{ row.username }}</td>
-                <td class="px-3 py-2 text-right font-mono tabular-nums">
-                  {{ timeline.type === 'acm' ? row.solved : (row.total_score / 100).toFixed(2) }}
-                </td>
-                <td v-if="timeline.type === 'acm'"
-                  class="px-3 py-2 text-right font-mono tabular-nums text-text-secondary">
-                  {{ contestPenaltyText(row.penalty_ms) }}
-                </td>
-                <td class="px-3 py-2">
-                  <span
-                    v-for="cell in row.cells"
-                    :key="cell.problem_id"
-                    class="mr-2.5 inline-block rounded px-1.5 py-0.5 font-mono text-xs tabular-nums"
-                    :class="currentEvent?.user_id === row.user_id && currentEvent?.problem_id === cell.problem_id
-                      ? 'border border-primary/40 bg-primary-bg text-primary'
-                      : cell.accepted
-                        ? 'text-signal-deep'
-                        : 'text-text-secondary'"
-                  >
-                    {{ cell.label }}:
-                    <template v-if="timeline.type === 'acm'">
-                      {{ cell.accepted ? 'AC' : cell.attempts ? `-${cell.attempts}` : '—' }}
-                    </template>
-                    <template v-else>
-                      {{ cell.score === null ? (cell.attempts ? '…' : '—') : (cell.score / 100).toFixed(2) }}
-                    </template>
-                  </span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <UTable
+          :data="currentStandings"
+          :columns="standingsColumns"
+          :meta="standingsTableMeta"
+          :ui="{
+            root: 'overflow-x-auto',
+            base: 'w-full min-w-[600px] text-xs sm:text-sm',
+            thead: 'bg-bg-sunken text-text-muted',
+            tbody: 'divide-y divide-border',
+          }"
+        >
+          <template #rank-cell="{ row }">
+            <span>{{ row.original.rank }}</span>
+            <span
+              v-if="(rankDelta.get(row.original.user_id) ?? 0) > 0"
+              class="ml-1 text-[11px] font-semibold text-signal-deep"
+            >
+              ▲{{ rankDelta.get(row.original.user_id) }}
+            </span>
+            <span
+              v-else-if="(rankDelta.get(row.original.user_id) ?? 0) < 0"
+              class="ml-1 text-[11px] font-semibold text-warning-text"
+            >
+              ▼{{ Math.abs(rankDelta.get(row.original.user_id) ?? 0) }}
+            </span>
+          </template>
+          <template #score-cell="{ row }">
+            {{ timeline.type === 'acm' ? row.original.solved : (row.original.total_score / 100).toFixed(2) }}
+          </template>
+          <template #penalty_ms-cell="{ row }">
+            {{ contestPenaltyText(row.original.penalty_ms) }}
+          </template>
+          <template #cells-cell="{ row }">
+            <span
+              v-for="cell in row.original.cells"
+              :key="cell.problem_id"
+              class="mr-2.5 inline-block rounded px-1.5 py-0.5 font-mono text-xs tabular-nums"
+              :class="currentEvent?.user_id === row.original.user_id && currentEvent?.problem_id === cell.problem_id
+                ? 'border border-primary/40 bg-primary-bg text-primary'
+                : cell.accepted
+                  ? 'text-signal-deep'
+                  : 'text-text-secondary'"
+            >
+              {{ cell.label }}:
+              <template v-if="timeline.type === 'acm'">
+                {{ cell.accepted ? 'AC' : cell.attempts ? `-${cell.attempts}` : '—' }}
+              </template>
+              <template v-else>
+                {{ cell.score === null ? (cell.attempts ? '…' : '—') : (cell.score / 100).toFixed(2) }}
+              </template>
+            </span>
+          </template>
+        </UTable>
       </section>
 
       <!-- ── 右侧：按 receipt_sequence 排序的事件流 ──────────────── -->
