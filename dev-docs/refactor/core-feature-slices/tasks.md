@@ -27,8 +27,9 @@
       自动识别；比对切换前后测试文件集合
 - [ ] 2.6 系统设置读取等底座能力迁入 `shared/` 后，再将 66
       个跨模块转出文件合并为各模块出口（`check-contract-reexports` 已在阶段 1
-      删除）。原因：2026-11-11 实验表明在此之前合并会产生 access →
-      platform（system-settings → LLM 网关 → 系统初始化）→ access 的运行时循环
+      删除）。进展：2026-11-27（#797）已完成 `actor`、`audit-log` 与
+      `system-settings` 底座下沉并消除反向循环；剩余 `modules/*/contracts/cross-module/`
+      转出文件待合并收口
 
 ## 3. 试点：题单
 
@@ -41,16 +42,19 @@
 
 - [x] 4.1 根 `AGENTS.md` 写明「新功能一律进 `features/`；改旧模块时顺手迁移」
 - [ ] 4.2 各旧模块改到即迁，每次迁移同步删除其编排代码、合同文件与登记项
-      （2026-11-11：legal、tags、checkin 已迁移）
+      （截至 2026-12：已落地 12 个 `features/` 切片——`trainings`、`legal`、`tags`、
+      `checkin`、`knowledge`、`byok`、`evaluation-feedback`、`artifact-retention`、
+      `contest-anti-cheat`、`contest-community-silence`、`judge-nodes`、
+      `practice-rating`；剩余 10 个旧 `modules/` 目录待按需迁出）
 - [ ] 4.3 最后一个旧模块迁出后，删除
       `modules/`、`application/`、`module-boundaries.json`、`module-test-metadata.ts`
       与旧边界门禁
 
 ## 5. core 与 ui 接口类型
 
-- [ ] 5.1 决定类型共享方案（Hono RPC 类型推导或 schema 生成）
-- [ ] 5.2 打通一个功能的端到端类型作为样例
-- [ ] 5.3 随功能迁移逐步替换 noj-ui 手写类型
+- [x] 5.1 决定类型共享方案：采用纯类型事实源 `noj-core/src/shared/api-contracts/features.ts` + 生成器 `scripts/gen-api-contracts.ts`（含 `--check` 门禁）以保持各模块独立构建（#797）
+- [x] 5.2 打通端到端样例：已覆盖 `checkin` / `tags` / `trainings` / `byok` / `evaluation-feedback` 并自动同步至 `noj-ui/utils/generated/api-contracts.ts`（#797）
+- [ ] 5.3 随功能迁移逐步扩大契约覆盖范围并替换 noj-ui 手写类型
 
 ## 6. 收尾
 

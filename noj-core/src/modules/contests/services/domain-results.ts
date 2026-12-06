@@ -16,7 +16,7 @@ import {
   listContestRankingSnapshots,
   publishContestRankingSnapshot,
 } from "./contest-ranking.ts";
-import type { ContestType, KaggleRankingRow } from "../types/contests.ts";
+import type { ContestType } from "../types/contests.ts";
 import { loadDomainProblemProtection } from "../../access/contest-policy.ts";
 import {
   findSimilarSubmissions,
@@ -106,39 +106,6 @@ export async function getDomainContestRanking(
       result.rows,
       classroomId,
     ),
-  };
-}
-
-/** 正式快照读取遵循比赛榜单可见性，后续重测不改写已发布版本。 */
-export async function getDomainContestFinalRanking(
-  slug: string,
-  reference: string,
-  actorId: string | null,
-  classroomId?: string,
-) {
-  const access = await loadDomainContest(slug, reference, actorId);
-  if (!access.organizer && access.contest.ranking_visibility === "hidden") {
-    throw new NotFoundError("竞赛排名不可见");
-  }
-  if (
-    !access.organizer && access.contest.ranking_visibility === "participants" &&
-    !access.registered
-  ) throw new ForbiddenError("仅参赛者可查看正式成绩");
-  const snapshot = await getLatestContestRankingSnapshot(access.contest.id);
-  if (!snapshot) throw new NotFoundError("尚未发布正式成绩");
-  return {
-    data: snapshot.rows as KaggleRankingRow[],
-    ...await partitionClassroomRanking(
-      access.contest.id,
-      snapshot.rows as KaggleRankingRow[],
-      classroomId,
-    ),
-    result_type: "official" as const,
-    snapshot: {
-      version: snapshot.version,
-      note: snapshot.note,
-      created_at: snapshot.created_at,
-    },
   };
 }
 

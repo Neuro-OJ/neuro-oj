@@ -28,7 +28,6 @@ import {
 } from "../services/domain-contests.ts";
 import {
   findDomainContestSimilarSubmissions,
-  getDomainContestFinalRanking,
   getDomainContestProblems,
   getDomainContestRanking,
   getDomainContestSettlement,
@@ -355,18 +354,6 @@ domainContestRouter.get(
         c.req.param("id")!,
         c.req.param("label")!,
         c.var.userId!,
-      ),
-    ),
-);
-domainContestRouter.get(
-  `${path}/:id/final-ranking`,
-  async (c) =>
-    c.json(
-      await getDomainContestFinalRanking(
-        c.req.param("slug")!,
-        c.req.param("id")!,
-        c.var.userId ?? null,
-        c.req.query("classroom_id"),
       ),
     ),
 );
