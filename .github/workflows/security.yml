@@ -108,7 +108,7 @@ jobs:
 
       # 使用预编译二进制替代 cargo install 源码编译（每次省 ~2m40s），并固定版本。
       - name: 安装 cargo-audit
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-audit@0.22.2
 
