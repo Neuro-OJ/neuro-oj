@@ -8,7 +8,7 @@ import {
 } from "../../../../shared/db/schema.ts";
 import { NotFoundError } from "../../../../shared/base/errors.ts";
 import { Channels, publishSseEvent } from "../../../../shared/sse/event-bus.ts";
-import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAudit } from "../../../platform/index.ts";
 import { SELF_TEST_ID_PREFIX } from "../../types/self-tests.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import { getPendingQueuePosition } from "./pending.ts";

@@ -1,33 +1,12 @@
-export type QueueScope = 'domain' | 'instance';
+import type {
+  JudgeResourcePool,
+  QueueItem,
+  QueueItemJudgeNode,
+  QueueScope,
+  QueueWaitingReason,
+} from '~/utils/generated/core-domain-contracts';
 
-export interface QueueItemJudgeNode {
-  id: string;
-  slug: string;
-  name: string;
-  owner_type: 'platform' | 'domain';
-  owner_domain_slug: string | null;
-  owner_domain_name: string | null;
-}
-
-export interface QueueItem {
-  id: string;
-  public_id?: string;
-  problem_id: string;
-  problem_title: string;
-  language: string;
-  submitted_at: string;
-  submitted_by: string;
-  domain_id?: string;
-  domain_slug?: string;
-  kind: 'submission' | 'self_test';
-  resource_pool?: 'oi-native' | 'ai';
-  waiting_reason?: 'pool_full' | 'user_busy' | 'memory';
-  judge_node?: QueueItemJudgeNode | null;
-  judge_started_at?: string | null;
-  judge_finished_at?: string | null;
-  status?: string;
-  score?: number | null;
-}
+export type { JudgeResourcePool, QueueItem, QueueItemJudgeNode, QueueScope, QueueWaitingReason };
 
 export interface QueuePoolStats {
   pending: number;

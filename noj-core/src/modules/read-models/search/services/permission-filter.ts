@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
 import { searchEntries } from "../../../../shared/db/schema.ts";
-import { unendedPublicContestForProblem } from "../../../contests/contracts/cross-module/services_problem-secrecy.ts";
+import { unendedPublicContestForProblem } from "../../../contests/index.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import {
   domainProblemAvailableWhere,
   domainProblemBindingAvailableWhere,
-} from "../../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
-import { currentTeacherSubmissionAccessWhere } from "../../../education/contracts/cross-module/services_submission-access-sql.ts";
+} from "../../../problems/index.ts";
+import { currentTeacherSubmissionAccessWhere } from "../../../education/index.ts";
 import { submissionQueryVisibility } from "../../queries/services/domain-query.ts";
 
 export interface SearchPermissionContext {

@@ -1,0 +1,509 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://neuro-oj.local/schemas/judge-task.schema.json",
+  "title": "JudgeTask",
+  "description": "noj-core 发送至 noj-judge 的评测任务 wire 契约（协议 v3，覆盖 dual / prediction / oi 与 submission / self_test）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "submission_id",
+    "problem_id",
+    "user_id",
+    "runtime_config",
+    "language",
+    "code"
+  ],
+  "properties": {
+    "scheduling_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "调度契约版本，当前固定为 1。"
+    },
+    "resource_pool": {
+      "$ref": "#/$defs/JudgeResourcePool"
+    },
+    "task_kind": {
+      "$ref": "#/$defs/JudgeTaskKind"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "本次执行的运行标识；正式提交等于 attempt_id，自测等于 self_test_run_id。"
+    },
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "正式评测尝试 ID（仅 task_kind=submission 携带，且与 run_id 同值）。"
+    },
+    "self_test_run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "自测运行 ID（仅 task_kind=self_test 携带，且与 run_id 同值）。"
+    },
+    "problem_version_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "本次评测使用的题目版本 UUID。"
+    },
+    "evaluation_protocol_version": {
+      "type": "integer",
+      "const": 3,
+      "description": "评测协议版本，当前固定为 3。"
+    },
+    "submission_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "提交 UUID（自测携带 self-test- 前缀）。"
+    },
+    "problem_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "题目 UUID。"
+    },
+    "user_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "提交用户 UUID（用于同用户单并发公平调度）。"
+    },
+    "priority": {
+      "$ref": "#/$defs/JudgeTaskPriority"
+    },
+    "submission_mode": {
+      "$ref": "#/$defs/JudgeSubmissionMode"
+    },
+    "judge_type": {
+      "$ref": "#/$defs/JudgeType"
+    },
+    "runtime_config": {
+      "oneOf": [
+        { "$ref": "#/$defs/DualRuntimeConfig" },
+        { "$ref": "#/$defs/OiRuntimeConfig" }
+      ],
+      "description": "双容器（含 prediction 单容器）或 OI 原生执行运行时配置。"
+    },
+    "download_url": {
+      "type": "string",
+      "description": "支持包下载 URL（noj-download:// 或 core 租约代理地址）。"
+    },
+    "artifact_download_url": {
+      "type": "string",
+      "description": "artifact / prediction 提交文件下载 URL（仅 artifact / prediction 模式携带）。"
+    },
+    "language": {
+      "type": "string",
+      "minLength": 1,
+      "description": "编程语言标识（ui 提交已在 core 侧包装为 python3）。"
+    },
+    "code": {
+      "type": "string",
+      "description": "用户源代码（artifact / prediction 模式允许为空串）。"
+    },
+    "file_name": {
+      "type": "string",
+      "description": "用户提交文件名（如 main.py、main.cpp、prediction.csv）。"
+    },
+    "rejudge_seq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "尝试/重测序列号（初次提交为 0，重测递增，由 judge 原样透传）。"
+    },
+    "llm": {
+      "$ref": "#/$defs/JudgeTaskLlm"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "judge_type": { "const": "oi" }
+        },
+        "required": ["judge_type"]
+      },
+      "then": {
+        "properties": {
+          "runtime_config": { "$ref": "#/$defs/OiRuntimeConfig" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "judge_type": { "const": "dual" }
+        },
+        "required": ["judge_type"]
+      },
+      "then": {
+        "properties": {
+          "runtime_config": { "$ref": "#/$defs/DualRuntimeConfig" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evaluation_protocol_version": { "const": 3 },
+          "task_kind": { "const": "submission" }
+        },
+        "required": ["evaluation_protocol_version", "task_kind"]
+      },
+      "then": {
+        "required": [
+          "run_id",
+          "attempt_id",
+          "problem_version_id",
+          "rejudge_seq"
+        ],
+        "not": {
+          "required": ["self_test_run_id"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evaluation_protocol_version": { "const": 3 },
+          "task_kind": { "const": "self_test" }
+        },
+        "required": ["evaluation_protocol_version", "task_kind"]
+      },
+      "then": {
+        "required": [
+          "run_id",
+          "self_test_run_id",
+          "problem_version_id",
+          "rejudge_seq"
+        ],
+        "not": {
+          "required": ["attempt_id"]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "JudgeResourcePool": {
+      "type": "string",
+      "enum": ["oi-native", "ai"],
+      "description": "调度资源池（由服务端根据 runtime_config 自动推导）。"
+    },
+    "JudgeTaskKind": {
+      "type": "string",
+      "enum": ["submission", "self_test"],
+      "description": "协议 v3 显式任务语义。"
+    },
+    "JudgeTaskPriority": {
+      "type": "string",
+      "enum": ["high", "medium", "low"],
+      "default": "medium",
+      "description": "评测任务优先级（Rust 侧缺省回退 medium）。"
+    },
+    "JudgeSubmissionMode": {
+      "type": "string",
+      "enum": ["code", "artifact", "prediction"],
+      "default": "code",
+      "description": "提交模式（ui 已在 core 侧展开为 python3 code 任务；Rust 侧缺省回退 code）。"
+    },
+    "JudgeType": {
+      "type": "string",
+      "enum": ["dual", "oi"],
+      "default": "dual",
+      "description": "评测模式（Rust 侧缺省回退 dual）。"
+    },
+    "JudgeTaskLlm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gateway_url",
+        "eval_token",
+        "provider_id",
+        "allowed_models"
+      ],
+      "properties": {
+        "gateway_url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eval_token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provider_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowed_models": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "model_map": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "别名到真实模型名映射；仅 noj-core 在题目使用非 default 别名时生成，noj-judge 反序列化时忽略。"
+        }
+      }
+    },
+    "EvaluatorNetwork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "EvaluatorRuntime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "command", "time_limit_ms", "memory_limit_mb"],
+      "properties": {
+        "image": {
+          "type": "string",
+          "minLength": 1
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "time_limit_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "memory_limit_mb": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "network": {
+          "$ref": "#/$defs/EvaluatorNetwork"
+        },
+        "workspace_size_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "prediction 模式 /workspace tmpfs 上限（MB）。"
+        }
+      }
+    },
+    "SolutionRuntime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "call_timeout_ms", "memory_limit_mb"],
+      "properties": {
+        "image": {
+          "type": "string",
+          "minLength": 1
+        },
+        "call_timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "memory_limit_mb": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "DualRuntimeConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evaluator"],
+      "properties": {
+        "evaluator": {
+          "$ref": "#/$defs/EvaluatorRuntime"
+        },
+        "solution": {
+          "$ref": "#/$defs/SolutionRuntime",
+          "description": "双容器模式必填；prediction 模式省略（无 Solution 容器）。"
+        }
+      }
+    },
+    "OiSelfTestConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["no_compare_inputs"],
+      "properties": {
+        "no_compare_inputs": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "OiChecker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["default", "strict", "testlib"]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "if": {
+        "properties": {
+          "type": { "const": "testlib" }
+        },
+        "required": ["type"]
+      },
+      "then": {
+        "required": ["path"]
+      },
+      "else": {
+        "not": {
+          "required": ["path"]
+        }
+      }
+    },
+    "OiTestCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "output"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0
+        },
+        "input": {
+          "type": "string",
+          "minLength": 1
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1
+        },
+        "time_limit_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "memory_limit_mb": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "OiSubtask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "score", "cases"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "score": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "scoring": {
+          "type": "string",
+          "enum": ["all", "min", "max", "sum"],
+          "description": "子任务聚合方式；all 为兼容历史配置的 min 别名。"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "time_limit_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "memory_limit_mb": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/OiTestCase" }
+        }
+      }
+    },
+    "OiRuntimeConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "languages",
+        "time_limit_ms",
+        "memory_limit_mb",
+        "checker",
+        "subtasks"
+      ],
+      "properties": {
+        "self_test": {
+          "$ref": "#/$defs/OiSelfTestConfig"
+        },
+        "scoring_version": {
+          "type": "integer",
+          "const": 2
+        },
+        "backend": {
+          "type": "string",
+          "enum": ["native"],
+          "description": "OI 执行后端；存量 wasm 在派发前由 core 归一化为 native。"
+        },
+        "languages": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": ["c", "cc"]
+          }
+        },
+        "time_limit_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "memory_limit_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "checker": {
+          "$ref": "#/$defs/OiChecker"
+        },
+        "subtasks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/OiSubtask" }
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compile_extra_files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "checker_extra_files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "user_extra_files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

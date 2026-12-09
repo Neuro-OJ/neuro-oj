@@ -11,7 +11,7 @@ import {
   domains,
 } from "../../../shared/db/schema.ts";
 import { AppError, NotFoundError } from "../../../shared/base/errors.ts";
-import { assertDomainFeatureEnabled } from "../../access/contracts/cross-module/workspace_services_limits.ts";
+import { assertDomainFeatureEnabled } from "../../access/index.ts";
 
 /** 公开同一份共享入口契约，HTTP 边界与教学门面不会各自定义字段。 */
 export type { AssignmentSubmissionOrigin } from "../../../shared/education-types.ts";

@@ -8,7 +8,7 @@ import {
   loadWorkspace,
   userActorFromAuthenticatedId,
 } from "../../modules/access/index.ts";
-import { currentTeacherSubmissionAccessWhere } from "../../modules/education/contracts/cross-module/services_submission-access-sql.ts";
+import { currentTeacherSubmissionAccessWhere } from "../../modules/education/index.ts";
 import {
   getDomainSelfTest,
   getDomainSubmission,

@@ -18,7 +18,7 @@ import { getUserProfilePage } from "../../../application/user-profile.ts";
 import { deleteOwnAccount } from "../services/account-deletion.ts";
 import { getClientIp } from "../../../platform/contracts/cross-module/system_services_rate-limit-env.ts";
 import { buildUserDataExport } from "../services/me-data-export.ts";
-import { enforceRateLimit } from "../../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+import { enforceRateLimit } from "../../../platform/index.ts";
 
 const users = new Hono<AuthEnv>();
 

@@ -38,6 +38,7 @@
 </template>
 
 <script setup lang="ts">
+import type { SubmissionResultSummary } from '~/utils/generated/core-domain-contracts';
 import { workspacePath } from '~/utils/domain/workspace/workspace';
 import { computed } from 'vue';
 import { publicUrl } from '~/utils/publicIdentifiers';
@@ -56,12 +57,7 @@ interface Submission {
   judge_finished_at?: string | null;
   queue_position?: number | null;
   queue_length?: number | null;
-  result: {
-    status: string;
-    score: number;
-    time_ms: number | null;
-    memory_kb: number | null;
-  } | null;
+  result: SubmissionResultSummary | null;
 }
 
 interface Props {

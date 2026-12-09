@@ -22,8 +22,8 @@ import {
   domainMemberWhere,
   domainReadableWhere,
 } from "../../../access/contracts/cross-module/workspace_services_access.ts";
-import { domainProblemBindingAvailableWhere } from "../../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
-import { unendedPublicContestForProblem } from "../../../contests/contracts/cross-module/services_problem-secrecy.ts";
+import { domainProblemBindingAvailableWhere } from "../../../problems/index.ts";
+import { unendedPublicContestForProblem } from "../../../contests/index.ts";
 import { projectContestSubmissionReads } from "../submissions/contest-read-projection.ts";
 import type {
   QueueItem,

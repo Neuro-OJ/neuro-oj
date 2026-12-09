@@ -1,3 +1,4 @@
+import type { ContestProtectionRef } from '../../generated/core-domain-contracts.ts';
 import type { DomainProblemReference, DomainProblemSummary } from './domain-problems.ts';
 import type { DomainTrainingInput } from '../../generated/api-contracts.ts';
 export type { DomainTrainingInput };
@@ -17,7 +18,7 @@ export interface DomainTrainingDetail {
       binding_id: string | null;
       position: number;
       resource_available: boolean;
-      contest_protection?: Array<{ contestId: string; publicId: string; title: string }>;
+      contest_protection?: ContestProtectionRef[];
       can_read?: boolean;
       can_practice?: boolean;
       can_import: boolean;

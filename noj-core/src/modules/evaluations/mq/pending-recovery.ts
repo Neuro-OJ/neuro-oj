@@ -3,15 +3,19 @@ import { eq } from "drizzle-orm";
 import { AppError } from "../../../shared/base/errors.ts";
 import { getDb } from "../../../shared/db/connection.ts";
 import { evaluationAttempts } from "../../../shared/db/schema.ts";
-import { buildOiSelfTestPackage } from "../../problems/contracts/cross-module/services_oi-self-test-package.ts";
+import {
+  buildOiSelfTestPackage,
+  type OiSelfTestCase,
+} from "../../problems/index.ts";
 import {
   isOiRuntimeConfig,
   normalizeOiRuntimeConfig,
 } from "../../problems/types/runtime-config.ts";
-import type { OiSelfTestCase } from "../../problems/contracts/cross-module/services_oi-self-test-package.ts";
 import type { ProblemRuntimeConfig } from "../../problems/types/runtime-config.ts";
-import { buildJudgeTaskLlm } from "../../platform/contracts/cross-module/gateway_services_llm-token.ts";
-import type { FrozenLlmExecution } from "../../platform/contracts/cross-module/gateway_services_llm-token.ts";
+import {
+  buildJudgeTaskLlm,
+  type FrozenLlmExecution,
+} from "../../platform/index.ts";
 import { getStorageProvider } from "../../assets/storage/mod.ts";
 import { prepareJudgeTask } from "../services/prepare-judge-task.ts";
 import { loadPublishedVersionContent } from "../services/versioning/submission-version.ts";

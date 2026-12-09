@@ -11,7 +11,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../../../../shared/base/errors.ts";
-import { logAudit } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAudit } from "../../../../platform/index.ts";
 import { createNotification } from "../notifications.ts";
 import {
   assertCommunityEnabled,

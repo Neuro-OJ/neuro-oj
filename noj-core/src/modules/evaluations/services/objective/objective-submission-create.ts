@@ -1,6 +1,6 @@
 /** 客观题提交创建：竞赛提交校验、访问判定、即时判分与落库（含初次尝试与有效成绩）。 */
 import { and, eq } from "drizzle-orm";
-import { consumeDomainSubmissionQuota } from "../../../access/contracts/cross-module/workspace_services_submission-limit.ts";
+import { consumeDomainSubmissionQuota } from "../../../access/index.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
 import { objectiveSubmissions } from "../../../../shared/db/schema.ts";
 import { FULL_SCORE } from "../../../../shared/base/constants.ts";
@@ -11,9 +11,12 @@ import {
 } from "../../../../shared/base/errors.ts";
 import {
   assertDefaultProblemSource,
+  assertObjectivePaper,
+  evaluateProblemAccess,
+  getPaperOrThrow,
+  loadProblemIdentity,
   resolveDefaultExecutionContext,
-} from "../../../problems/contracts/cross-module/services_workspace_execution-context.ts";
-import { evaluateProblemAccess } from "../../../problems/contracts/cross-module/services_problem-access-check.ts";
+} from "../../../problems/index.ts";
 import { judgePaper } from "./objective-judge.ts";
 import { applyAttemptResult } from "../versioning/result-write.ts";
 import { createAttempt } from "../versioning/attempts.ts";
@@ -26,17 +29,12 @@ import {
   loadPublishedVersionContent,
   resolveSubmissionVersion,
 } from "../versioning/submission-version.ts";
-import { loadProblemIdentity } from "../../../problems/index.ts";
-import {
-  assertObjectivePaper,
-  getPaperOrThrow,
-} from "../../../problems/contracts/cross-module/services_objective_objective-questions.ts";
 import { type ContestResponse } from "../../../contests/types/contests.ts";
 import {
   getContest,
+  getContestProblems,
   resolveContestId,
-} from "../../../contests/contracts/cross-module/services_contests.ts";
-import { getContestProblems } from "../../../contests/index.ts";
+} from "../../../contests/index.ts";
 import type {
   SubmitObjectiveInput,
   SubmitObjectiveResponse,

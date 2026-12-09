@@ -26,9 +26,9 @@ import {
 import { selectEffectiveResults } from "../../../../shared/versioning/effective-results.ts";
 import { NotFoundError } from "../../../../shared/base/errors.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
-import { checkPermission } from "../../../access/contracts/cross-module/identity_services_security_permissions.ts";
-import { evaluateProblemAccess } from "../../../problems/contracts/cross-module/services_problem-access-check.ts";
-import { verifyContestAccess } from "../../../contests/contracts/cross-module/services_contest-access.ts";
+import { checkPermission } from "../../../access/index.ts";
+import { evaluateProblemAccess } from "../../../problems/index.ts";
+import { verifyContestAccess } from "../../../contests/index.ts";
 import { getSubmissionQueueStatus } from "../queue.ts";
 import type { Context } from "hono";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";

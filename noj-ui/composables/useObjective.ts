@@ -6,25 +6,19 @@
  * 相关调用见 `useDomainProblems` / `useDomainContestAnswers`。
  */
 
-export type ObjectiveQuestionType = 'single' | 'multiple' | 'judge';
+import type {
+  ObjectiveAnswerValue,
+  ObjectiveOption,
+  ObjectiveQuestionResponse,
+  ProblemTagView,
+  QuestionJudgement,
+  QuestionType,
+} from '~/utils/generated/core-domain-contracts';
 
-export interface ObjectiveOption {
-  key: string;
-  text: string;
-}
+export type ObjectiveQuestionType = QuestionType;
+export type { ObjectiveOption, QuestionJudgement };
 
-export interface ObjectiveQuestion {
-  id: string;
-  paper_id: string;
-  sort_order: number;
-  type: ObjectiveQuestionType;
-  prompt: string;
-  options: ObjectiveOption[];
-  /** 仅 owner/admin 视图或判卷后返回 */
-  answer?: (string | boolean)[];
-  explanation?: string;
-  created_at: string;
-  updated_at: string;
+export interface ObjectiveQuestion extends ObjectiveQuestionResponse {
   /** 写入响应附带的最新草稿 revision（继续写入时的乐观锁取值） */
   draft_revision?: number;
 }
@@ -39,23 +33,9 @@ export interface ObjectivePaper {
   is_objective: boolean;
   owner_id: string;
   display_id: string;
-  tags: { id: string; name: string; kind: 'problem' | 'algorithm' }[];
+  tags: ProblemTagView[];
   created_at: string;
   updated_at: string;
-}
-
-/**
- * 单题判定结果。
- *
- * 竞赛模式（VULN-03）：比赛结束前后端**不返回** `correct` / `expected` / `explanation`，
- * 只返回 `given`（你的作答）；因此 `correct` 为可选，缺失即"尚无判定信息"，
- * 调用方不得把它当成 `false`（否则会把未公布渲染成"回答错误"）。
- */
-export interface QuestionJudgement {
-  correct?: boolean;
-  expected?: (string | boolean)[];
-  given: (string | boolean)[];
-  explanation?: string;
 }
 
 /**
@@ -84,7 +64,7 @@ export interface ObjectiveSubmission {
   user_id: string;
   contest_id: string | null;
   submission_type: 'practice' | 'contest';
-  answers: Record<string, (string | boolean)[]>;
+  answers: Record<string, ObjectiveAnswerValue[]>;
   status: string;
   /** 百分制分数；竞赛进行中为 null（历史列表同样不公布，VULN-03）。 */
   score: number | null;
@@ -116,7 +96,7 @@ export interface QuestionInput {
   type: ObjectiveQuestionType;
   prompt: string;
   options?: ObjectiveOption[];
-  answer: (string | boolean)[];
+  answer: ObjectiveAnswerValue[];
   explanation?: string;
 }
 
@@ -126,7 +106,7 @@ export interface QuestionDraft {
   type: ObjectiveQuestionType;
   prompt: string;
   options: ObjectiveOption[];
-  answer: (string | boolean)[];
+  answer: ObjectiveAnswerValue[];
   explanation: string;
 }
 

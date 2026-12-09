@@ -11,7 +11,7 @@ import {
 import { deliverStoredArtifact } from "../../assets/storage/artifact-delivery.ts";
 import { getStorageProvider } from "../../assets/storage/mod.ts";
 import { readEvaluationEntries } from "../../problems/index.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import { assertClassroomCapability, loadClassroom } from "./access.ts";
 import { teachingSubmissionRelation } from "./student-submissions.ts";
 

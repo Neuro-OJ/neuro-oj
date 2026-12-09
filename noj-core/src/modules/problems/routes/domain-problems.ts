@@ -46,7 +46,7 @@ import type { ProblemDraftContent } from "../types/problem-content.ts";
 import { draftRevisionRequired } from "../services/versioning/draft.ts";
 import { listEditableDomainProblemDrafts } from "../services/workspace/problem-draft-list.ts";
 import { domainProblemFilesRouter } from "./domain-problem-files.ts";
-import { enforceProblemImportRateLimit } from "../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+import { enforceProblemImportRateLimit } from "../../platform/index.ts";
 import { MAX_SUPPORT_PACKAGE_SIZE } from "../services/support-package.ts";
 import {
   readDomainModelCapabilities,

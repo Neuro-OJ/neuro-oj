@@ -5,7 +5,7 @@ import { getDb } from "../../../../shared/db/connection.ts";
 import { submissions } from "../../../../shared/db/schema.ts";
 import { enqueueSearchIndexTask } from "../../../application/search-tasks.ts";
 import type { UserActor } from "../../../../shared/access/actor.ts";
-import { deleteStorageObject } from "../../../assets/contracts/cross-module/services_registry.ts";
+import { deleteStorageObject } from "../../../assets/index.ts";
 import { prepareEducationSubmissionDeletion } from "../../../education/index.ts";
 import {
   bumpSubmissionCountRevisions,

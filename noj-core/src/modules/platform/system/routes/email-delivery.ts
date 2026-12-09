@@ -14,7 +14,7 @@ import {
   normalizeEmailDeliveryEvent,
 } from "../services/email-delivery/service.ts";
 import { EmailDeliveryAdapterError } from "../services/email-delivery/types.ts";
-import { enforceEmailDeliveryEventRateLimit } from "../../contracts/cross-module/system_services_hardening-rate-limit.ts";
+import { enforceEmailDeliveryEventRateLimit } from "../services/hardening-rate-limit.ts";
 
 /**
  * 邮件事件接收入口。

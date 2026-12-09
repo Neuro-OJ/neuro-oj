@@ -8,7 +8,7 @@
 import { getDb } from "../../../../shared/db/connection.ts";
 import { enqueueSearchIndexTask } from "../../../application/search-tasks.ts";
 import { BadRequestError } from "../../../../shared/base/errors.ts";
-import { revokeUserLlmProvider } from "../../../platform/contracts/cross-module/gateway_services_llm.ts";
+import { revokeUserLlmProvider } from "../../../platform/index.ts";
 import { logAuthEvent } from "../../../../shared/audit/audit-log.ts";
 import { deleteAvatarIfUnreferenced } from "./users/users-avatar.ts";
 import {

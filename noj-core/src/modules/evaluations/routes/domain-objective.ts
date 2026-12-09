@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { authMiddleware } from "../../access/identity/middleware/auth.ts";
 import { type AuthEnv } from "../../../shared/http/hono-env.ts";
-import { enforceSubmissionRateLimit } from "../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+import { enforceSubmissionRateLimit } from "../../platform/index.ts";
 import { BadRequestError } from "../../../shared/base/errors.ts";
 import { loadWorkspace } from "../../access/contracts/cross-module/workspace_services_access.ts";
 import {

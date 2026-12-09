@@ -11,8 +11,17 @@
  * 直接断言（与 `utils/domain/problem/problemStats.ts`、`utils/domain/submission/submissionFormat.ts` 一致）。
  */
 
+import type {
+  JudgeBackend,
+  JudgeType,
+  ProblemSample,
+  ProblemTagView,
+  ReadEffectiveVersionPolicy,
+  SubmissionMode,
+} from '../../generated/core-domain-contracts.ts';
+
 /** 提交模式：`code` 代码 / `artifact` 产物 zip / `prediction` 预测单文件 / `ui` 题包自带界面。 */
-export type SubmissionMode = 'code' | 'artifact' | 'prediction' | 'ui';
+export type { ProblemTagView, SubmissionMode };
 
 /** artifact 上传 accept（zip）。 */
 export const ARTIFACT_FILE_ACCEPT = '.zip,application/zip,application/x-zip-compressed';
@@ -26,11 +35,7 @@ export const ARTIFACT_FILE_ACCEPT = '.zip,application/zip,application/x-zip-comp
 export const PREDICTION_FILE_ACCEPT = '.csv,.tsv,.jsonl,.json,.txt,.npy,.npz,.parquet';
 
 /** 题目标签（`kind='problem'` 可点击筛选；`kind='algorithm'` 通过后可见）。 */
-export interface ProblemTagView {
-  id: string;
-  name: string;
-  kind: 'problem' | 'algorithm';
-}
+export type { ProblemTagView as _ProblemTagViewUnused };
 
 /** 关联到题目的、尚未结束的公开赛（仅题目所有者与管理员可见）。 */
 export interface ProblemContestSecrecyNotice {
@@ -48,15 +53,15 @@ export interface ProblemView {
   display_id: string;
   title: string;
   description: string;
-  samples?: import('./oiWorkspace.ts').ProblemSample[];
+  samples?: ProblemSample[];
   difficulty: string;
   /** 题型：`U` 用户题库 / `T` 主题库。竞赛页无该字段，默认主题库。 */
   type: string;
   /** 是否客观题（即时判定，无评测容器）。 */
   is_objective: boolean;
   /** 评测题型与公开后端标识；不依赖仅管理员可见的运行配置。 */
-  judge_type?: 'dual' | 'oi';
-  judge_backend?: 'dual' | 'oi-native' | null;
+  judge_type?: JudgeType;
+  judge_backend?: JudgeBackend | null;
   /** 提交模式：`code` 代码 / `artifact` 产物 zip / `prediction` 预测单文件 / `ui` 题包自带界面。 */
   submission_mode: SubmissionMode;
   /** artifact 单文件大小上限（MB）；null 表示使用平台默认上限。 */
@@ -95,10 +100,7 @@ export interface ProblemView {
   /** 最新已发布版本号。 */
   latest_version: number | null;
   /** 题库有效版本策略（竞赛页为 null：竞赛策略独立于题库）。 */
-  effective_version_policy:
-    | { mode: 'any' }
-    | { mode: 'exact'; version_id: string | null }
-    | null;
+  effective_version_policy: ReadEffectiveVersionPolicy | null;
   /** 当前作答版本是否就是最新版。 */
   is_latest: boolean;
 }
@@ -109,15 +111,15 @@ export interface ProblemResource {
   display_id: string;
   title: string;
   description: string;
-  samples?: import('./oiWorkspace.ts').ProblemSample[];
+  samples?: ProblemSample[];
   difficulty: string;
   type: string;
   owner_id: string;
   owner_username?: string;
   owner_avatar_url?: string | null;
   is_objective: boolean;
-  judge_type?: 'dual' | 'oi';
-  judge_backend?: 'dual' | 'oi-native' | null;
+  judge_type?: JudgeType;
+  judge_backend?: JudgeBackend | null;
   submission_mode?: SubmissionMode;
   artifact_max_size_mb?: number | null;
   tags?: ProblemTagView[];
@@ -129,9 +131,7 @@ export interface ProblemResource {
   version?: number | null;
   latest_version_id?: string | null;
   latest_version?: number | null;
-  effective_version_policy?:
-    | { mode: 'any' }
-    | { mode: 'exact'; version_id: string | null };
+  effective_version_policy?: ReadEffectiveVersionPolicy;
   /** 策略乐观锁版本（管理端切换策略时回传 `expected_revision`）。 */
   effective_version_policy_revision?: number;
   is_latest?: boolean;
@@ -149,13 +149,13 @@ export interface ContestProblemResource {
   display_id: string;
   title: string;
   description: string;
-  samples?: import('./oiWorkspace.ts').ProblemSample[];
+  samples?: ProblemSample[];
   difficulty: string;
   submission_mode?: SubmissionMode;
   artifact_max_size_mb?: number | null;
   is_objective?: boolean;
-  judge_type?: 'dual' | 'oi';
-  judge_backend?: 'dual' | 'oi-native' | null;
+  judge_type?: JudgeType;
+  judge_backend?: JudgeBackend | null;
   /** 竞赛固定作答版本；提交必须原样回传（不一致 → 409）。 */
   version_id?: string | null;
   version?: number | null;

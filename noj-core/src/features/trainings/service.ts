@@ -12,7 +12,7 @@ import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../modules/access/contracts/cross-module/workspace_services_access.ts";
-import { workspaceAudit } from "../../modules/access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../modules/access/index.ts";
 import { resolveDomainProblemsInWorkspace } from "../../modules/problems/index.ts";
 
 import type { DomainTrainingInput } from "../../shared/api-contracts/features.ts";

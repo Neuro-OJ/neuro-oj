@@ -32,7 +32,7 @@ import {
   SUBMISSION_QUOTA_BUCKETS,
   type SubmissionQuotaBucket,
   submissionQuotaRedisKey,
-} from "../../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+} from "../../../platform/index.ts";
 
 const logger = getLogger(["noj", "submission"]);
 

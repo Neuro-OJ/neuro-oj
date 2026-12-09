@@ -2,22 +2,8 @@
 import { onUnmounted } from 'vue';
 import { workspaceCacheKey, workspacePath } from '~/utils/domain/workspace/workspace';
 import { extractApiError } from '~/utils/server/apiError';
+import type { DomainActivityData as ActivityData } from '~/utils/domain/submission/submissionFormat';
 const { api } = useApi(), { user } = useAuth();
-interface Snapshot {
-  total: number;
-  full_score: number;
-  not_full_score: number;
-}
-interface RecentSubmission {
-  id: string;
-  public_id: string | null;
-  problem_id: string;
-  status: string;
-  created_at: string;
-  problem: { title: string };
-  result: { status: string; score: number; time_ms: number | null; memory_kb: number | null } | null;
-}
-type ActivityData = { data: { recent: RecentSubmission[]; total: Snapshot; today: Snapshot } };
 const props = defineProps<{ domainSlug: string; initialData?: ActivityData }>();
 const scope = computed(() => workspaceCacheKey(props.domainSlug, user.value?.id ?? null, 'latest-submissions'));
 const { data, status, error, refresh } = await useAsyncData(

@@ -22,8 +22,10 @@ import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../modules/access/contracts/cross-module/workspace_services_access.ts";
-import { workspaceAudit } from "../../modules/access/contracts/cross-module/workspace_services_domains.ts";
-import { lockActiveWorkspaceAccount } from "../../modules/access/contracts/cross-module/workspace_services_account-lifecycle.ts";
+import {
+  lockActiveWorkspaceAccount,
+  workspaceAudit,
+} from "../../modules/access/index.ts";
 
 /** 跨域题单复制：独立复制有序集合和题目，整个集合在一个事务中发布。 */
 export async function copyDomainTraining(

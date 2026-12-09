@@ -11,7 +11,7 @@ import { replaySseEvents } from "../../../shared/sse/sse-events.ts";
 import { loadWorkspace } from "../../access/contracts/cross-module/workspace_services_access.ts";
 import { getDomainSubmission } from "../services/domain-submission-read.ts";
 import { getDomainSelfTest } from "../services/domain-self-test-read.ts";
-import { assertActiveInstanceAccount } from "../../access/contracts/cross-module/identity_services_security_account-access.ts";
+import { assertActiveInstanceAccount } from "../../access/index.ts";
 import {
   INSTANCE_QUEUE_CHANNEL,
   queueEventChannel,

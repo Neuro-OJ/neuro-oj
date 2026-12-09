@@ -7,7 +7,7 @@ import {
 } from "../../../shared/db/schema.ts";
 import { BadRequestError } from "../../../shared/base/errors.ts";
 import { type ProblemContentV1 } from "../../problems/types/problem-content.ts";
-import { assertDefaultProblemSource } from "../../problems/contracts/cross-module/services_workspace_execution-context.ts";
+import { assertDefaultProblemSource } from "../../problems/index.ts";
 import {
   computeContestStatus,
   normalizeContestTime,

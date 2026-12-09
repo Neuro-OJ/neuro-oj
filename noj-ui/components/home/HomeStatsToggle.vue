@@ -27,11 +27,7 @@
 </template>
 
 <script setup lang="ts">
-interface TodayStats {
-  total: number;
-  full_score: number;
-  not_full_score: number;
-}
+import type { TodayStats } from '~/utils/generated/core-domain-contracts';
 
 const props = defineProps<{
   todayStats: TodayStats | null;

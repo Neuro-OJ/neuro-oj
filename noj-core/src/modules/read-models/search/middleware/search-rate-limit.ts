@@ -9,7 +9,7 @@ import {
   checkRateLimit,
   rateLimitHeaders,
 } from "../../../../shared/rate-limit/rate-limit.ts";
-import { checkPermission } from "../../../access/contracts/cross-module/identity_services_security_permissions.ts";
+import { checkPermission } from "../../../access/index.ts";
 
 /**
  * 限流维度：

@@ -15,7 +15,7 @@ import {
 import {
   assertDefaultProblemSource,
   resolveDefaultExecutionContexts,
-} from "../../../problems/contracts/cross-module/services_workspace_execution-context.ts";
+} from "../../../problems/index.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import {
   assertWorkspacePermission,

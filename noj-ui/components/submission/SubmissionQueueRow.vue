@@ -5,27 +5,9 @@ import { formatDateTime, formatScore, getLanguageLabel } from "~/utils/domain/su
 import { publicUrl } from "~/utils/publicIdentifiers"
 import { useToast } from "~/composables/useToast"
 
-import type { QueueItemJudgeNode } from '~/composables/useDomainQueue';
+import type { QueueItem } from '~/composables/useDomainQueue';
 
-interface QueueItemShape {
-  id: string
-  public_id?: string
-  problem_id: string
-  problem_title: string
-  language: string
-  submitted_by: string
-  submitted_at: string
-  domain_id?: string
-  domain_slug?: string
-  kind?: 'submission' | 'self_test'
-  resource_pool?: 'oi-native' | 'ai'
-  waiting_reason?: 'pool_full' | 'user_busy' | 'memory'
-  judge_node?: QueueItemJudgeNode | null
-  judge_started_at?: string | null
-  judge_finished_at?: string | null
-  status?: string
-  score?: number | null
-}
+type QueueItemShape = Omit<QueueItem, 'kind'> & { kind?: QueueItem['kind'] };
 
 interface Props {
   item: QueueItemShape

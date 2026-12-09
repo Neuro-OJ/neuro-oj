@@ -6,14 +6,11 @@
  * 提交状态变为 finished / error 时自动停止。
  */
 import { computed, onUnmounted, type Ref, ref } from 'vue';
+import type { SubmissionStatus } from '~/utils/generated/core-domain-contracts';
 import { useEventSource } from './useEventSource';
 import { extractApiError } from '~/utils/server/apiError';
 
-export type SubmissionStatus =
-  | 'pending'
-  | 'judging'
-  | 'finished'
-  | 'error';
+export type { SubmissionStatus };
 
 export interface PolledSubmission {
   id: string;

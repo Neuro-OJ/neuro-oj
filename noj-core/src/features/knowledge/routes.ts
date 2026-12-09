@@ -31,10 +31,10 @@ import { Hono } from "hono";
 import { userActorFromAuthenticatedId } from "../../shared/access/actor.ts";
 import {
   authMiddleware,
+  isUserAdmin,
   loadWorkspace,
   optionalAuthMiddleware,
 } from "../../modules/access/index.ts";
-import { isUserAdmin } from "../../modules/access/contracts/cross-module/identity_services_security_permissions.ts";
 import {
   assertClassroomCoach,
   loadClassroom,

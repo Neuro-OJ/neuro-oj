@@ -1,10 +1,12 @@
-import type { DomainProblemReference } from '~/utils/domain/problem/domain-problems';
+import type {
+  AssignmentSubmissionOrigin,
+  PaginationMeta,
+  ProblemReference,
+} from '~/utils/generated/core-domain-contracts';
 import type { PolledSelfTest } from './useSelfTestPolling';
-import type { AssignmentSubmissionOrigin } from '~/utils/domain/education/education';
-import type { Pagination } from '~/utils/domain/contest/contest-types';
 export interface DomainSelfTest extends PolledSelfTest {
   domain_id: string;
-  reference: DomainProblemReference;
+  reference: ProblemReference;
   resource_available: boolean;
   version_id: string;
   code: string | null;
@@ -26,7 +28,7 @@ export function useDomainSelfTests() {
     `/api/v1/domains/${encodeURIComponent(slug)}/self-tests/${encodeURIComponent(id)}`;
   return {
     list: (slug: string, reference: string, page = 1) =>
-      api.get<{ data: DomainSelfTestSummary[]; pagination: Pagination }>(
+      api.get<{ data: DomainSelfTestSummary[]; pagination: PaginationMeta }>(
         `/api/v1/domains/${encodeURIComponent(slug)}/problems/${encodeURIComponent(reference)}/self-tests`,
         { query: { page, limit: 30 }, silent: true },
       ),

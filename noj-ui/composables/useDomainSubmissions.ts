@@ -1,13 +1,17 @@
-import type { DomainProblemReference } from '~/utils/domain/problem/domain-problems';
-import type { Pagination } from '~/utils/domain/contest/contest-types';
-import type { AssignmentSubmissionOrigin } from '~/utils/domain/education/education';
+import type {
+  AssignmentSubmissionOrigin,
+  PaginationMeta,
+  ProblemReference,
+  ResultVisibility,
+  SubmissionJobSourceKind,
+} from '~/utils/generated/core-domain-contracts';
 
 export interface DomainSubmission {
   id: string;
   public_id?: string;
   user_id?: string;
   username?: string;
-  kind?: 'submission' | 'objective';
+  kind?: SubmissionJobSourceKind;
   submission_mode?: string;
   contest_id?: string | null;
   assignment_origin?: AssignmentSubmissionOrigin | null;
@@ -15,9 +19,9 @@ export interface DomainSubmission {
   is_latest?: boolean;
   domain_id: string;
   domain?: { id: string; slug: string; name: string; accessible: boolean };
-  reference: DomainProblemReference;
+  reference: ProblemReference;
   resource_available: boolean;
-  result_visibility?: 'hidden' | 'summary' | 'cases';
+  result_visibility?: ResultVisibility;
   created_at: string;
   language?: string;
   status?: string;
@@ -63,7 +67,7 @@ export function useDomainSubmissions() {
   const path = (slug: string) => `/api/v1/domains/${encodeURIComponent(slug)}/submissions`;
   return {
     list: (slug: string, page: number, query: DomainSubmissionListQuery = {}) =>
-      api.get<{ data: DomainSubmission[]; pagination: Pagination }>(path(slug), {
+      api.get<{ data: DomainSubmission[]; pagination: PaginationMeta }>(path(slug), {
         query: { page, per_page: 30, ...query },
         silent: true,
       }),

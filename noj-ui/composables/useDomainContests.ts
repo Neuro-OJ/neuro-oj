@@ -1,12 +1,10 @@
 import type {
   Clarification,
   ClarificationReply,
-  Contest,
-  ContestPayload,
-  ContestProblem,
   KaggleRankingRow,
-  Pagination,
-} from '~/utils/domain/contest/contest-types';
+  PaginationMeta,
+} from '~/utils/generated/core-domain-contracts';
+import type { Contest, ContestPayload, ContestProblem } from '~/utils/domain/contest/contest-types';
 import type { ContestRankingSnapshotMeta, ContestTimelineResponse } from '~/utils/generated/api-contracts';
 export interface DomainContest extends Contest {
   domain_id: string;
@@ -43,7 +41,7 @@ export function useDomainContests() {
         per_page?: number;
       } = {},
     ) =>
-      api.get<{ data: DomainContest[]; pagination: Pagination }>(path(slug), {
+      api.get<{ data: DomainContest[]; pagination: PaginationMeta }>(path(slug), {
         query: { page, per_page: 20, ...filters },
         silent: true,
       }),
@@ -74,7 +72,7 @@ export function useDomainContests() {
       id: string,
       query?: { page?: number; per_page?: number },
     ) =>
-      api.get<{ data: Clarification[]; pagination: Pagination }>(
+      api.get<{ data: Clarification[]; pagination: PaginationMeta }>(
         `${path(slug, id)}/clarifications`,
         { query, silent: true },
       ),

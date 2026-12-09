@@ -13,7 +13,7 @@ import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../../access/contracts/cross-module/workspace_services_access.ts";
-import { lockActiveWorkspaceAccount } from "../../../access/contracts/cross-module/workspace_services_account-lifecycle.ts";
+import { lockActiveWorkspaceAccount } from "../../../access/index.ts";
 import type { ProblemDraftContent } from "../../types/problem-content.ts";
 import { getProblemDraft, saveProblemDraft } from "../versioning/draft.ts";
 import { parseDomainProblemReference } from "./problem-reference.ts";

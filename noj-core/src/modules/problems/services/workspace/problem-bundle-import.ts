@@ -8,8 +8,8 @@ import {
 import {
   compensateUploadedObject,
   uploadStorageObjectWithReservation,
-} from "../../../assets/contracts/cross-module/services_registry.ts";
-import { assertLlmLimitsWithinDefault } from "../../../platform/contracts/cross-module/gateway_services_llm-limits.ts";
+} from "../../../assets/index.ts";
+import { assertLlmLimitsWithinDefault } from "../../../platform/index.ts";
 import { createDomainProblemForActor } from "../problems/problems-crud.ts";
 import {
   assertSensitiveFieldPermissions,

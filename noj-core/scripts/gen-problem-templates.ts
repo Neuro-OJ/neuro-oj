@@ -1,7 +1,7 @@
 /**
  * 题目模板嵌入生成器（P0-2 B）。
  *
- * 模板的**事实源**是 `scripts/problem-templates/<name>/` 下的真实目录（可直接
+ * 模板的**事实源**是 `data/problem-templates/<name>/` 下的真实目录（可直接
  * `noj-cli problem test`）；本脚本把它们嵌入为无依赖的纯数据模块
  * `scripts/problem-templates.generated.ts`，供 `noj problems init --template` 与
  * `noj-cli problem init --template` 共用（noj-cli 以 `deno compile` 单二进制分发，
@@ -15,7 +15,12 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
-export const TEMPLATES_DIR = join(SCRIPTS_DIR, "problem-templates");
+export const TEMPLATES_DIR = join(
+  SCRIPTS_DIR,
+  "..",
+  "data",
+  "problem-templates",
+);
 export const GENERATED_PATH = join(
   SCRIPTS_DIR,
   "problem-templates.generated.ts",
@@ -81,7 +86,7 @@ export function renderModule(
 ): string {
   const lines = [
     "// 由 noj-core/scripts/gen-problem-templates.ts 生成，请勿手改。",
-    "// 事实源：noj-core/scripts/problem-templates/<name>/；改模板后重新运行生成器。",
+    "// 事实源：noj-core/data/problem-templates/<name>/；改模板后重新运行生成器。",
     "",
     "/** 模板名 → 相对路径 → 文件内容。 */",
     "export const PROBLEM_TEMPLATE_FILES: Readonly<",
@@ -136,7 +141,7 @@ if (import.meta.main) {
   const same = await generate(check);
   if (check && !same) {
     console.error(
-      "problem-templates.generated.ts 与 scripts/problem-templates/ 不一致，" +
+      "problem-templates.generated.ts 与 data/problem-templates/ 不一致，" +
         "请运行 deno run -A noj-core/scripts/gen-problem-templates.ts 后提交",
     );
     Deno.exit(1);

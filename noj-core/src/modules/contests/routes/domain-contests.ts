@@ -16,6 +16,7 @@ import { BadRequestError, NotFoundError } from "../../../shared/base/errors.ts";
 import {
   assertObjectBody,
   parseJsonBody,
+  parseOptionalRevision,
 } from "../../../shared/http/request.ts";
 import {
   buildPaginationMeta,
@@ -40,7 +41,7 @@ import {
   isValidContestType,
   type UpdateContestInput,
 } from "../types/contests.ts";
-import { enforceContestRegisterRateLimit } from "../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+import { enforceContestRegisterRateLimit } from "../../platform/index.ts";
 import { loadDomainContest } from "../services/domain-access.ts";
 import {
   createClarification,
@@ -77,14 +78,6 @@ async function body<T>(c: Parameters<typeof parseJsonBody>[0]) {
   const input = await parseJsonBody<unknown>(c);
   assertObjectBody(input);
   return input as T;
-}
-function revision(value?: string) {
-  if (!value) return null;
-  const match = /^"?([0-9]+)"?$/.exec(value);
-  if (!match || !Number.isSafeInteger(Number(match[1]))) {
-    throw new BadRequestError("If-Match 必须是比赛 revision");
-  }
-  return Number(match[1]);
 }
 /**
  * 比赛已没有公开范围分类、密码与邀请码。
@@ -172,7 +165,10 @@ domainContestRouter.patch(
         actor,
         c.req.param("slug")!,
         c.req.param("id")!,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是比赛 revision",
+        ),
         input,
       ),
     });

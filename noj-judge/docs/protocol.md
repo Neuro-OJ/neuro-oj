@@ -1,17 +1,31 @@
 # JudgeTask / JudgeResult wire 契约
 
-> 双容器编排流程见 [flow.md](flow.md)。JSON 字段名与语义**只以**
-> [`noj-tests/fixtures/judge-task.contract.json`](../../noj-tests/fixtures/judge-task.contract.json)
-> 与 `JUDGE_TASK_FIELDS` 为准，本文只是摘要。
+> 双容器编排流程见 [flow.md](flow.md)。JSON 字段名、必填项、枚举与嵌套结构**只以**
+> [`judge-task.schema.json`](../../noj-tests/fixtures/judge-task.schema.json) 与
+> [`judge-result.schema.json`](../../noj-tests/fixtures/judge-result.schema.json)（JSON Schema Draft 2020-12）
+> 及其共用样例夹具
+> [`judge-task.contract.json`](../../noj-tests/fixtures/judge-task.contract.json)、
+> [`judge-task-oi.contract.json`](../../noj-tests/fixtures/judge-task-oi.contract.json)、
+> [`judge-result.contract.json`](../../noj-tests/fixtures/judge-result.contract.json)
+> 为准，本文只是摘要。
 
 ## JudgeTask（noj-core → noj-judge）
 
 ```json
 {
+  "scheduling_version": 1,
+  "resource_pool": "ai",
+  "task_kind": "submission",
+  "run_id": "attempt-uuid",
+  "attempt_id": "attempt-uuid",
+  "problem_version_id": "version-uuid",
+  "evaluation_protocol_version": 3,
   "submission_id": "uuid",
   "problem_id": "uuid",
   "user_id": "uuid",
   "priority": "medium",
+  "submission_mode": "artifact",
+  "judge_type": "dual",
   "download_url": "noj-download://base64/?content=UEsDBBQAAAAIA...&checksum_sha256=abc123",
   "artifact_download_url": "noj-download://s3?url=...&checksum_sha256=abc123",
   "runtime_config": {
@@ -29,17 +43,18 @@
   },
   "language": "python3",
   "code": "...",
-  "file_name": "submission.py",
+  "file_name": "main.py",
   "rejudge_seq": 1
 }
 ```
 
-> `user_id` 必填；`priority` 缺省 `medium`——Rust 侧带
-> `#[serde(default = "default_priority")]`；启用 LLM 的题目另带 `llm`。
+> `submission_id` / `problem_id` / `user_id` / `runtime_config` / `language` / `code` 为底层反序列化必填项；协议 v3 生产入口同时要求 `scheduling_version=1`、`resource_pool`、`task_kind`、`evaluation_protocol_version=3`、`run_id`、`problem_version_id`、`rejudge_seq` 与对应的 `attempt_id`（`submission`）或 `self_test_run_id`（`self_test`）。
+> `priority` / `submission_mode` / `judge_type` 在 Rust 侧带 `#[serde(default = ...)]`；`prediction` 模式省略 `runtime_config.solution`；`oi` 模式使用 `OiRuntimeConfig`；启用 LLM 的题目另带 `llm`（`core` 侧在别名题下附带的 `llm.model_map` 由 `judge` 反序列化时忽略）。
+> 双向契约锁定由 [`judge_task_contract.rs`](../tests/judge_task_contract.rs) 与 [`judge-task-contract.test.ts`](../../noj-core/src/modules/evaluations/tests/types/judge-task-contract.test.ts) 对 `judge-task.schema.json` 执行。
 
 > 双容器架构后 `judge_image` / `judge_command` / `time_limit_ms` /
 > `memory_limit_mb` 顶层字段已移除，统一由 `runtime_config`（Evaluator +
-> Solution）承载。
+> Solution 或 OI）承载。
 
 ## JudgeResult（noj-judge → noj-core）
 
@@ -47,12 +62,13 @@
 {
   "submission_id": "uuid",
   "status": "finished",
-  "score": 1000,
-  "output": "---RESULT---\n{\"score\":1000,\"details\":{}}",
+  "score": 8500,
+  "output": "---RESULT---\n{\"score\":8500,\"details\":{\"cases\":[]}}",
   "details": { "cases": [...] },
   "time_ms": 42,
-  "memory_kb": null,
-  "rejudge_seq": 0,
+  "memory_kb": 18432,
+  "rejudge_seq": 1,
+  "task_kind": "submission",
   "evaluation_protocol_version": 3,
   "run_id": "attempt-uuid",
   "attempt_id": "attempt-uuid",
@@ -63,15 +79,17 @@
 
 > **版本化封套（协议 v3，Handbook §5.5/§5.6）**：`main.rs` 在推送前对**全部**
 > 成功 / 失败 / 超时结果统一调用 `JudgeResult::apply_protocol`，回显 `run_id`
-> （= `evaluation_attempts.id`）、`attempt_id`（缺省回退为 `run_id`，自测任务也
-> 因此完整）、`problem_version_id` 与
-> `evaluation_protocol_version=3`，并显式给出 `task_kind`、对应运行标识和
-> `result_kind`（`graded` / `platform_error`）。协议
-> 字段**只**走可信封套，不写入 evaluator 可控的 `details`。`envelope_gaps()` 在
-> 推送前复核，不完整时记 error 日志 —— core 会整体拒绝这类结果
-> （`applied=false`），提交将卡在 judging。Wire 字段集合由
-> [`tests/judge_result_contract.rs`](../tests/judge_result_contract.rs)
-> 钉住，平台 错误白名单与 core `shared/versioning/verdict.ts` 同表。
+> 、`task_kind`、正式提交的 `attempt_id` 或自测的 `self_test_run_id`、
+> `problem_version_id` 与 `evaluation_protocol_version=3`，并显式给出
+> `result_kind`（`graded` / `platform_error`）。协议字段**只**走可信封套，不写入
+> evaluator 可控的 `details`。`envelope_gaps()` 在推送前复核，不完整时记 error
+> 日志 —— core 会整体拒绝这类结果（`applied=false`），提交将卡在 judging。
+> Wire 字段集合、必填项、嵌套明细与状态白名单由
+> [`judge-result.schema.json`](../../noj-tests/fixtures/judge-result.schema.json)
+> 与 [`judge-result.contract.json`](../../noj-tests/fixtures/judge-result.contract.json)
+> 固化，并由 [`judge_result_contract.rs`](../tests/judge_result_contract.rs) 与
+> [`judge-result-contract.test.ts`](../../noj-core/src/modules/evaluations/tests/types/judge-result-contract.test.ts)
+> 双向锁定；平台错误白名单与 core `shared/versioning/verdict.ts` 同表。
 >
 > **非法评分（defect #29）**：`---RESULT---` 的 payload 必须是 JSON 对象且
 > `score` 为 `0..=10000` 的整数值（与 core `isValidGradedScore` 的

@@ -1,3 +1,8 @@
+import type {
+  ProblemVisibility,
+  PublishPreflightReport,
+  PublishProblemVersionResult,
+} from '~/utils/generated/core-domain-contracts';
 import type { DomainEditorContent } from '~/utils/domain/problem/domain-problem-editor';
 import { domainProblemApiPath } from '~/utils/domain/problem/domain-problems';
 import type { DomainProblemReference } from '~/utils/domain/problem/domain-problems';
@@ -13,34 +18,8 @@ export interface ProblemDraftView {
   synthesized: boolean;
 }
 
-/** 发布预检报告。 */
-export interface PublishPreflightReport {
-  problem_id: string;
-  revision: number;
-  base_version_id: string | null;
-  content_complete: boolean;
-  content_hash: string | null;
-  files: Array<{
-    role: string;
-    path: string;
-    state: string;
-    exists: boolean | null;
-    byte_size: number | null;
-    sha256: string | null;
-  }>;
-  errors: Array<{ code: string; message: string; path?: string }>;
-  warnings: Array<{ code: string; message: string; path?: string }>;
-  ready: boolean;
-}
-
-/** 发布结果。 */
-export interface PublishVersionResult {
-  problem_id: string;
-  version_id: string;
-  version: number;
-  draft_revision: number;
-  unchanged: boolean;
-}
+export type PublishVersionResult = PublishProblemVersionResult;
+export type { PublishPreflightReport };
 
 /** 编辑本域源题，不通过共享引用写来源域。 */
 export function useDomainProblemEditor() {
@@ -63,7 +42,7 @@ export function useDomainProblemEditor() {
           limit: number;
         }
       >(`/api/v1/domains/${encodeURIComponent(slug)}/problem-drafts`, { query: { page, limit: 20 }, silent: true }),
-    create: (slug: string, content: DomainEditorContent, visibility: 'public' | 'private') =>
+    create: (slug: string, content: DomainEditorContent, visibility: ProblemVisibility) =>
       api.post<{ problem_id: string; number: number; display_ref: string; draft_revision: number }>(
         domainProblemApiPath(slug),
         {

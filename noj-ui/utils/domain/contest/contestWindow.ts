@@ -9,7 +9,9 @@
  * 一律以后端（`loadDomainContest` / `getDomainContestProblems`）为准。
  */
 
-export type ContestPhase = 'pending' | 'running' | 'ended';
+import type { ContestStatus, RankingVisibility, ScoreboardScope } from '../../generated/core-domain-contracts.ts';
+
+export type ContestPhase = ContestStatus;
 
 /** 报名区应展示的状态。 */
 export type RegistrationState =
@@ -141,7 +143,7 @@ export function contestDurationText(
 
 /** 榜单可见性的人话说明（与后端 `ranking_visibility` 语义一一对应）。 */
 export function rankingVisibilityText(
-  visibility: 'public' | 'participants' | 'hidden',
+  visibility: RankingVisibility,
 ): string {
   switch (visibility) {
     case 'hidden':
@@ -156,7 +158,7 @@ export function rankingVisibilityText(
 /** 赛制判分口径说明（与 `DOMAIN_CONTEST_TYPES.description` 互补，聚焦"成绩怎么看"）。 */
 export function scoreboardScopeText(
   type: string,
-  scope?: 'self' | 'full',
+  scope?: ScoreboardScope,
 ): string {
   if (type === 'kaggle') {
     return scope === 'full' ? '实时显示全体选手分数' : '实时只显示本人成绩，赛后查看完整榜单';

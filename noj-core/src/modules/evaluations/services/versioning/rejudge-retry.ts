@@ -7,7 +7,7 @@ import {
   submissionJobItems,
   submissionJobs,
 } from "../../../../shared/db/schema.ts";
-import { resolveDefaultExecutionContexts } from "../../../problems/contracts/cross-module/services_workspace_execution-context.ts";
+import { resolveDefaultExecutionContexts } from "../../../problems/index.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import type { SubmissionJobItemStatus } from "../../../../shared/versioning/types.ts";
 import {

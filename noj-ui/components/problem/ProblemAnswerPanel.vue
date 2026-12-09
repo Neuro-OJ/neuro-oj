@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { ObjectiveAnswerValue, QuestionType, SubmissionMode } from '~/utils/generated/core-domain-contracts';
 import type { SubmitResult } from '~/composables/useObjective';
-import type { SubmissionMode } from '~/utils/domain/problem/problemView';
 import { PREDICTION_FILE_ACCEPT, predictionHint } from '~/utils/domain/problem/problemView';
 import { extractApiError } from '~/utils/server/apiError';
 import { languageLabels } from '~/utils/domain/submission/submissionFormat';
@@ -27,7 +27,7 @@ import UiProblemFrame from '~/components/problem/ui/UiProblemFrame.vue';
 export interface AnswerQuestion {
   id?: string;
   key?: string;
-  type: 'single' | 'multiple' | 'judge';
+  type: QuestionType;
   prompt: string;
   options: Array<{ key: string | boolean; text: string }>;
 }
@@ -36,7 +36,7 @@ export interface AnswerQuestion {
 export interface AnswerHandlers {
   submitCode: (versionId: string, language: string, code: string) => Promise<{ id: string }>;
   submitFile: (versionId: string, file: File) => Promise<{ id: string }>;
-  submitObjective: (versionId: string, answers: Record<string, (string | boolean)[]>) => Promise<SubmitResult>;
+  submitObjective: (versionId: string, answers: Record<string, ObjectiveAnswerValue[]>) => Promise<SubmitResult>;
   loadTemplate: () => Promise<{ version_id: string; content: string | null }>;
 }
 

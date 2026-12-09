@@ -7,13 +7,11 @@ import { classroomEnrollmentRouter } from "./enrollment.ts";
 import { educationWorkbenchRouter } from "./workbench.ts";
 import { authMiddleware } from "../../access/identity/middleware/auth.ts";
 import { type AuthEnv } from "../../../shared/http/hono-env.ts";
-import {
-  BadRequestError,
-  UnauthorizedError,
-} from "../../../shared/base/errors.ts";
+import { UnauthorizedError } from "../../../shared/base/errors.ts";
 import {
   assertObjectBody,
   parseJsonBody,
+  parseOptionalRevision,
 } from "../../../shared/http/request.ts";
 import {
   buildPaginationMeta,
@@ -68,15 +66,6 @@ for (
   });
 }
 
-function revision(value: string | undefined) {
-  if (!value) return null;
-  const match = /^"?([0-9]+)"?$/.exec(value);
-  if (!match || !Number.isSafeInteger(Number(match[1]))) {
-    throw new BadRequestError("If-Match 必须是班级 revision");
-  }
-  return Number(match[1]);
-}
-
 router.get("/domains/:slug/classrooms", async (c) => {
   const { page } = parsePagination(c, { defaultPerPage: 50, maxPerPage: 50 });
   return c.json({
@@ -117,7 +106,10 @@ router.patch("/domains/:slug/classrooms/:id", async (c) => {
       c.req.param("slug"),
       c.req.param("id"),
       c.var.userId,
-      revision(c.req.header("If-Match")),
+      parseOptionalRevision(
+        c.req.header("If-Match"),
+        "If-Match 必须是班级 revision",
+      ),
       {
         name: input.name,
         description: input.description,
@@ -134,7 +126,10 @@ router.post(
         c.req.param("slug"),
         c.req.param("id"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是班级 revision",
+        ),
         { archive: true },
       ),
     }),
@@ -160,7 +155,10 @@ router.put("/domains/:slug/classrooms/:id/members/:userId", async (c) => {
       c.req.param("id"),
       c.var.userId,
       c.req.param("userId"),
-      revision(c.req.header("If-Match")),
+      parseOptionalRevision(
+        c.req.header("If-Match"),
+        "If-Match 必须是班级 revision",
+      ),
       input,
     ),
   });
@@ -174,7 +172,10 @@ router.delete(
         c.req.param("id"),
         c.var.userId,
         c.req.param("userId"),
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是班级 revision",
+        ),
       ),
     }),
 );

@@ -2,8 +2,10 @@ import { Hono } from "hono";
 import { authMiddleware } from "../../access/identity/middleware/auth.ts";
 import { type AuthEnv } from "../../../shared/http/hono-env.ts";
 import { getQueueOverview } from "../services/queue.ts";
-import { assertActiveInstanceAccount } from "../../access/contracts/cross-module/identity_services_security_account-access.ts";
-import { getUserPermissions } from "../../access/contracts/cross-module/identity_services_security_permissions.ts";
+import {
+  assertActiveInstanceAccount,
+  getUserPermissions,
+} from "../../access/index.ts";
 import { loadWorkspace } from "../../access/contracts/cross-module/workspace_services_access.ts";
 
 const router = new Hono<AuthEnv>();

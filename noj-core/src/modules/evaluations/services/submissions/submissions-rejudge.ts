@@ -18,7 +18,7 @@ import { getDb } from "../../../../shared/db/connection.ts";
 import { problems } from "../../../../shared/db/schema.ts";
 import { eq } from "drizzle-orm";
 import type { UserActor } from "../../../../shared/access/actor.ts";
-import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAudit } from "../../../platform/index.ts";
 import {
   type AcceptJobResult,
   acceptRejudgeJob,

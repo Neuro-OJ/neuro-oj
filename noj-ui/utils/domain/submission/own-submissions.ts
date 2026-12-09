@@ -1,7 +1,11 @@
-import type { DomainProblemReference } from '../problem/domain-problems.ts';
+import type {
+  AssignmentSubmissionOrigin,
+  ProblemReference,
+  ResultVisibility,
+  SubmissionJobSourceKind,
+} from '../../generated/core-domain-contracts.ts';
 import { workspaceProblemPath } from '../workspace/workspace.ts';
-import type { AssignmentSubmissionOrigin } from '../education/education.ts';
-export type OwnSubmissionKind = 'submission' | 'objective';
+export type OwnSubmissionKind = SubmissionJobSourceKind;
 /** 本人目录可读取失去域权限后的原提交；不包含题面或评测数据。 */
 export interface OwnSubmissionHistory {
   kind: OwnSubmissionKind;
@@ -13,7 +17,7 @@ export interface OwnSubmissionHistory {
   can_view_source?: boolean;
   domain: { id: string; slug: string; name: string; accessible: boolean };
   problem: { id: string; title: string };
-  reference: DomainProblemReference;
+  reference: ProblemReference;
   resource_available: boolean;
   contest_id: string | null;
   assignment_origin?: AssignmentSubmissionOrigin | null;
@@ -24,7 +28,7 @@ export interface OwnSubmissionHistory {
   submitted_version_id: string | null;
   submitted_version?: number | null;
   status: string;
-  result_visibility: 'hidden' | 'summary' | 'cases';
+  result_visibility: ResultVisibility;
   is_valid?: boolean;
   is_accepted?: boolean;
   result?: {

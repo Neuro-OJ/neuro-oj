@@ -1,7 +1,11 @@
+import type {
+  AssignmentSubmissionOrigin,
+  ObjectiveAnswerValue,
+  ProblemTagView,
+} from '~/utils/generated/core-domain-contracts';
 import type { DomainProblemDetail, DomainProblemSummary } from '~/utils/domain/problem/domain-problems';
 import { domainProblemApiPath } from '~/utils/domain/problem/domain-problems';
 import type { SubmitResult } from './useObjective';
-import type { AssignmentSubmissionOrigin } from '~/utils/domain/education/education';
 
 /** 域内作答只使用明确域 API；失败不切换到默认域。 */
 export function useDomainProblems() {
@@ -19,7 +23,7 @@ export function useDomainProblems() {
           total: number;
           page: number;
           limit: number;
-          tags: Array<{ id: string; name: string; kind: 'problem' | 'algorithm' }>;
+          tags: ProblemTagView[];
         }
       >(
         domainProblemApiPath(slug),
@@ -86,7 +90,7 @@ export function useDomainProblems() {
       slug: string,
       reference: string,
       version_id: string,
-      answers: Record<string, (string | boolean)[]>,
+      answers: Record<string, ObjectiveAnswerValue[]>,
       origin?: AssignmentSubmissionOrigin,
     ) =>
       api.post<{ data: SubmitResult }>(`${domainProblemApiPath(slug, reference)}/objective-submissions`, {

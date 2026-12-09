@@ -7,7 +7,7 @@ import {
   enqueueEducationRefresh,
 } from "../contracts/facts.ts";
 import { loadWorkspace } from "../../access/contracts/cross-module/workspace_services_access.ts";
-import { domainProblemBindingAvailableWhere } from "../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
+import { domainProblemBindingAvailableWhere } from "../../problems/index.ts";
 import type {
   AssignmentState,
   TeachingCapability,

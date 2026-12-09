@@ -1,33 +1,39 @@
+import type {
+  ContestProtectionRef,
+  EffectiveVersionMode,
+  JudgeBackend,
+  ObjectiveOption,
+  ProblemKind,
+  ProblemLimits,
+  ProblemProgress,
+  ProblemReference,
+  ProblemSample,
+  ProblemTagRef,
+  ProblemTagView,
+  QuestionType,
+  SubmissionMode,
+} from '../../generated/core-domain-contracts.ts';
+
 /** 来源题号用于展示，使用域由页面 URL 决定。 */
-export interface DomainProblemReference {
-  problem_id: string;
-  source_domain_id: string;
-  source_domain_slug: string;
-  number: number;
-  qualified_ref: string;
-  display_ref: string;
-}
+export type DomainProblemReference = ProblemReference;
+
 export interface DomainProblemSummary {
-  contest_protection?: Array<
-    { contestId: string; publicId: string; title: string }
-  >;
+  contest_protection?: ContestProtectionRef[];
   can_read?: boolean;
   can_practice?: boolean;
   reference: DomainProblemReference;
   title: string;
-  kind: 'oi' | 'ai' | 'objective';
+  kind: ProblemKind;
   version_id: string;
   version: number;
   binding_id: string;
   policy_revision: number;
   difficulty?: string;
-  judge_backend?: 'dual' | 'oi-native' | null;
-  limits?:
-    | { time_limit_ms: number | null; memory_limit_mb: number | null }
-    | null;
-  tags?: Array<{ id: string; name: string; kind: string }>;
+  judge_backend?: JudgeBackend | null;
+  limits?: ProblemLimits | null;
+  tags?: ProblemTagRef[];
   has_hidden_algorithm_tags?: boolean;
-  progress?: 'solved' | 'attempted' | 'unseen' | null;
+  progress?: ProblemProgress | null;
   submit_count?: number;
   best_score?: number | null;
   valid_submissions?: number;
@@ -37,15 +43,15 @@ export interface DomainProblemContent {
   kind: DomainProblemSummary['kind'];
   title: string;
   description: string;
-  samples: Array<{ input: string; output: string; explanation?: string }>;
-  submission_mode?: 'code' | 'artifact' | 'prediction' | 'ui';
+  samples: Array<Omit<ProblemSample, 'id'>>;
+  submission_mode?: SubmissionMode;
   artifact_max_size_mb?: number | null;
   questions?: Array<{
     key: string;
     sort_order: number;
-    type: 'single' | 'multiple' | 'judge';
+    type: QuestionType;
     prompt: string;
-    options: Array<{ key: string; text: string }>;
+    options: ObjectiveOption[];
   }>;
 }
 export interface DomainProblemDetail {
@@ -56,7 +62,7 @@ export interface DomainProblemDetail {
   reference: DomainProblemReference;
   binding_id: string;
   policy_revision: number;
-  effective_version_mode: 'any' | 'exact';
+  effective_version_mode: EffectiveVersionMode;
   answer_version_id: string;
   required_version_id: string | null;
   version_id: string;
@@ -68,11 +74,11 @@ export interface DomainProblemDetail {
     submit_count: number;
     valid_submissions: number;
     accepted_submissions: number;
-    progress: 'solved' | 'attempted' | 'unseen' | null;
+    progress: ProblemProgress | null;
   };
   judge_backend?: DomainProblemSummary['judge_backend'];
   owner?: { id: string; username: string; avatar_url: string | null } | null;
-  tags?: Array<{ id: string; name: string; kind: 'problem' | 'algorithm' }>;
+  tags?: ProblemTagView[];
   has_hidden_algorithm_tags?: boolean;
   limits?: { time_limit_ms: number; memory_limit_mb: number } | null;
   content: DomainProblemContent;

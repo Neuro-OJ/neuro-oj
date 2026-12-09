@@ -9,8 +9,10 @@ import {
   submissions,
   users,
 } from "../../../../shared/db/schema.ts";
-import { endedWindowCondition } from "../../../contests/contracts/cross-module/services_contest-window.ts";
-import { unendedPublicContestForProblem } from "../../../contests/contracts/cross-module/services_problem-secrecy.ts";
+import {
+  endedWindowCondition,
+  unendedPublicContestForProblem,
+} from "../../../contests/index.ts";
 import type {
   ProfileCommunityStatsRow,
   ProfileCreatedProblemRow,
@@ -24,9 +26,9 @@ import type {
 import {
   PUBLIC_DEFAULT_QUERY_SCOPE,
   submissionQueryVisibility,
-} from "../../contracts/cross-module/queries_services_domain-query.ts";
+} from "./domain-query.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
-import { domainProblemBindingAvailableWhere } from "../../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
+import { domainProblemBindingAvailableWhere } from "../../../problems/index.ts";
 
 type Db = ReturnType<typeof getDb>;
 function publicSubmissionCondition() {

@@ -7,8 +7,10 @@ import {
   educationNotificationEmails,
   users,
 } from "../../../shared/db/schema.ts";
-import { isEmailSuppressed } from "../../platform/contracts/cross-module/system_services_email-delivery_service.ts";
-import { sendNotificationEmail } from "../../platform/contracts/cross-module/system_services_email.ts";
+import {
+  isEmailSuppressed,
+  sendNotificationEmail,
+} from "../../platform/index.ts";
 import { getEducationNotification } from "./notifications.ts";
 
 /** 邮件领取租约存库，多副本与服务重启读取相同待发送事实。 */

@@ -10,15 +10,19 @@ import {
   domains,
   problems,
 } from "../../../../../shared/db/schema.ts";
-import { domainProblemBindingAvailableWhere } from "../../../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
-import { resolveDomainProblem } from "../../../../problems/contracts/cross-module/services_workspace_problem-binding-access.ts";
-import { assertDomainFeatureEnabled } from "../../../../access/contracts/cross-module/workspace_services_limits.ts";
+import {
+  domainProblemBindingAvailableWhere,
+  resolveDomainProblem,
+} from "../../../../problems/index.ts";
+import {
+  assertDomainFeatureEnabled,
+  workspaceAudit,
+} from "../../../../access/index.ts";
 import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../../../access/contracts/cross-module/workspace_services_access.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../../shared/workspace/types.ts";
-import { workspaceAudit } from "../../../../access/contracts/cross-module/workspace_services_domains.ts";
 
 /**
  * 域社区能力（`shared/access/roles.ts` 的能力子集）。

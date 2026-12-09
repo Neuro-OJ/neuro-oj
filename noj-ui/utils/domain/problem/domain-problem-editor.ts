@@ -1,4 +1,13 @@
-import type { ProblemSample } from './oiWorkspace.ts';
+import type {
+  LlmConfig,
+  ObjectiveQuestionSnapshot,
+  OiCheckerConfig,
+  ProblemKind,
+  ProblemSample,
+  ProblemTagView,
+  SubmissionMode,
+} from '../../generated/core-domain-contracts.ts';
+
 export interface DomainOiCase {
   id: string;
   input: string;
@@ -17,7 +26,7 @@ export interface DomainOiRuntime {
   languages: ('c' | 'cc')[];
   time_limit_ms: number;
   memory_limit_mb: number;
-  checker: { type: 'default' | 'strict' | 'testlib'; path?: string };
+  checker: OiCheckerConfig;
   subtasks: DomainOiSubtask[];
   filename?: string;
   [key: string]: unknown;
@@ -33,27 +42,52 @@ export interface DomainAiRuntime {
   };
   solution: { image: string; call_timeout_ms: number; memory_limit_mb: number };
 }
-export interface DomainObjectiveSnapshot {
-  key: string;
-  sort_order: number;
-  type: 'single' | 'multiple' | 'judge';
-  prompt: string;
-  options: { key: string; text: string }[];
-  answer: (string | boolean)[];
-  explanation: string;
-}
+export type DomainObjectiveSnapshot = ObjectiveQuestionSnapshot;
 export interface DomainEditorContent {
-  kind: 'oi' | 'ai' | 'objective';
+  kind: ProblemKind;
   title: string;
   description: string;
   samples: ProblemSample[];
   runtime_config?: DomainAiRuntime | DomainOiRuntime | null;
   questions?: DomainObjectiveSnapshot[];
-  submission_mode?: 'code' | 'artifact' | 'prediction' | 'ui';
+  submission_mode?: SubmissionMode;
   artifact_max_size_mb?: number | null;
   template_content?: string;
-  llm_config?: { max_calls?: number; max_tokens?: number; models?: string[] } | null;
+  llm_config?: LlmConfig | null;
   [key: string]: unknown;
+}
+/** 编辑器侧栏题目视图。 */
+export interface EditorProblemView {
+  id: string;
+  display_id: string;
+  title: string;
+  description: string;
+  difficulty: string;
+  type?: 'U' | 'P';
+  tags: ProblemTagView[];
+  /** 运行时限制（竞赛题接口不返回，缺省时展示 --） */
+  runtime_config?: {
+    evaluator?: {
+      time_limit_ms?: number;
+      memory_limit_mb?: number;
+    };
+  } | null;
+}
+/** 编辑器顶栏题目摘要。 */
+export type EditorProblemSummary = Pick<EditorProblemView, 'id' | 'display_id' | 'title' | 'type'>;
+/** 编辑器侧栏最近提交摘要。 */
+export interface EditorSubmissionSummary {
+  id: string;
+  status: string;
+  score: number;
+  language: string;
+  created_at: string;
+  result: {
+    status: string;
+    score: number;
+    time_ms?: number;
+    memory_kb?: number;
+  } | null;
 }
 /** 新题从可编辑草稿开始，具体文件存在性和运行上限由发布预检判断。 */
 export function newDomainEditorContent(kind: DomainEditorContent['kind']): DomainEditorContent {

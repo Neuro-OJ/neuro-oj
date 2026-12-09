@@ -180,7 +180,7 @@ TTY 或 `--no-interactive` 需显式给出参数。
 `--template` 从五类**可验题模板**生成（代码题、预测提交题、LLM 工程题、客观题、
 界面题）：每个模板自带评测脚本、满分解 / 错解 / 空解与
 `submissions/expect.json`， 生成后可直接 `problem test` 验题，再按模板 README
-改造。模板事实源在 `noj-core/scripts/problem-templates/`，与
+改造。模板事实源在 `noj-core/data/problem-templates/`，与
 `noj problems init --template` 共用。
 
 `problem skill` 把 AI 出题 Skill（`noj-problem-setter`）写入目标目录（缺省当前

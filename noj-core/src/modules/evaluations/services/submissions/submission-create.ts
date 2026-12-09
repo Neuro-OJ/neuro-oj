@@ -12,24 +12,28 @@ import {
   NotFoundError,
 } from "../../../../shared/base/errors.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
-import { consumeDomainSubmissionQuota } from "../../../access/contracts/cross-module/workspace_services_submission-limit.ts";
+import { consumeDomainSubmissionQuota } from "../../../access/index.ts";
 import { enqueueSearchIndexTask } from "../../../application/search-tasks.ts";
 import {
   assertDefaultProblemSource,
+  evaluateProblemAccess,
   resolveDefaultExecutionContext,
-} from "../../../problems/contracts/cross-module/services_workspace_execution-context.ts";
-import { evaluateProblemAccess } from "../../../problems/contracts/cross-module/services_problem-access-check.ts";
-import { verifyContestAccess } from "../../../contests/contracts/cross-module/services_contest-access.ts";
+} from "../../../problems/index.ts";
+import {
+  assertContestSubmissionLimit,
+  verifyContestAccess,
+} from "../../../contests/index.ts";
 import { generatePublicId } from "../../../../shared/security/public-id.ts";
 import {
   enqueueJudgeLeaseTx,
   notifyJudgeTaskAvailable,
 } from "../../../../features/judge-nodes/index.ts";
-import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
+import {
+  buildJudgeTaskLlm,
+  validateJudgeImageWithKind,
+} from "../../../platform/index.ts";
 import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
-import { assertContestSubmissionLimit } from "../../../contests/contracts/cross-module/services_contests.ts";
 import { resolveJudgeTaskPriority } from "./judge-priority.ts";
-import { buildJudgeTaskLlm } from "../../../platform/contracts/cross-module/gateway_services_llm-token.ts";
 import { isOiRuntimeConfig } from "../../../problems/types/runtime-config.ts";
 import { JudgeTaskLlm } from "../../types/index.ts";
 import {

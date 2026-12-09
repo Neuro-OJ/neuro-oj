@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { authMiddleware } from "../../access/identity/middleware/auth.ts";
 import { type AuthEnv } from "../../../shared/http/hono-env.ts";
 import { BadRequestError, NotFoundError } from "../../../shared/base/errors.ts";
-import { enforceProblemImportRateLimit } from "../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+import { enforceProblemImportRateLimit } from "../../platform/index.ts";
 import {
   type UserActor,
   userActorFromAuthenticatedId,

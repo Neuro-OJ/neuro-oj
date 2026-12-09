@@ -11,7 +11,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../../../shared/base/errors.ts";
-import { assertDomainFeatureEnabled } from "../../access/contracts/cross-module/workspace_services_limits.ts";
+import { assertDomainFeatureEnabled } from "../../access/index.ts";
 import { loadClassroom } from "./access.ts";
 import { loadAssignment } from "./assignment-access.ts";
 

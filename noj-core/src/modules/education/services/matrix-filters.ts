@@ -6,7 +6,7 @@ import {
 } from "../../../shared/db/schema.ts";
 import { BadRequestError } from "../../../shared/base/errors.ts";
 import { assignmentCellProjectionStaleSql } from "./progress-revisions.ts";
-import { loadBindingAvailability } from "../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
+import { loadBindingAvailability } from "../../problems/index.ts";
 import {
   OI_VERDICTS,
   type OiVerdict,

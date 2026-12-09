@@ -11,7 +11,7 @@ import {
   type ClassroomRole,
   type TeachingCapability,
 } from "../../../shared/education-types.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import { assertActiveDomainStudent } from "./classrooms.ts";
 import { syncStudentAssignmentRecipients } from "./assignment-recipients.ts";
 import {

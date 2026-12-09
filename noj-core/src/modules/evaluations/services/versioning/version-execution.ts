@@ -3,14 +3,16 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "../../../../shared/db/connection.ts";
 import { problemVersionObjects } from "../../../../shared/db/schema.ts";
 import { AppError } from "../../../../shared/base/errors.ts";
-import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
+import {
+  resolveLlmLimits,
+  validateJudgeImageWithKind,
+} from "../../../platform/index.ts";
 import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
 import { getStorageProvider } from "../../../assets/storage/mod.ts";
 import { enforceResourceLimits } from "../../../problems/index.ts";
 import { isOiRuntimeConfig } from "../../../problems/types/runtime-config.ts";
 import { type LlmConfig } from "../../../problems/types/problems.ts";
 import { type ProblemContentV1 } from "../../../problems/types/problem-content.ts";
-import { resolveLlmLimits } from "../../../platform/contracts/cross-module/gateway_services_llm-limits.ts";
 import type { JudgeTask } from "../../types/index.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 

@@ -6,7 +6,7 @@ import {
   assignmentRecipients,
   assignments,
 } from "../../../shared/db/schema.ts";
-import { loadBindingAvailability } from "../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
+import { loadBindingAvailability } from "../../problems/index.ts";
 import { loadAssignmentCandidates } from "./progress-candidates.ts";
 import {
   type EducationCandidate,

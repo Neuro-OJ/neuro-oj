@@ -6,7 +6,7 @@ import {
 import { ForbiddenError } from "../../../../../shared/base/errors.ts";
 import { nowIso } from "../../../../../shared/base/dates.ts";
 import { getSetting } from "../../../../../shared/config/system-settings.ts";
-import { assertContentWriteAccount } from "../../../../access/contracts/cross-module/identity_services_security_account-access.ts";
+import { assertContentWriteAccount } from "../../../../access/index.ts";
 import type { CommunityConfig } from "../../types/community.ts";
 import {
   communityDb,

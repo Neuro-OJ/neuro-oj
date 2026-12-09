@@ -10,8 +10,8 @@ import {
 } from "../../../../shared/workspace/types.ts";
 import { domainTypeConfiguration } from "../../../../shared/workspace/capabilities.ts";
 import { getInstanceResourcePolicy } from "../../../platform/contracts/resource-policy.ts";
-import { domainProblemBindingAvailableWhere } from "../../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
-import { unendedPublicContestForProblem } from "../../../contests/contracts/cross-module/services_problem-secrecy.ts";
+import { domainProblemBindingAvailableWhere } from "../../../problems/index.ts";
+import { unendedPublicContestForProblem } from "../../../contests/index.ts";
 
 /**
  * 社区能力可用的域类型集合。

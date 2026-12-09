@@ -94,7 +94,7 @@ export {
 } from "./contest-policy.ts";
 
 export type { AccessAuditActor, AccessAuditMeta } from "./audit.ts";
-export { workspaceAuditTx } from "./audit.ts";
+export { workspaceAudit, workspaceAuditTx } from "./audit.ts";
 
 export type { AccessWriteMeta, MemberRemovalBoundary } from "./members.ts";
 export {
@@ -166,12 +166,34 @@ export {
   optionalAuthMiddleware,
 } from "./identity/middleware/auth.ts";
 
-// 迁移期：供 src/features/* 使用
+// 迁移期：供 src/features/* 与其他未迁出模块使用
 export {
+  assertPermission,
+  checkPermission,
+  findPlatformRole,
+  getAdminUserIds,
+  getUserPermissions,
+  isCurrentUserAdmin,
   isUserAdmin,
   requireAdmin,
   requirePermission,
+  resolvePermissions,
 } from "./identity/services/security/permissions.ts";
+export {
+  assertActiveInstanceAccount,
+  assertContentWriteAccount,
+  assertInstanceAccountNotBanned,
+} from "./identity/services/security/account-access.ts";
+export {
+  comparePassword,
+  hashPassword,
+} from "./identity/services/security/password.ts";
+export { lockActiveWorkspaceAccount } from "./workspace/services/account-lifecycle.ts";
+export {
+  assertDomainFeatureEnabled,
+  getDomainEffectiveLimits,
+} from "./workspace/services/limits.ts";
+export { consumeDomainSubmissionQuota } from "./workspace/services/submission-limit.ts";
 
 // 迁移期：供 src/features/checkin 使用
 export { resolveUserId } from "./identity/services/users/users-id.ts";

@@ -8,12 +8,14 @@ import {
   users,
 } from "../../../shared/db/schema.ts";
 import { BadRequestError, NotFoundError } from "../../../shared/base/errors.ts";
-import { assertDomainFeatureEnabled } from "../../access/contracts/cross-module/workspace_services_limits.ts";
+import {
+  assertDomainFeatureEnabled,
+  workspaceAudit,
+} from "../../access/index.ts";
 import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../access/contracts/cross-module/workspace_services_access.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
 import {
   assertClassroomCoach,
   assertClassroomRevision,

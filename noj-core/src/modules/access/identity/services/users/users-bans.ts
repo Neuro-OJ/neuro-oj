@@ -16,7 +16,7 @@ import { getDb } from "../../../../../shared/db/connection.ts";
 import { userBans, users } from "../../../../../shared/db/schema.ts";
 import { invalidateBanCache } from "../security/banCache.ts";
 import { invalidateAuthUserCache } from "../security/auth-cache.ts";
-import { logAudit } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAudit } from "../../../../platform/index.ts";
 import type { UserResponse } from "../../types/auth.ts";
 import { ROOT_USER_ID } from "../../../../../shared/base/constants.ts";
 import { createNotification } from "../../../../communication/contracts/cross-module/community_services_notifications.ts";

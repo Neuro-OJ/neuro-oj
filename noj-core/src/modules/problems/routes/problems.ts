@@ -43,9 +43,7 @@ import type { ProblemContentV1 } from "../types/problem-content.ts";
 import { applyAlgorithmTagVisibility } from "../services/problems/problems-list.ts";
 import { resolveProblem } from "../services/problem-resolve.ts";
 import { evaluateProblemAccess } from "../services/problem-access-check.ts";
-import {
-  isCurrentUserAdmin,
-} from "../../access/contracts/cross-module/identity_services_security_permissions.ts";
+import { isCurrentUserAdmin } from "../../access/index.ts";
 import type { ProblemListQuery } from "../types/problems.ts";
 import { getSupportPackageStream } from "../services/support-package.ts";
 import { listPaperQuestionsWithAccess } from "../services/objective/objective-questions.ts";

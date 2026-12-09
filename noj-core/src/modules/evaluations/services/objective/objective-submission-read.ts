@@ -12,25 +12,20 @@ import {
   problemVersions,
 } from "../../../../shared/db/schema.ts";
 import { NotFoundError } from "../../../../shared/base/errors.ts";
-import { checkPermission } from "../../../access/contracts/cross-module/identity_services_security_permissions.ts";
+import { checkPermission } from "../../../access/index.ts";
 import {
   filterUnendedContestIds,
-  isProblemInUnendedPublicContest,
-} from "../../../contests/contracts/cross-module/services_problem-secrecy.ts";
-import {
   getContest,
+  isProblemInUnendedPublicContest,
   resolveContestId,
-} from "../../../contests/contracts/cross-module/services_contests.ts";
+} from "../../../contests/index.ts";
 import type {
   ObjectiveAttemptSummary,
   ObjectiveAttemptView,
   ObjectiveSubmissionResponse,
   QuestionJudgement,
 } from "../../../problems/types/objective.ts";
-import {
-  getPaperOrThrow,
-  resolvePaperId,
-} from "../../../problems/contracts/cross-module/services_objective_objective-questions.ts";
+import { getPaperOrThrow, resolvePaperId } from "../../../problems/index.ts";
 import { loadPublishedVersionContent } from "../versioning/submission-version.ts";
 import type { ObjectiveQuestionSnapshot } from "../../../problems/types/problem-content.ts";
 import type { ObjectiveAnswerValue } from "../../../problems/types/objective.ts";

@@ -2,10 +2,10 @@ import { Hono } from "hono";
 import { educationWriteRateLimit } from "./write-rate-limit.ts";
 import { authMiddleware } from "../../access/identity/middleware/auth.ts";
 import { type AuthEnv } from "../../../shared/http/hono-env.ts";
-import { BadRequestError } from "../../../shared/base/errors.ts";
 import {
   assertObjectBody,
   parseJsonBody,
+  parseOptionalRevision,
 } from "../../../shared/http/request.ts";
 import { parsePagination } from "../../../shared/http/pagination.ts";
 import {
@@ -35,14 +35,6 @@ interactionRouter.use(
     await next();
   },
 );
-function revision(value: string | undefined) {
-  if (value === undefined) return null;
-  const match = /^"?([0-9]+)"?$/.exec(value);
-  if (!match || !Number.isSafeInteger(Number(match[1]))) {
-    throw new BadRequestError("If-Match 必须是互动记录 revision");
-  }
-  return Number(match[1]);
-}
 interactionRouter.get(
   "/domains/:slug/assignments/:id/feedback",
   async (c) =>
@@ -102,7 +94,10 @@ interactionRouter.patch(
         c.req.param("id"),
         c.req.param("feedbackId"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是互动记录 revision",
+        ),
         { body: input.body },
       ),
     });
@@ -118,7 +113,10 @@ interactionRouter.delete(
         c.req.param("id"),
         c.req.param("feedbackId"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是互动记录 revision",
+        ),
         { withdraw: true },
       ),
     }),
@@ -205,7 +203,10 @@ interactionRouter.patch(
         c.req.param("id"),
         c.req.param("helpId"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是互动记录 revision",
+        ),
         input.state,
       ),
     });

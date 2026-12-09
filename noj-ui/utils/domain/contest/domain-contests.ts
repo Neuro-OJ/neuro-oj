@@ -1,4 +1,9 @@
-import type { ContestConfig, ContestType, RankingVisibility } from './contest-types.ts';
+import type {
+  ContestConfig,
+  ContestType,
+  ProblemKind,
+  RankingVisibility,
+} from '../../generated/core-domain-contracts.ts';
 
 export type { ContestConfig, ContestType, RankingVisibility };
 export const DOMAIN_CONTEST_TYPES = [
@@ -23,7 +28,7 @@ export function domainContestDefaults(
     freeze_duration_seconds: type === 'acm' ? 3600 : 0,
   };
 }
-export function domainContestAllows(type: ContestType, kind: 'ai' | 'oi' | 'objective') {
+export function domainContestAllows(type: ContestType, kind: ProblemKind) {
   return type === 'kaggle' ? kind !== 'oi' : type === 'oi' ? kind !== 'ai' : kind === 'oi';
 }
 export function contestPenaltyText(milliseconds: number) {

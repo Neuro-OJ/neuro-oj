@@ -2,18 +2,14 @@
 
 // 显式导入项目 useToast：避免与 @nuxt/ui 自动导入的同名 useToast 混淆
 import { useToast } from '~/composables/useToast'
+import type { CommunityBoardBase } from '~/composables/useCommunity'
 
 /**
  * 社区管理：讨论板块 section（板块列表 + 新建 + 归档）。
  * 从 admin/community.vue 拆出，状态自持，独立加载。
  */
 
-interface Board {
-  id: string
-  name: string
-  slug: string
-  description: string | null
-  is_archived: boolean
+interface Board extends CommunityBoardBase {
   updated_at: string
 }
 

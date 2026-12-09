@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import type { EditorTheme } from '~/composables/useEditorTheme';
 import type { DraftState } from '~/composables/useDraftStorage';
-
-interface Problem {
-  id: string;
-  display_id: string;
-  title: string;
-  type?: 'U' | 'P';
-}
+import type { EditorProblemSummary as Problem } from '~/utils/domain/problem/domain-problem-editor';
 
 interface LanguageOption {
   value: string;
