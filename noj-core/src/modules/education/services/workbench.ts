@@ -9,9 +9,10 @@ import {
 import { loadWorkspace } from "../../access/contracts/cross-module/workspace_services_access.ts";
 import { domainProblemBindingAvailableWhere } from "../../problems/index.ts";
 import type {
-  AssignmentState,
+  EducationWorkbenchAssignment,
+  EducationWorkbenchHelpRequest,
   TeachingCapability,
-} from "../../../shared/education-types.ts";
+} from "../../../shared/api-contracts/education-community.ts";
 
 /** 班级能力在分页前筛选，每次读取当前域角色和学生成员关系。 */
 function teachingCapability(
@@ -22,24 +23,7 @@ function teachingCapability(
   return sql`${managesDomain}`;
 }
 
-export interface EducationWorkbenchAssignment {
-  id: string;
-  title: string;
-  classroom_id: string;
-  classroom_name: string;
-  state: AssignmentState;
-  published_at: string | null;
-  deadline_at: string | null;
-  ended_at: string | null;
-  summary: {
-    total_students: number | null;
-    total_items: number;
-    achieved_cells: number | null;
-    below_target_students: number | null;
-    unavailable_items: number;
-    updating: boolean;
-  };
-}
+export type { EducationWorkbenchAssignment, EducationWorkbenchHelpRequest };
 
 /** 聚合教学任务和本人学习，不在浏览器逐班请求矩阵。 */
 export async function getEducationWorkbench(
@@ -224,17 +208,7 @@ export async function getEducationWorkbench(
   }
   return {
     assignments: data,
-    help_requests: unwrapRows<
-      {
-        id: string;
-        assignment_id: string;
-        assignment_title: string;
-        classroom_id: string;
-        classroom_name: string;
-        state: string;
-        created_at: string;
-      }
-    >(help as never),
+    help_requests: unwrapRows<EducationWorkbenchHelpRequest>(help as never),
     page,
     per_page: 20,
     total: unwrapRows<{ total: number }>(totals as never)[0].total,

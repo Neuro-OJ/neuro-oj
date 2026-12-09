@@ -130,15 +130,15 @@ export {
 export {
   ASSIGNMENT_PROGRESS_STATES,
   TEACHING_CAPABILITIES,
-} from "../../shared/education-types.ts";
+} from "../../shared/api-contracts/education-community.ts";
 export type {
   AssignmentProgressStatus,
   AssignmentState,
-  AssignmentSubmissionOrigin,
   ClassroomRole,
   EducationNoticeType,
   TeachingCapability,
-} from "../../shared/education-types.ts";
+} from "../../shared/api-contracts/education-community.ts";
+export type { AssignmentSubmissionOrigin } from "../../shared/api-contracts/core-domains.ts";
 export {
   createAssignmentRemediation,
   previewAssignmentRemediation,

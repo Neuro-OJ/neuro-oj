@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { extractApiError } from "~/utils/server/apiError"
 import { useToast } from "~/composables/useToast"
-import type { ReportRow } from "~/composables/useCommunity"
+import type {
+  CommunityReportRow as ReportRow,
+  ReportProcessAction,
+  ReportStatus,
+  UserBanScope,
+} from "~/utils/generated/education-community-contracts"
 
 definePageMeta({ layout: "admin", middleware: "community-moderation", })
 
@@ -9,7 +14,7 @@ const { toast } = useToast()
 const { dialog } = useDialog()
 const { api } = useApi()
 
-type Tab = "pending" | "resolved" | "dismissed"
+type Tab = ReportStatus
 const activeTab = ref<Tab>("pending")
 const lists = reactive<Record<Tab, ReportRow[]>>({ pending: [], resolved: [], dismissed: [] })
 const loading = ref(false)
@@ -18,10 +23,10 @@ const loadErrors = reactive<Record<Tab, string>>({ pending: "", resolved: "", di
 const processingId = ref<string | null>(null)
 const showProcess = ref(false)
 const processTarget = ref<ReportRow | null>(null)
-const processAction = ref<"remove_content" | "ban">("remove_content")
+const processAction = ref<ReportProcessAction>("remove_content")
 const processReason = ref("")
 const processExpiresAt = ref("")
-const processScope = ref<"platform" | "social">("social")
+const processScope = ref<UserBanScope>("social")
 
 const typeLabel: Record<string, string> = {
   discussion: "讨论",

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { teachingLocalTime, teachingUtcTime } from '~/utils/domain/education/education';
-import type { AssignmentDetail } from '~/utils/domain/education/education';
+import type { AssignmentDetail, AssignmentLifecycleAction } from '~/utils/domain/education/education';
 import { workspacePath } from '~/utils/domain/workspace/workspace';
 import { extractApiError } from '~/utils/server/apiError';
 const props = defineProps<{ slug: string; task: AssignmentDetail; writable: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
 const education = useEducationApi(), capture = useWorkspaceActionScope(), { dialog } = useDialog();
-const open = ref(false), action = ref<'schedule' | 'extend' | 'end' | 'archive'>('schedule');
+const open = ref(false), action = ref<'schedule' | AssignmentLifecycleAction>('schedule');
 const originalRevision = ref(0), date = ref(''), reason = ref(''), saving = ref(false), error = ref('');
 function choose(value: typeof action.value) {
   action.value = value;

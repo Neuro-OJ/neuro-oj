@@ -6,7 +6,12 @@ import {
   teachingTrainingId,
   teachingUtcTime,
 } from '~/utils/domain/education/education';
-import type { AssignmentDetail, AssignmentDraftInput, TeachingProblemOption } from '~/utils/domain/education/education';
+import type {
+  AssignmentDetail,
+  AssignmentDraftInput,
+  AssignmentSubmissionSource,
+  TeachingProblemOption,
+} from '~/utils/domain/education/education';
 import { extractApiError } from '~/utils/server/apiError';
 import type { KnowledgePickItem } from '~/utils/domain/education/knowledge';
 import AssignmentKnowledgePicker from '~/components/education/AssignmentKnowledgePicker.vue';
@@ -19,7 +24,7 @@ const actor = useState<{ id: string } | null>('auth:user', () => null);
 const originalRevision = props.initial?.revision ?? 0;
 const title = ref(props.initial?.title ?? ''), description = ref(props.initial?.description ?? '');
 const deadline = ref(teachingLocalTime(props.initial?.deadline_at ?? null));
-const source = ref<'assignment_only' | 'domain_any'>(props.initial?.submission_source ?? 'domain_any');
+const source = ref<AssignmentSubmissionSource>(props.initial?.submission_source ?? 'domain_any');
 const previous = ref(props.initial?.include_previous_submissions ?? false);
 watch(source, value => { if (value === 'assignment_only') previous.value = false; });
 const selectedStudents = ref([...(props.initial?.target_student_ids ?? [])]);

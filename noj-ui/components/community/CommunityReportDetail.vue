@@ -1,47 +1,13 @@
 <script setup lang="ts">
+import type {
+  CommunityReportDetail as ReportDetail,
+  ReportStatus,
+} from "~/utils/generated/education-community-contracts"
 
 const props = defineProps<{ account?: boolean }>()
 const scope = useCommunityScope(props.account).capture()
 const route = useRoute()
 const { api } = useApi()
-
-interface ReportDetail {
-  report: {
-    id: string
-    reporter_id: string
-    post_id: string | null
-    comment_id: string | null
-    content_type: string
-    category: string
-    reason: string
-    content_snapshot: string
-    status: "pending" | "resolved" | "dismissed"
-    resolution: string | null
-    resolved_by: string | null
-    resolved_at: string | null
-    created_at: string
-  }
-  reporter: { id: string; username: string }
-  post: {
-    id: string
-    title: string | null
-    content: string
-    type: string
-    author_id: string
-  } | null
-  comment: {
-    id: string
-    content: string
-    post_id: string
-    author_id: string
-  } | null
-  ban: {
-    id: string
-    scope: "platform" | "social"
-    banned_until: string | null
-    unbanned_at: string | null
-  } | null
-}
 
 const reportId = computed(() => String(route.params.id))
 const report = ref<ReportDetail | null>(null)
@@ -52,12 +18,12 @@ const typeLabel: Record<string, string> = {
   discussion: "讨论",
   solution: "题解",
 }
-const statusLabel: Record<string, string> = {
+const statusLabel: Record<ReportStatus, string> = {
   pending: "待审核",
   resolved: "已处理",
   dismissed: "已驳回",
 }
-const statusClass: Record<string, string> = {
+const statusClass: Record<ReportStatus, string> = {
   pending: "bg-yellow-100 text-yellow-800",
   resolved: "bg-green-50 text-green-700",
   dismissed: "bg-gray-100 text-text-secondary",

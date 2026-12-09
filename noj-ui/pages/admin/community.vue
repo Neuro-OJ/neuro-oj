@@ -4,6 +4,13 @@
 import { useToast } from '~/composables/useToast'
 
 import type { CommunityConfig, PostRow, ReportRow } from "~/composables/useCommunity"
+import type {
+  CommunityPendingCommentRow,
+  CommunityPreset,
+  CommunitySanction,
+  ModerationStatus,
+  ReportStatus,
+} from "~/utils/generated/education-community-contracts"
 import { extractApiError } from '~/utils/server/apiError'
 
 definePageMeta({ layout: "admin", middleware: "community-moderation", })
@@ -17,10 +24,8 @@ const { api } = useApi()
 const PRESET_STORAGE_KEY = "noj:community:preset"
 const preset = ref("private")
 
-// ─── 社区预设（前端定义，镜像后端 PRESETS；仅覆盖布尔开关）───
-type CommunityPresetName = "public" | "private" | "knowledge"
-
-const COMMUNITY_PRESETS: Record<CommunityPresetName, { label: string; values: Record<string, boolean> }> = {
+// ─── 社区预设（前端定义，镜像后端 COMMUNITY_PRESETS；仅覆盖布尔开关）───
+const COMMUNITY_PRESETS: Record<CommunityPreset, { label: string; values: Record<string, boolean> }> = {
   public: {
     label: "公开社区",
     values: {
@@ -79,25 +84,21 @@ const moderatingId = ref<string | null>(null)
 // 自动轮询间隔（默认 30s，可由刷新控制条切换/关闭；待审/举报/处罚随刷新更新）
 const pollInterval = ref<number | null>(30000)
 const lastRefresh = ref<Date | null>(null)
-const pendingComments = ref<Array<{
-  comment: { id: string; post_id: string; author_id: string; content: string; status: string }
-  author: { id: string; username: string }
-  post_title: string | null
-}>>([])
+const pendingComments = ref<CommunityPendingCommentRow[]>([])
 const loadingPendingComments = ref(false)
 const moderatingCommentId = ref<string | null>(null)
 
 const reports = ref<ReportRow[]>([])
 const resolvingReportId = ref<string | null>(null)
 
-const sanctions = ref<Array<{ id: string; user_id: string; reason: string; expires_at: string | null; revoked_at: string | null; revoked_by: string | null; created_at: string; updated_at: string }>>([])
+const sanctions = ref<CommunitySanction[]>([])
 const sanctionUserQuery = ref("")
 const sanctionUserResults = ref<{ id: string; username: string }[]>([])
 const searchingSanctionUser = ref(false)
 const selectedSanctionUser = ref<{ id: string; username: string } | null>(null)
 const sanctionReason = ref("")
 const sanctionExpiresAt = ref("")
-const userSanctions = ref<Array<{ id: string; reason: string; expires_at: string | null; revoked_at: string | null; revoked_by: string | null; created_at: string; updated_at: string }>>([])
+const userSanctions = ref<CommunitySanction[]>([])
 const creatingSanction = ref(false)
 const revokingId = ref<string | null>(null)
 
@@ -212,7 +213,7 @@ const hasUnsaved = computed(() =>
 
 /** 应用预设：仅更新前端页面草稿（不调用后端 preset API），进入未保存状态 */
 function applyPreset() {
-  const p = COMMUNITY_PRESETS[preset.value as CommunityPresetName]
+  const p = COMMUNITY_PRESETS[preset.value as CommunityPreset]
   if (!p || applyingPreset.value) return
   applyingPreset.value = true
   try {
@@ -272,7 +273,7 @@ function discardAll() {
   toast.info("已放弃未保存的更改")
 }
 
-async function moderatePost(id: string, status: "published" | "hidden") {
+async function moderatePost(id: string, status: Extract<ModerationStatus, "published" | "hidden">) {
   if (moderatingId.value) return
   moderatingId.value = id
   try {
@@ -284,7 +285,7 @@ async function moderatePost(id: string, status: "published" | "hidden") {
   }
 }
 
-async function moderateComment(id: string, status: "published" | "hidden") {
+async function moderateComment(id: string, status: Extract<ModerationStatus, "published" | "hidden">) {
   if (moderatingCommentId.value) return
   moderatingCommentId.value = id
   try {
@@ -296,7 +297,7 @@ async function moderateComment(id: string, status: "published" | "hidden") {
   }
 }
 
-async function resolveReport(report: ReportRow, status: "resolved" | "dismissed") {
+async function resolveReport(report: ReportRow, status: Extract<ReportStatus, "resolved" | "dismissed">) {
   const id = report.report.id
   if (resolvingReportId.value) return
   resolvingReportId.value = id
@@ -399,7 +400,7 @@ async function createSanction() {
   }
 }
 
-async function revokeSanction(sanction: { id: string; updated_at: string }) {
+async function revokeSanction(sanction: Pick<CommunitySanction, "id" | "updated_at">) {
   const ok = await dialog.confirm("确定撤销该处罚吗？", {
     title: "撤销处罚",
     danger: true,

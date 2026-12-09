@@ -6,9 +6,10 @@ import { BadRequestError, NotFoundError } from "../../../shared/base/errors.ts";
 import { oiVerdict } from "../../evaluations/contracts/cross-module/services_submissions_oi-details.ts";
 import { workspaceAudit } from "../../access/index.ts";
 import { assertClassroomCapability, loadClassroom } from "./access.ts";
+import type { TeachingSubmissionKind } from "../../../shared/api-contracts/education-community.ts";
 
 /** 教学提交列表涵盖普通与客观题；账号及域归属始终来自路径和授权关系。 */
-export type TeachingSubmissionKind = "submission" | "objective";
+export type { TeachingSubmissionKind };
 export type StudentSubmissionRow = {
   id: string;
   kind: TeachingSubmissionKind;

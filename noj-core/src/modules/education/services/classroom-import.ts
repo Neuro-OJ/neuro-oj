@@ -34,21 +34,14 @@ import {
   type ClassroomImportEntry,
   parseClassroomImport,
 } from "./import-input.ts";
+import type {
+  ClassroomImportAction,
+  ClassroomImportRow,
+} from "../../../shared/api-contracts/education-community.ts";
 
-type ImportAction =
-  | "join"
-  | "invite"
-  | "replace_invite"
-  | "already_member"
-  | "already_invited"
-  | "error";
+type ImportAction = ClassroomImportAction;
 /** 预览只返回匹配账号的最小身份及逐行计划，没有账号凭据或旧邀请令牌。 */
-export interface ClassroomImportRow extends ClassroomImportEntry {
-  action: ImportAction;
-  user_id: string | null;
-  matched_username: string | null;
-  invitation_ids: string[];
-}
+export type { ClassroomImportRow };
 
 async function rowsFor(
   executor: Executor,

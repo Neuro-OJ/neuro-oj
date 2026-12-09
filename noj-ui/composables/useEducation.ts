@@ -16,25 +16,35 @@ import type { TeachingNotice } from '~/utils/domain/education/education-notifica
 import type {
   ClassroomImportPreview,
   ClassroomImportResult,
+  ClassroomInvitationRecord,
   ClassroomJoinRequest,
+  ClassroomJoinReviewDecision,
   ClassroomJoinView,
 } from '~/utils/domain/education/education-enrollment';
 import type {
   Assignment,
+  AssignmentCopyInput,
   AssignmentDetail,
   AssignmentDraftInput,
   AssignmentFeedback,
   AssignmentHelp,
+  AssignmentHelpState,
+  AssignmentLifecycleAction,
   Classroom,
   ClassroomDetail,
   ClassroomMember,
+  FeedbackListOrder,
+  FeedbackListScope,
   LineAnnotation,
   MatrixData,
   MyProgress,
+  ProgressScope,
+  SubmissionAnnotationInput,
   TeachingCapability,
   TeachingPage,
   TeachingProblemOption,
   TeachingText,
+  TeachingTextFilesResponse,
 } from '~/utils/domain/education/education';
 
 /** 教学接口始终显式指定使用域和资源，页面权限仅控制展示，服务端再次授权。 */
@@ -53,7 +63,7 @@ export function useEducationApi() {
       assignmentId: string,
       userId: string,
       itemId: string,
-      scope: 'on_time' | 'current',
+      scope: ProgressScope,
       page: number,
     ) =>
       api.get<{ data: AssignmentSubmissionEvidence }>(
@@ -107,7 +117,7 @@ export function useEducationApi() {
       slug: string,
       id: string,
       current: number,
-      action: 'extend' | 'end' | 'archive',
+      action: AssignmentLifecycleAction,
       input: { reason: string; deadline_at?: string | null },
     ) => api.post(`${task(slug, id)}/${action}`, input, revision(current)),
     copy: (
@@ -115,12 +125,12 @@ export function useEducationApi() {
       id: string,
       current: number,
       key: string,
-      input: { title: string; target_student_ids?: string[]; item_ids?: string[] },
+      input: AssignmentCopyInput,
     ) =>
       api.post<{ data: Assignment }>(`${task(slug, id)}/copy`, input, {
         headers: { ...revision(current).headers, ...idempotent(key).headers },
       }),
-    remediationPreview: (slug: string, id: string, scope: 'on_time' | 'current') =>
+    remediationPreview: (slug: string, id: string, scope: ProgressScope) =>
       api.post<{ data: AssignmentRemediationPreview }>(`${task(slug, id)}/remediation-preview`, { scope }, {
         silent: true,
       }),
@@ -184,9 +194,7 @@ export function useEducationApi() {
         email,
       }),
     invitations: (slug: string, id: string) =>
-      api.get<
-        { data: { id: string; email: string; used_at: string | null; revoked_at: string | null; expires_at: string }[] }
-      >(`${classroom(slug, id)}/invitations`, { silent: true }),
+      api.get<{ data: ClassroomInvitationRecord[] }>(`${classroom(slug, id)}/invitations`, { silent: true }),
     revokeInvitation: (slug: string, id: string, inviteId: string) =>
       api.delete(`${classroom(slug, id)}/invitations/${encodeURIComponent(inviteId)}`),
     updateClassroom: (
@@ -199,12 +207,12 @@ export function useEducationApi() {
       api.post(`${classroom(slug, id)}/archive`, {}, revision(current)),
     matrix: (slug: string, id: string, query: Record<string, string | number | undefined>) =>
       api.get<{ data: MatrixData }>(`${task(slug, id)}/matrix`, { query, silent: true }),
-    progress: (slug: string, id: string, scope: 'on_time' | 'current') =>
+    progress: (slug: string, id: string, scope: ProgressScope) =>
       api.get<{ data: MyProgress }>(`${task(slug, id)}/progress`, { query: { scope }, silent: true }),
     csv: (slug: string, id: string, query: Record<string, string | number | undefined>) =>
       api.get<string>(`${task(slug, id)}/matrix.csv`, { query, responseType: 'text' }),
     files: (slug: string, classId: string, id: string) =>
-      api.get<{ data: { submission_id: string; files: { file_name: string; size_bytes: number }[] } }>(
+      api.get<{ data: TeachingTextFilesResponse }>(
         `${source(slug, classId, id)}/files`,
         { silent: true },
       ),
@@ -232,7 +240,7 @@ export function useEducationApi() {
       slug: string,
       id: string,
       requestId: string,
-      decision: 'approve' | 'reject',
+      decision: ClassroomJoinReviewDecision,
       current: number,
       key: string,
     ) =>
@@ -250,7 +258,7 @@ export function useEducationApi() {
       slug: string,
       classId: string,
       id: string,
-      input: { file_name: string; source_hash: string; start_line: number; end_line: number; body: string },
+      input: SubmissionAnnotationInput,
       key: string,
     ) => api.post<{ data: LineAnnotation }>(`${source(slug, classId, id)}/annotations`, input, idempotent(key)),
     updateAnnotation: (
@@ -270,7 +278,7 @@ export function useEducationApi() {
       slug: string,
       id: string,
       page = 1,
-      options?: { scope?: 'all' | 'broadcast'; order?: 'asc' | 'desc' },
+      options?: { scope?: FeedbackListScope; order?: FeedbackListOrder },
     ) =>
       api.get<{ data: TeachingPage<AssignmentFeedback> }>(`${task(slug, id)}/feedback`, {
         query: {
@@ -311,7 +319,7 @@ export function useEducationApi() {
           { body: input.body },
           revision(current),
         ),
-    help: (slug: string, id: string, page = 1, state?: 'open' | 'resolved', itemId?: string) =>
+    help: (slug: string, id: string, page = 1, state?: AssignmentHelpState, itemId?: string) =>
       api.get<{ data: TeachingPage<AssignmentHelp> }>(`${task(slug, id)}/help-requests`, {
         query: {
           page,
@@ -337,7 +345,7 @@ export function useEducationApi() {
         { body, ...(resolve ? { resolve: true } : {}) },
         idempotent(key),
       ),
-    setHelpState: (slug: string, id: string, helpId: string, current: number, state: 'open' | 'resolved') =>
+    setHelpState: (slug: string, id: string, helpId: string, current: number, state: AssignmentHelpState) =>
       api.patch<{ data: AssignmentHelp }>(
         `${task(slug, id)}/help-requests/${encodeURIComponent(helpId)}`,
         { state },

@@ -26,6 +26,13 @@ deno task db:generate # 时间戳前缀生成下一份迁移
 
 - 新环境变量必须加入 `noj-llm-gateway/.env.example` 与根目录
   `.env.prod.example`。
+- `eval_token` v3 跨模块 wire 契约以
+  [eval-token.schema.json](../noj-tests/fixtures/eval-token.schema.json) 与
+  [eval-token.contract.json](../noj-tests/fixtures/eval-token.contract.json)
+  为准（AES-256-GCM + SHA-256 KDF + 标准 RFC 4648 `base64`），增删改
+  `EvalTokenPayload` 字段或签名规则须同步更新并跑通
+  [eval_token_contract_test.ts](tests/eval_token_contract_test.ts) 与 `noj-core`
+  侧对应契约测试。
 - 任何返回 Provider 的接口不得返回明文 `api_key`，统一走 `api_key_masked`。
 - 限流/额度逻辑在 `src/limits.ts`，使用 Lua 脚本原子“检查 +
   自增”，新增维度需同步更新 Lua `meta` 结构；热路径不使用 PG advisory lock，

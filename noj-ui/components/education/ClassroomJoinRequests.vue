@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { educationCacheKey } from '~/utils/domain/education/education';
-import type { ClassroomJoinRequest } from '~/utils/domain/education/education-enrollment';
+import type {
+  ClassroomJoinRequest,
+  ClassroomJoinRequestStatus,
+} from '~/utils/domain/education/education-enrollment';
 import { extractApiError } from '~/utils/server/apiError';
 import { formatDateTime } from '~/utils/domain/submission/submissionFormat';
 
@@ -16,7 +19,7 @@ const { dialog } = useDialog();
 const actor = useState<{ id: string } | null>('auth:user', () => null);
 
 const page = ref(1);
-const state = ref<'pending' | 'approved' | 'rejected'>('pending');
+const state = ref<ClassroomJoinRequestStatus>('pending');
 const error = ref('');
 const busy = ref(false);
 const progress = ref<{ current: number; total: number } | null>(null);

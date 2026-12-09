@@ -17,14 +17,13 @@ import {
 } from "./access.ts";
 import { insertAssignmentDraft } from "./assignments.ts";
 import { educationOperation, educationRequestHash } from "./operations.ts";
+import type {
+  ContestRemediationInput,
+  ContestRemediationRule,
+} from "../../../shared/api-contracts/education-community.ts";
 
 /** 比赛成绩仅用于选人选题；新作业仍跟随本域题库口径。 */
-export interface ContestRemediationRule {
-  contest_id: string;
-  ranking_source: "live" | "official";
-  requirement: "accepted" | "min_score";
-  minimum_score?: number | null;
-}
+export type { ContestRemediationRule };
 
 async function buildPreview(
   access: Awaited<ReturnType<typeof loadClassroom>>,
@@ -156,13 +155,7 @@ export async function previewContestRemediation(
 }
 
 /** 创建输入不接受域或原成绩覆盖，只包含已经预览的学生与源题。 */
-export interface ContestRemediationInput extends ContestRemediationRule {
-  title: string;
-  target_student_ids: string[];
-  item_ids: string[];
-  preview_token: string;
-  deadline_at?: string | null;
-}
+export type { ContestRemediationInput };
 
 /** 在原班级建立有比赛来源的独立草稿，正式榜及比赛提交均不修改。 */
 export async function createContestRemediation(
