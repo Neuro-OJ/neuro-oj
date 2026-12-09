@@ -1,3 +1,5 @@
+/* Neuro OJ 微动效与 Vue Transition 过渡（由 main.css 引入）。 */
+
 /* ---- 统一微动效与 Vue Transition（受 prefers-reduced-motion 全局保护） ---- */
 @keyframes panelEnter {
   from {

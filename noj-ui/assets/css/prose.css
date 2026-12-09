@@ -1,3 +1,5 @@
+/* Neuro OJ 富文本与题面排版（.prose-neuro，由 main.css 引入）。 */
+
 /* ---- @tailwindcss/typography 插件（Tailwind v4 通过 @plugin 加载） ---- */
 @plugin "@tailwindcss/typography";
 
