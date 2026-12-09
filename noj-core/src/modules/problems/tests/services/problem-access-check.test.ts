@@ -13,7 +13,7 @@ import { createProblem } from "../../index.ts";
 import { publishBaselineVersionForTest } from "../../../../../tests/helper.ts";
 import { evaluateProblemAccess } from "../../services/problem-access-check.ts";
 import { verifyContestAccess } from "../../../access/contest-policy.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import {
   createContest,
   deleteContest,

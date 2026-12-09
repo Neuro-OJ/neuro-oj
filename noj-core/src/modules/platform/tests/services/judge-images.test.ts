@@ -10,7 +10,7 @@ import {
   validateJudgeImage,
   validateJudgeImageWithKind,
 } from "../../system/index.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import { ValidationError } from "../../../../shared/base/errors.ts";
 import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
 

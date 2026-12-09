@@ -23,7 +23,7 @@ import {
 } from "../../../assets/storage/mod.ts";
 import { userActorFromAuthenticatedId } from "../../../access/index.ts";
 import { updateSetting } from "../../../platform/index.ts";
-import { setOffpeakNowForTest } from "../../services/versioning/knowledge-tag-task.ts";
+import { setOffpeakNowForTest } from "../../../../shared/tasks/offpeak.ts";
 import { resetDbForTest } from "../../../../../tests/helpers/db.ts";
 
 const now = new Date().toISOString();
@@ -41,7 +41,7 @@ async function setTags(enabled: boolean): Promise<void> {
 const OFFPEAK_OUTSIDE_NOW = new Date("2026-11-13T04:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** 按与 `features/knowledge/offpeak.ts` 相同的 UTC+8 算法求预期值。 */
+/** 按与 `shared/tasks/offpeak.ts` 相同的 UTC+8 算法求预期值。 */
 function expectedNextStart(now: Date, window = "00:30-08:30"): string {
   const [start] = window.split("-");
   const startMin = Number(start!.split(":")[0]) * 60 +

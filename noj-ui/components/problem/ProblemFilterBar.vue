@@ -1,9 +1,7 @@
 <script setup lang="ts">
-interface Tag {
-  id: string;
-  name: string;
-  kind: 'problem' | 'algorithm';
-}
+import type { TagResponse } from '~/utils/generated/api-contracts';
+
+type FilterTag = Pick<TagResponse, 'id' | 'name' | 'kind'>;
 
 interface Props {
   keyword: string;
@@ -13,7 +11,7 @@ interface Props {
   progress?: string;
   signedIn?: boolean;
   judgeBackend?: string;
-  tags: Tag[];
+  tags: FilterTag[];
 }
 
 const props = defineProps<Props>();

@@ -24,8 +24,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { AppError } from "../../../../shared/base/errors.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
 import type { DbTx, Executor } from "../../../../shared/db/executor.ts";
-import type { Actor } from "../../../access/contracts/actor.ts";
-import { appendAuditLogTx } from "../../../platform/contracts/audit.ts";
+import type { Actor } from "../../../../shared/access/actor.ts";
+import { appendAuditLogTx } from "../../../../shared/audit/audit-log.ts";
 import { updateStorageObjectSha256Tx } from "../../../assets/contracts/object-metadata.ts";
 import {
   problemDrafts,

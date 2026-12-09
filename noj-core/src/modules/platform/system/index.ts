@@ -5,20 +5,20 @@ import {
 } from "../../../shared/rate-limit/rate-limit.ts";
 import { getClientIp, isRateLimitEnabled } from "./services/rate-limit-env.ts";
 
+export { logAudit } from "./services/audit-log.ts";
 export {
   _resetAuditLogRetentionForTest,
   cleanupOldAuditLogs,
   listAuditLogs,
-  logAudit,
   logAuthEvent,
   startAuditLogRetentionTask,
-} from "./services/audit-log.ts";
+} from "../../../shared/audit/audit-log.ts";
 export type {
   AuditAction,
   AuditDetail,
   AuditLogEntry,
   AuditLogListFilter,
-} from "./services/audit-log.ts";
+} from "../../../shared/audit/types.ts";
 export {
   _resetSystemSettingsForTest,
   cleanupBootstrapRow,
@@ -36,12 +36,12 @@ export {
   resetSetting,
   SECRET_MASK,
   updateSetting,
-} from "../services/system-settings.ts";
+} from "../../../shared/config/system-settings.ts";
 export type {
   RuntimeEnvConflict,
   SettingValue,
   SystemSettingListItem,
-} from "../services/system-settings.ts";
+} from "../../../shared/config/system-settings.ts";
 export {
   readInstanceSettings,
   saveInstanceSettings,

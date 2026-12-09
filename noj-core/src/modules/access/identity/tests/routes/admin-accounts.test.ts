@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertMatch } from "jsr:@std/assert@^1";
-import { userActorFromAuthenticatedId } from "../../../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 import { eq, inArray } from "drizzle-orm";
 import { createApp } from "../../../../../app.ts";
 import { getDb } from "../../../../../shared/db/connection.ts";
@@ -22,7 +22,7 @@ import {
   initSystemSettings,
   resetEmailProvider,
 } from "../../../../platform/system/index.ts";
-import { updateSetting } from "../../../../platform/services/system-settings.ts";
+import { updateSetting } from "../../../../../shared/config/system-settings.ts";
 import { createAdminAccounts } from "../../services/admin-accounts.ts";
 
 const base = "/api/v1/admin/identity/users";

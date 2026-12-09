@@ -32,7 +32,7 @@ import {
   UI_FILE,
 } from "../types/problem-bundle.ts";
 import type { Context } from "hono";
-import type { UserActor } from "../../access/contracts/actor.ts";
+import type { UserActor } from "../../../shared/access/actor.ts";
 import type { DbTx } from "../../../shared/db/executor.ts";
 import {
   getProblemDraft,

@@ -18,7 +18,7 @@ import { DEFAULT_DOMAIN_ID } from "../../../shared/workspace/types.ts";
 import {
   guestActor,
   userActorFromAuthenticatedId,
-} from "../../access/contracts/actor.ts";
+} from "../../../shared/access/actor.ts";
 import {
   ForbiddenError,
   NotFoundError,

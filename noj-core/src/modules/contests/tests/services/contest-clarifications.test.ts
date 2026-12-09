@@ -25,7 +25,7 @@ import {
 import { createContest, registerForContest } from "../../index.ts";
 import { resetSetting, updateSetting } from "../../../platform/system/index.ts";
 import { publishBaselineVersionForTest } from "../../../../../tests/helper.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 
 await resetDbForTest();
 

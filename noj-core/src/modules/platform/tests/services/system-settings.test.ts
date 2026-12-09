@@ -9,7 +9,7 @@
  * - resetSetting 删除 DB 行
  * - 敏感字段掩码 maskSecret
  */
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import {
   assert,
   assertEquals,

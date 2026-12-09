@@ -4,7 +4,7 @@ import { enqueueSearchIndexTask } from "../../../../application/search-tasks.ts"
 import { systemSettings, users } from "../../../../../shared/db/schema.ts";
 import { hashPassword } from "../security/password.ts";
 import { getEmailConfigStatus } from "../../../../platform/contracts/cross-module/system_services_email-status.ts";
-import { logAuthEvent } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAuthEvent } from "../../../../../shared/audit/audit-log.ts";
 import { recordConsentsForRegistration } from "../../../../../features/legal/index.ts";
 import {
   BadRequestError,
@@ -18,7 +18,7 @@ import {
   enrollRegisteredAccountTx,
   type InvitationRegistrationBoundary,
 } from "../../../registration.ts";
-import { userActorFromAuthenticatedId } from "../../../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 
 /**
  * 密码强度校验最小长度。

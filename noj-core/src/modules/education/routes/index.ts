@@ -43,7 +43,7 @@ import type { DomainInvitationInput } from "../../access/invitations.ts";
 import {
   requireUserActor,
   type UserActor,
-} from "../../access/contracts/actor.ts";
+} from "../../../shared/access/actor.ts";
 
 const router = new Hono<AuthEnv>();
 

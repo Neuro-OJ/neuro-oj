@@ -24,7 +24,7 @@ import {
   resetSetting,
   updateSetting,
 } from "../../../../platform/system/index.ts";
-import { userActorFromAuthenticatedId } from "../../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 
 const base = "/api/v1/admin/community";
 

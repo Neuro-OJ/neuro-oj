@@ -12,7 +12,6 @@
 | `graph.ts`                | 只读图视图 + 进程内 TTL 缓存（10 分钟）与 `invalidateKnowledgeGraphCache()`                |
 | `mappings.ts`             | 题目挂载：读取、人工挂载、审核、`applyAiMapping`（AI 结果落库）、比赛保护过滤              |
 | `tagging.ts`              | AI 打标：`knowledge.tag` 任务、提示词与截断、预算暂停、回填预估与管理 API 支撑             |
-| `offpeak.ts`              | 低峰时段纯函数：`isWithinWindow` / `nextWindowStart`（UTC+8）、设置读取与视图              |
 | `difficulty.ts`           | P2 难度：达标判定、校准公式、每日重算 worker、阶梯与「下一题」                             |
 | `pass-ratio.ts`           | 出题人按题覆盖及格线（`pass_ratio_override`），题目编辑权限 + 审计                         |
 | `objective-full-score.ts` | 客观题套卷满分（作答版本小题数 × 100，`evaluation_attempts` 记分口径）                     |
@@ -122,9 +121,10 @@
 3. 内容 hash（题型、标题、题面、样例、评测模式、评测器摘要，含
    `prompt_version`）与该题最近一次 `succeeded` 相同 → `skipped`。
 4. 已存在 `source='human'` 挂载 → `skipped`（AI 不覆盖人工）。
-5. 低峰时段（`offpeak.ts`）：`knowledge_ai_offpeak_only` 开启且当前不在
-   `knowledge_ai_offpeak_window` 内（北京时间，开始算在内、结束不算）→ **不调用
-   模型、不写 `knowledge_tag_runs`**，任务 `reschedule` 到下一个时段开始。该判断
+5. 低峰时段（`shared/tasks/offpeak.ts`）：`knowledge_ai_offpeak_only`
+   开启且当前不在 `knowledge_ai_offpeak_window`
+   内（北京时间，开始算在内、结束不算）→ **不调用 模型、不写
+   `knowledge_tag_runs`**，任务 `reschedule` 到下一个时段开始。该判断
    在预算检查**之前**。
 6. 本月 `queryPlatformUsage("knowledge.tag")` 的输入+输出 token ≥ 预算（或预算为
    0）→ `budget_paused`，任务 `reschedule` 到下个自然月起点。
@@ -151,9 +151,9 @@
   优惠价；打标不要求实时完成，默认只在该时段调用以降低成本。发布投递与回填投递
   在时段外直接把任务的 `availableAt` 设为下一个时段开始，避免白天被反复领取再
   顺延；时段外执行时同样顺延且不写记录。
-- 低峰时段的判断与投递各有一份 UTC+8 纯计算实现（`offpeak.ts` 与
-  `modules/problems/services/versioning/knowledge-tag-task.ts`）：旧模块不得
-  import 功能代码，设置键名即合同。
+- 低峰时段的判断与投递共用 `shared/tasks/offpeak.ts` 的 UTC+8 纯计算实现（供
+  `tagging.ts` 与 `modules/problems/services/versioning/knowledge-tag-task.ts`
+  调用）。
 - 触发：发布新版本成功后（`problems/services/versioning/publish.ts` 事务内）投递
   任务，去重键 `tag:<versionId>`；开关关闭或草稿保存不投递。发布流程以字符串
   任务类型约定投递，不 import 本目录。

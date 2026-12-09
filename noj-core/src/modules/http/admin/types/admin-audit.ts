@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import type {
   AuditAction,
   AuditDetail,
-} from "../../../platform/types/audit-log.ts";
+} from "../../../../shared/audit/types.ts";
 
 export interface AuditMeta {
   action: AuditAction;

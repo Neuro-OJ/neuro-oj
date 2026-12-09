@@ -21,7 +21,7 @@ import {
   ValidationError,
 } from "../../../../shared/base/errors.ts";
 import { leaveTestContext } from "../../system/index.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import {
   createAnnouncement,
   deleteAnnouncement,

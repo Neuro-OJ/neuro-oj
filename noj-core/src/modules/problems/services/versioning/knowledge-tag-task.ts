@@ -14,69 +14,12 @@
  * 避免白天被反复领取再顺延；handler 执行时还会再判一次。
  */
 import type { DbTx } from "../../../../shared/db/executor.ts";
-import { getSetting } from "../../../platform/index.ts";
+import { getSetting } from "../../../../shared/config/system-settings.ts";
+import { offpeakAvailableAt } from "../../../../shared/tasks/offpeak.ts";
 import { enqueueTaskTx } from "../../../../shared/tasks/repository.ts";
 
 /** 与 `features/knowledge/tagging.ts` 的 `KNOWLEDGE_TAG_TASK_TYPE` 一致。 */
 const KNOWLEDGE_TAG_TASK_TYPE = "knowledge.tag";
-
-/** 与 `features/knowledge/offpeak.ts` 的 `DEFAULT_OFFPEAK_WINDOW` 一致。 */
-const DEFAULT_OFFPEAK_WINDOW = "00:30-08:30";
-
-/**
- * 测试注入点：覆盖「当前时刻」以便断言 `availableAt`（null = 真实时钟）。
- */
-let nowOverride: Date | null = null;
-export function setOffpeakNowForTest(now: Date | null): void {
-  nowOverride = now;
-}
-/** UTC+8 偏移（毫秒）。 */
-const CST_OFFSET_MS = 8 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** 合法时段：`HH:MM-HH:MM`，起止不同。 */
-function parseWindow(
-  window: string,
-): { startMin: number; endMin: number } | null {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/.exec(
-    window.trim(),
-  );
-  if (!match) return null;
-  const startMin = Number(match[1]) * 60 + Number(match[2]);
-  const endMin = Number(match[3]) * 60 + Number(match[4]);
-  return startMin === endMin ? null : { startMin, endMin };
-}
-
-/**
- * 需要等低峰时返回下一个时段开始时刻（ISO），否则 null。
- *
- * 旧模块不得 import 功能代码（`scripts/check-feature-boundaries.ts`），
- * 故按与 `features/knowledge/offpeak.ts` 相同的 UTC+8 算法本地实现；
- * 设置键名即两者的合同。
- */
-export function offpeakAvailableAt(
-  now: Date = nowOverride ?? new Date(),
-): string | null {
-  if (getSetting("knowledge_ai_offpeak_only")?.value === false) return null;
-  const raw = getSetting("knowledge_ai_offpeak_window")?.value;
-  const parsed = (typeof raw === "string" ? parseWindow(raw) : null) ??
-    parseWindow(DEFAULT_OFFPEAK_WINDOW)!;
-  const { startMin, endMin } = parsed;
-  const dayStart =
-    Math.floor((now.getTime() + CST_OFFSET_MS) / DAY_MS) * DAY_MS -
-    CST_OFFSET_MS;
-  const minute = Math.floor(((now.getTime() + CST_OFFSET_MS) % DAY_MS) / 60000);
-  const inside = startMin < endMin
-    ? minute >= startMin && minute < endMin
-    : minute >= startMin || minute < endMin;
-  if (inside) return null;
-  const todayStart = dayStart + startMin * 60000;
-  return new Date(
-    now.getTime() <= todayStart
-      ? todayStart
-      : dayStart + DAY_MS + startMin * 60000,
-  ).toISOString();
-}
 
 /**
  * 在发布事务内登记打标任务（与版本同提交或同回滚）。

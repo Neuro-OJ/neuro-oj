@@ -7,7 +7,7 @@
  */
 
 import { assertEquals } from "jsr:@std/assert@^1";
-import { userActorFromAuthenticatedId } from "../../src/modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../src/shared/access/actor.ts";
 import { createApp } from "../../src/app.ts";
 import { resetDbForTest } from "../helpers/db.ts";
 import {

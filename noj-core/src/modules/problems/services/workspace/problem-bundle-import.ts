@@ -29,7 +29,7 @@ import {
   importDomainProblemDraftBundle,
   parseDomainDraftBundleAsync,
 } from "./problem-bundle-edit.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["noj", "catalog"]);

@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@^1";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import { eq } from "drizzle-orm";
 import { decodeJwt } from "jose";
 import { createApp } from "../../../../app.ts";

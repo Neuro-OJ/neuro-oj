@@ -20,7 +20,7 @@ import type {
   UpdateContestInput,
 } from "../contests/types/contests.ts";
 import { assertWorkspacePermission, loadWorkspace } from "../access/policy.ts";
-import type { UserActor } from "../access/contracts/actor.ts";
+import type { UserActor } from "../../shared/access/actor.ts";
 
 export interface ContestCommandOptions {
   readonly domainSlug: string;

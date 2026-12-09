@@ -1,27 +1,17 @@
 /**
- * @deprecated 审计事实已归 `modules/platform`。
+ * @deprecated 审计事实已迁至 `shared/audit/audit-log.ts`。
  *
- * 旧 system 路径只保留两类迁移适配：旧 admin service 的 RequestContext
- * 调用形状，以及旧认证路径的字符串主体。新的 platform/application 写入必须
- * 直接调用 `recordAudit`/`recordAuthAudit` 并显式传入 actor 与 meta。
+ * 旧 system 路径只保留 `logAudit` 迁移适配（从 RequestContext 取主体与 IP）。
+ * 新代码必须直接调用 `shared/audit/audit-log.ts` 的 `recordAudit`/`recordAuthAudit`。
  */
-import { recordAudit, recordAuthAudit } from "../../services/audit-log.ts";
-import type { Actor, UserActor } from "../../../access/contracts/actor.ts";
-import { getRequestContext } from "./request-context.ts";
-import {
-  _resetAuditLogRetentionForTest,
-  cleanupOldAuditLogs,
-  listAuditLogs,
-  startAuditLogRetentionTask,
-} from "../../services/audit-log.ts";
-export type {
+import { recordAudit } from "../../../../shared/audit/audit-log.ts";
+import type { Actor } from "../../../../shared/access/actor.ts";
+import type {
   AuditAction,
   AuditDetail,
-  AuditLogEntry,
-  AuditLogListFilter,
-} from "../../types/audit-log.ts";
-import type { AuditAction, AuditDetail } from "../../types/audit-log.ts";
+} from "../../../../shared/audit/types.ts";
 import type { DbTx } from "../../../../shared/db/executor.ts";
+import { getRequestContext } from "./request-context.ts";
 
 function contextActor(): Actor | null {
   const context = getRequestContext();
@@ -56,26 +46,3 @@ export async function logAudit(
     throw error;
   }
 }
-
-/** 旧认证 service 适配：直接绑定已解析的主体 ID。 */
-export async function logAuthEvent(
-  actorUserId: string | null,
-  clientIp: string,
-  action: AuditAction,
-  detail: Omit<AuditDetail, "action">,
-): Promise<void> {
-  const actor: UserActor | null = actorUserId
-    ? {
-      kind: "user",
-      userId: actorUserId as UserActor["userId"],
-    }
-    : null;
-  await recordAuthAudit(actor, clientIp, action, detail);
-}
-
-export {
-  _resetAuditLogRetentionForTest,
-  cleanupOldAuditLogs,
-  listAuditLogs,
-  startAuditLogRetentionTask,
-};

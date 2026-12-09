@@ -81,6 +81,5 @@ docker build -t noj-evaluator-python -f docker/evaluator-python/Dockerfile .
 docker build -t noj-oi-cpp docker/oi-cpp
 ```
 
-`.dockerignore` 排除 `target/`、`tests/`、`docker/`、`AGENTS.md`、`CLAUDE.md`
-（构建上下文从 800MB+ 降至 ~200KB）。`docker/python/` 是遗留单容器运行时，
-已不再使用，保留供参考。
+`.dockerignore` 排除 `target/`、`tests/`、`sdk/*/noj_*_sdk/tests/`、`docker/`、`AGENTS.md`、`CLAUDE.md`
+（构建上下文从 800MB+ 降至 ~200KB）。

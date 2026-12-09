@@ -6,19 +6,12 @@
 
 import { buildThirdPartyList, EMPTY_SITE_META } from "~/utils/server/siteMeta";
 import MarkdownRenderer from "~/components/shared/MarkdownRenderer.vue";
+import type { LegalDocumentSnapshot } from "~/composables/useLegal";
 
 const { api } = useApi();
 
-interface LegalDoc {
-  kind: string;
-  version: number;
-  content: string;
-  content_hash: string;
-  is_material: boolean;
-}
-
 const { data, error } = await useAsyncData("legal-privacy", () =>
-  api.get<{ data: { privacy: LegalDoc | null; terms: LegalDoc | null } }>(
+  api.get<{ data: { privacy: LegalDocumentSnapshot | null; terms: LegalDocumentSnapshot | null } }>(
     "/api/v1/legal/documents",
     { silent: true },
   ));

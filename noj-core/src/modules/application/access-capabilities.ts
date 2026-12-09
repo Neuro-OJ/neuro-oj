@@ -6,7 +6,7 @@
  * 已组合的能力，不能用可选 callback 把必要副作用省略掉。
  */
 import type { DbTx } from "../../shared/db/executor.ts";
-import type { UserActor } from "../access/contracts/actor.ts";
+import type { UserActor } from "../../shared/access/actor.ts";
 import type { DomainChangeBoundary } from "../access/domains.ts";
 import type { ClassroomInvitationBoundary } from "../access/invitations.ts";
 import type { MemberRemovalBoundary } from "../access/members.ts";

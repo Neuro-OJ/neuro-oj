@@ -16,7 +16,7 @@ import {
   revokeDomainInvitation,
 } from "../../access/invitations.ts";
 import { workspaceAuditTx } from "../../access/audit.ts";
-import { userActorFromAuthenticatedId } from "../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { assertClassroomCapability, loadClassroom } from "./access.ts";
 
 /** 单次班级邀请复用账号和域邀请流程，不能直接创建平台账号。 */

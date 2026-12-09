@@ -17,7 +17,7 @@ import {
   sealExistingSiteAdminInitialization,
 } from "../../services/auth/admin-initialization.ts";
 import { createSystemActor } from "../../../../../shared/access/system-actors.ts";
-import { userActorFromAuthenticatedId } from "../../../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 import { registerUser } from "../../services/auth/auth-register.ts";
 import { isUserAdmin } from "../../services/security/permissions.ts";
 import { comparePassword } from "../../services/security/password.ts";

@@ -23,7 +23,7 @@ import {
   consumeDomainInvitationCommand,
   previewDomainInvitationCommand,
 } from "../../../application/index.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import { enrollRegisteredAccountTx } from "../../../access/index.ts";
 import { assertInstanceRegistration } from "../../../access/index.ts";
 import { updateSetting } from "../../../platform/system/index.ts";

@@ -14,9 +14,7 @@ usage() {
   cat >&2 <<'EOF'
 用法：bash scripts/run-e2e-domain.sh <domain> [test-runner / deno test 选项]
 
-可选 domain：
-  identity catalog submission contest system community objective
-  admin rate-limit cross-domain browser staging
+可用 domain 列表与选项校验由 scripts/test-runner.ts 统一维护。
 
 示例：bash scripts/run-e2e-domain.sh submission
       bash scripts/run-e2e-domain.sh submission --filter=e2e/s3-support-pkg
@@ -28,22 +26,13 @@ if [[ $# -lt 1 ]]; then
   usage
   exit 2
 fi
+if [[ "$1" == "-h" || "$1" == "--help" ]]; then
+  usage
+  exit 0
+fi
 
 domain="$1"
 shift
-known_domains=(
-  identity catalog submission contest system community objective
-  admin rate-limit cross-domain browser staging
-)
-if [[ ! " ${known_domains[*]} " == *" $domain "* ]]; then
-  echo "错误：未知 domain '$domain'" >&2
-  usage
-  exit 2
-fi
 
 cd "$(dirname "$0")/.."
-if [[ ! -d "e2e/$domain" ]]; then
-  echo "错误：目录 e2e/$domain 不存在" >&2
-  exit 2
-fi
 exec deno run -A --env-file=../env.e2e.template scripts/test-runner.ts domain "$domain" "$@"

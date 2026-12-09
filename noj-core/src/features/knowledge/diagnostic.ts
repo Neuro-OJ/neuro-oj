@@ -7,7 +7,7 @@
  *   直接从中高阶前沿节点起步，同时技能树以专属状态（`placed`）展示差异。
  */
 import { and, eq, inArray } from "drizzle-orm";
-import { userActorFromAuthenticatedId } from "../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../shared/access/actor.ts";
 import { BadRequestError, ValidationError } from "../../shared/base/errors.ts";
 import { getDb } from "../../shared/db/connection.ts";
 import type { DbRoot } from "../../shared/db/executor.ts";

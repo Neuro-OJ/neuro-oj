@@ -9,7 +9,7 @@
 import {
   guestActor,
   userActorFromAuthenticatedId,
-} from "../../access/contracts/actor.ts";
+} from "../../../shared/access/actor.ts";
 import {
   filterProblemsInRunningContest,
   getContestPolicySnapshot,

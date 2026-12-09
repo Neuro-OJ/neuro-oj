@@ -13,6 +13,7 @@
 | ----------- | ----------------------------------------------------------------------- |
 | 框架 / 语言 | Nuxt 4（Vue 3）+ TypeScript                                             |
 | 样式        | Nuxt UI v4 + Tailwind CSS v4（[styling.md](styling.md)）                |
+| 字体        | `@fontsource-variable/geist` / `geist-mono` 随包自托管（中文回退系统字体） |
 | 编辑器      | npm `monaco-editor`，postinstall 自托管 `public/monaco`（非 CDN）       |
 | 图标        | Nuxt UI `UIcon`（`i-lucide-*` 本地打包，SSR / 单二进制离线可用）        |
 | Markdown    | markdown-it + highlight.js + KaTeX + DOMPurify                          |
@@ -28,7 +29,8 @@
 | `layouts/`            | `default`（导航 + 页脚）/ `auth` / `admin`（侧栏 + 顶栏）/ `workspace`                           |
 | `middleware/`         | `auth` / `admin` / `community-moderation`（[data.md](data.md)）                                  |
 | `server/api/`         | `[...slug].ts` 通用代理、`auth/logout.post.ts` 注销（[security.md](security.md)）                |
-| `utils/`              | 纯函数与政策：`sanitize-policy.ts`、`ssr-routes.ts`、`default-workspace.ts`、`i18n.ts`           |
+| `utils/`              | 纯函数与政策：`sanitize-policy.ts`、`ssr-routes.ts`、`default-workspace.ts`、`i18n.ts`，以及自动生成的共享契约 `utils/generated/api-contracts.ts` |
+| `types/`              | 第三方库类型补充声明（如 `highlight-languages.d.ts`）；业务类型放 `utils/`、`composables/` 或组件内 |
 | `app.vue`             | 根组件；`--c-*` CSS 变量唯一定义处                                                               |
 | `assets/css/main.css` | Tailwind v4 `@theme`（映射 `--c-*`）+ `--ui-*` + `prose-neuro`                                   |
 
@@ -39,31 +41,30 @@
 
 ```text
 components/
-├── base/             10  无业务语义的原子件（AsyncContent / TableSkeleton / DialogModal / ToastBanner / 分页 / 计数 / 分屏）
+├── base/              9  无业务语义的原子件（AsyncContent / TableSkeleton / DialogModal / ToastBanner / 分页 / 计数 / 分屏）
 ├── shared/            4  跨领域业务件（Markdown 渲染与编辑、UserIdentity、LibraryPageHeader）
 ├── layout/            9  全局框架与横幅（Navbar / FooterBar / UserMenu / Breadcrumb / BrandLogo / 三种全局 Banner / AccountNotifications）
 ├── home/              3  首页区块（HomeLatestSubmissions / HomeStatsToggle / HomeCheckinPanel）
-├── problem/          22  题目域（Header / Statement / MetaCard / Answer / Solutions / Submissions / Workspace / Versions / 标签与自测）
+├── problem/          18  题目域（Header / Statement / MetaCard / Answer / Solutions / Submissions / Versions / 标签与自测）
 │   ├── objective/     2  客观题（ObjectiveQuestionForm / ObjectiveRichText）
 │   └── ui/            2  界面题（UiProblemFrame 渲染题包 iframe / UiProblemRuns）
-├── submission/       12  提交与评测（SubmissionCard / SubmissionResult 面板 / SubmissionStatusBadge / QueueRow / CaseResults / 判题动作）
+├── submission/       17  提交与评测（SubmissionCard / SubmissionResult 面板 / AiFeedbackPanel / LlmTraceTimeline / 判题动作）
 ├── contest/           3  竞赛（ContestAnswer / ContestForm / ContestClarificationsPanel）
 ├── training/          2  题单（TrainingEditor / TrainingAddToMenu）
 ├── community/         8  社区与私信（CommentCard / ReportModal / Index / PostDetail / 通知与举报详情）
 ├── ranking/           4  榜单与签到（RankBadge / CheckinCard / CheckinLeaderboard / CheckinContributionGraph）
-├── search/            2  搜索（SearchPalette / SearchResultItem）
+├── search/            3  搜索（DomainCommandPalette / SearchPalette / SearchResultItem）
 ├── auth/              9  认证与账号设置（AuthFormCard / AuthTextInput / AuthPasswordField / UserByokSettings / Auth*SettingsSection）
 ├── legal/             1  合规（LegalConsentModal）
 ├── editor/           13  出题编辑器（Editor* 工具栏/侧栏/运行时 / MonacoEditor / ProblemSampleEditor）
 ├── admin/            14  后台骨架（Admin* 表格/表单/抽屉/命令面板/实例导航 / 回调目录 / LLM 别名）
-├── education/        19  教务（Assignment* / Classroom* / Student* / 作业矩阵与批改）
-├── knowledge/         4  知识图谱（KnowledgePicker / Tags / EditorPanel / NextLink）
+├── education/        17  教务（Assignment* / Classroom* / Student* / 作业矩阵与批改）
+├── knowledge/         6  知识图谱（KnowledgePicker / Tags / EditorPanel / NextLink / SkillTree / DiagnosticModal）
 ├── workspace/         6  工作空间（WorkspaceHomeContent / Hero / SettingsShell / InvitationManager / 限额与设置表单）
-├── announcements/     4  公告（AnnouncementDetail / List / Manager / Section）
-└── legacy/            0  冻结目录，不登记自动导入
+└── announcements/     4  公告（AnnouncementDetail / List / Manager / Section）
 ```
 
-合计 147 个组件。`problem/` 的 22 不含 `objective/` 与 `ui/`。
+合计 154 个组件。`problem/` 的 18 不含 `objective/` 与 `ui/`。
 `layout/` 里的 `AnnouncementBanner`、`BanBanner`、`EmailVerificationBanner` 是全局框架横幅，
 不属于公告业务域，不要移进 `announcements/`。
 
@@ -74,7 +75,7 @@ components/
 | 编号 | 规则 |
 | --- | --- |
 | R1 | 组件名 = `PascalCase`，领域目录内的组件**必须**以领域词开头（`problem/ProblemHeader.vue`）。 |
-| R2 | 新名字必须全局唯一；`legacy/` 不参与自动导入，不占用组件名。 |
+| R2 | 新名字必须全局唯一。 |
 | R3 | 只有 `base/`、`shared/`、`layout/` 豁免领域前缀；`education/` 是第三个豁免目录（见 D2）。 |
 | R4 | 后缀语义：`*Modal` 业务弹窗、`*Drawer` 侧边抽屉、`*Section` 页面区块、`*Panel` 可操作面板、`*Card` 可点击卡片、`*Badge` 状态/标识、`*Banner` 横幅、`*Skeleton` 骨架屏。 |
 | R5 | 拼写统一：`Checkin`（不再出现 `CheckIn`），与后端 `/api/v1/rankings/checkin` 对齐。 |
@@ -135,7 +136,7 @@ components: {
 }
 ```
 
-Nuxt 递归扫描每个登记目录，`problem/objective`、`problem/ui` 不用单列；`legacy/` 故意不登记。
+Nuxt 递归扫描每个登记目录，`problem/objective`、`problem/ui` 不用单列。
 **漏登记一个目录不会构建失败**，表现为该目录组件静默不解析（页面空白 / 未知标签），
 新增目录时同时改这里与本文的目录树。
 
@@ -158,23 +159,34 @@ Nuxt 递归扫描每个登记目录，`problem/objective`、`problem/ui` 不用�
 
 - `<script setup lang="ts">` Composition API；组件 PascalCase，页面 kebab-case。
 - 全局状态用 `useState()` 共享（如 `useAuth` 的 `auth:user`）。
-- API 调用封装在 `composables/`；类型写在组件或 composable 内，没有 `types/` 目录。
+- API 调用封装在 `composables/`；跨端核心契约使用 `utils/generated/api-contracts.ts`（`scripts/gen-api-contracts.ts` 生成，禁止手改），其余业务类型写在 `utils/`、`composables/` 或组件内，`types/` 仅放第三方 `*.d.ts` 类型声明。
 - 弹窗与 Toast 基于 Nuxt UI（`useOverlay` / `useToast`），SweetAlert2 已移除。
 - 组件测试在 `tests/components/*.spec.ts`，按组件文件名一一对应；stub 键是组件名，改名时必须同步。
 
 ## Nuxt 配置要点
 
 ```ts
-// lucide 集合本地打包，SSR / 单二进制离线渲染图标
-icon: { serverBundle: 'local', clientBundle: { scan: true, collections: ['lucide'], includeAllCollections: true } }
-nitro: { preset: 'deno-server' }        // deno compile 必需
-hooks: { close: () => process.exit(0) } // 防止 Nitro 关闭时进程 hang
+// @nuxt/icon：lucide 集合本地打包，动态空间导航图标显式列入 clientBundle.icons
+icon: { serverBundle: 'local', clientBundle: { scan: true, icons: ['lucide:...'] } }
+// @nuxt/fonts：关闭全部远程 provider，改由 @fontsource-variable 随 CSS 自托管 Geist 字体
+fonts: { providers: { npm: false, fontsource: false, google: false, /* ... */ } }
+nitro: { preset: 'deno-server' } // deno compile 必需
+// 仅在单二进制产物退出，避免 nuxt dev 配置重启时杀掉开发服务器
+hooks: { close: () => { if (!process.argv.includes('dev')) process.exit(0) } }
 ```
+
+## 文案表与 API 错误
+
+NOJ 前端只提供简体中文界面（语言切换已于 2026-11-08 移除，issue #685）。
+
+- 文案集中维护在 `utils/i18n.ts` 的 `messages`（键 → 中文）；组件中通过 `useI18n()` 取得 `t(key, params)`，纯函数中直接使用 `translate(key, params)`。`{name}` 占位符由 `params` 替换，未知键原样返回键名。
+- 面包屑标签（`utils/breadcrumb.ts`）复用同一张表；新增页面可直接写中文，仅复用或与错误码 / 面包屑共享的文案进文案表。
+- API 错误统一用 `utils/server/apiError.ts` 的 `extractApiError(err)`：优先展示后端给出的 `error` 字段，否则按机器码映射 `error.<CODE>`，再退回超时/网络/HTTP 状态码通用文案。
 
 ## 已知限制
 
 - SEO 基础已具备（动态页 `useSeoMeta`、OG、sitemap、robots），结构化数据与关键词策略待补。
-- 无图片优化（仅 `logo.jpg`）、无字体优化（系统字体栈，无 web font）。
+- 无图片优化（仅 `logo.jpg`）；英文与等宽字体经 `@fontsource-variable/geist` 和 `@fontsource-variable/geist-mono` 自托管，中文回退系统字体栈，构建与运行期不依赖外网字体 CDN。
 - 参考：[Nuxt 4](https://nuxt.com/docs) · [Vue 3](https://vuejs.org/) ·
   [Tailwind CSS](https://tailwindcss.com/) ·
   [Monaco](https://microsoft.github.io/monaco-editor/)

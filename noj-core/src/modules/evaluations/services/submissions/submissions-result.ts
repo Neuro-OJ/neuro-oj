@@ -20,7 +20,7 @@ import { getDb } from "../../../../shared/db/connection.ts";
 import type { DbTx } from "../../../../shared/db/executor.ts";
 import { enqueueSearchIndexTask } from "../../../application/search-tasks.ts";
 import type { JudgeResult, SubmissionStatus } from "../../types/index.ts";
-import type { SystemActor } from "../../../access/contracts/actor.ts";
+import type { SystemActor } from "../../../../shared/access/actor.ts";
 import { getLogger } from "@logtape/logtape";
 const logger = getLogger(["noj", "submission"]);
 import { Channels } from "../../../../shared/sse/event-bus.ts";

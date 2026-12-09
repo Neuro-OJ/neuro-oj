@@ -8,7 +8,7 @@
 import type { DbRoot } from "../../shared/db/executor.ts";
 import { runBestEffort } from "../../shared/base/best-effort.ts";
 import { getDb } from "../../shared/db/connection.ts";
-import type { UserActor } from "../access/contracts/actor.ts";
+import type { UserActor } from "../../shared/access/actor.ts";
 import { invalidateAuthUserCache } from "../access/identity/services/security/auth-cache.ts";
 import {
   type AccountLifecycleBoundary,

@@ -24,7 +24,7 @@ import {
   updateAssignmentFeedback,
 } from "../../index.ts";
 import { assignmentFixture } from "../_assignment-fixture.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 
 async function fixture() {
   const f = await assignmentFixture();

@@ -3,7 +3,7 @@
  *
  * 覆盖：创建、本人列表、状态机合法/非法转换、未知请求报错。
  */
-import { userActorFromAuthenticatedId } from "../../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { assertEquals, assertRejects } from "jsr:@std/assert@^1";
 import { getDb } from "../../../shared/db/connection.ts";
 import { resetDbForTest } from "../../../../tests/helpers/db.ts";

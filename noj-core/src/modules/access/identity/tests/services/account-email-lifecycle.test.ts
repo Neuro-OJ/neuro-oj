@@ -27,7 +27,7 @@ import { takeMockEmailsForTest } from "../../../../platform/system/services/emai
 import { getPost } from "../../../../communication/index.ts";
 import { jsonRequest } from "../../../../../../tests/helper.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../../shared/workspace/types.ts";
-import { userActorFromAuthenticatedId } from "../../../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 
 async function seedUser(verified = false) {
   const id = crypto.randomUUID();

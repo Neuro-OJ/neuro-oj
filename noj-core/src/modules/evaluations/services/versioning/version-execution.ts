@@ -6,7 +6,7 @@ import { AppError } from "../../../../shared/base/errors.ts";
 import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
 import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
 import { getStorageProvider } from "../../../assets/storage/mod.ts";
-import { enforceResourceLimits } from "../../../problems/contracts/cross-module/services_problems_problem-field-guard.ts";
+import { enforceResourceLimits } from "../../../problems/index.ts";
 import { isOiRuntimeConfig } from "../../../problems/types/runtime-config.ts";
 import { type LlmConfig } from "../../../problems/types/problems.ts";
 import { type ProblemContentV1 } from "../../../problems/types/problem-content.ts";

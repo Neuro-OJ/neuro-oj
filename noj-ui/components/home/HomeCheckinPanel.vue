@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import type { CheckInResponse } from '~/utils/generated/api-contracts';
+
 const props = defineProps<{
-  initialCheckIn?: { checked_in: boolean; streak: number };
+  initialCheckIn?: CheckInResponse;
 }>();
 const { user, isLoggedIn } = useAuth();
 const { api } = useApi();
@@ -46,7 +48,7 @@ function playCheckInAnim(delays: {
 async function fetchTodayCheckIn() {
   if (!isLoggedIn.value || props.initialCheckIn !== undefined) return;
   try {
-    const res = await api.get<{ data: { checked_in: boolean; streak: number } }>(
+    const res = await api.get<{ data: CheckInResponse }>(
       '/api/v1/checkin/today',
       { silent: true, redirectOnUnauthorized: false },
     );
@@ -68,7 +70,7 @@ async function handleCheckIn() {
   if (checkInLoading.value || checkedIn.value) return;
   checkInLoading.value = true;
   try {
-    const res = await api.post<{ data: { checked_in: boolean; streak: number } }>(
+    const res = await api.post<{ data: CheckInResponse }>(
       '/api/v1/checkin',
     );
     if (res.data) {

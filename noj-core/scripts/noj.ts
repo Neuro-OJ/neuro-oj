@@ -29,7 +29,7 @@ import {
   sealExistingSiteAdminInitialization,
 } from "../src/modules/access/identity/index.ts";
 import { createSystemActor } from "../src/shared/access/system-actors.ts";
-import { userActorFromAuthenticatedId } from "../src/modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../src/shared/access/actor.ts";
 import { initProblem } from "./problems-init.ts";
 import {
   isProblemTemplateName,

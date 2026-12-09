@@ -6,7 +6,7 @@
  */
 import type { DbTx, Executor } from "../../src/shared/db/executor.ts";
 import { createSystemActor } from "../../src/shared/access/system-actors.ts";
-import { userActorFromAuthenticatedId } from "../../src/modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../src/shared/access/actor.ts";
 import {
   addDomainMemberTx,
   joinDomain as joinDomainForActor,

@@ -4,7 +4,7 @@ import {
   optionalAuthMiddleware,
 } from "../../access/identity/middleware/auth.ts";
 import { type OptionalAuthEnv } from "../../../shared/http/hono-env.ts";
-import { userActorFromAuthenticatedId } from "../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import {
   addDomainContestParticipantsCommand,
   createDomainContestCommand,

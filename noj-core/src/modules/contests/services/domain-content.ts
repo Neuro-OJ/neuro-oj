@@ -14,7 +14,7 @@ import { serializeQuestion } from "../../problems/contracts/cross-module/service
 import {
   resolveProblemTemplate,
   resolveProblemUiHtml,
-} from "../../problems/contracts/cross-module/services_support-package.ts";
+} from "../../problems/index.ts";
 import { getDomainContestProblems } from "./domain-results.ts";
 import { loadDomainContest } from "./domain-access.ts";
 import { computeContestStatus } from "./contests.ts";

@@ -2,6 +2,7 @@
  * 用户榜单相关类型与 composable。
  * 与后端 services/rankings.ts 响应字段对齐。
  */
+import type { CheckinLeaderboardRow } from '~/utils/generated/api-contracts';
 
 export interface RankingRow {
   /** 1-based 全局名次 */
@@ -45,14 +46,7 @@ export function useRankings(page: Ref<number>, limit: number = 50) {
 }
 
 /** 签到活跃榜行（issue #184 / #580），与后端 getCheckinLeaderboard 对齐。 */
-export interface CheckinRankingRow {
-  /** 1-based 名次（签到天数倒序 + 用户名升序） */
-  rank: number;
-  user_id: string;
-  username: string;
-  /** 当月签到天数 */
-  days: number;
-}
+export type CheckinRankingRow = CheckinLeaderboardRow;
 
 export interface CheckinRankingsResponse {
   data: CheckinRankingRow[];

@@ -17,7 +17,10 @@ import {
   validateDomainLimits,
 } from "../../../../shared/workspace/resource-policy.ts";
 import { assertWorkspacePermission, loadWorkspaceTx } from "../../policy.ts";
-import { requireUserActor, type UserActor } from "../../contracts/actor.ts";
+import {
+  requireUserActor,
+  type UserActor,
+} from "../../../../shared/access/actor.ts";
 import { workspaceAuditTx } from "../../audit.ts";
 import { getInstanceResourcePolicy } from "../../../platform/contracts/resource-policy.ts";
 import { effectiveDomainConfiguration } from "../../../../shared/workspace/capabilities.ts";

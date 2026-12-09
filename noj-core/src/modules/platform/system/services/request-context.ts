@@ -14,7 +14,7 @@ import {
   isUserActor,
   type UserActor,
   userActorFromAuthenticatedId,
-} from "../../../access/contracts/actor.ts";
+} from "../../../../shared/access/actor.ts";
 
 export interface RequestContext {
   /** 已完成认证的用户身份；匿名观测上下文可为 GuestActor。 */

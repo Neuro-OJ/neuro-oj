@@ -24,7 +24,7 @@ import {
 } from "../../../../../shared/db/schema.ts";
 import { FULL_SCORE } from "../../../../../shared/base/constants.ts";
 import { AppError, NotFoundError } from "../../../../../shared/base/errors.ts";
-import type { SystemActor } from "../../../../access/contracts/actor.ts";
+import type { SystemActor } from "../../../../../shared/access/actor.ts";
 import {
   applyAttemptResultTx,
   createEvaluationAttemptTx,

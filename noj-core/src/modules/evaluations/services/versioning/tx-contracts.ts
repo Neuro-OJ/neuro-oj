@@ -8,7 +8,7 @@
 import type {
   SystemActor,
   UserActor,
-} from "../../../access/contracts/actor.ts";
+} from "../../../../shared/access/actor.ts";
 import type { DbTx } from "../../../../shared/db/executor.ts";
 import {
   type ApplyAttemptOutcome,

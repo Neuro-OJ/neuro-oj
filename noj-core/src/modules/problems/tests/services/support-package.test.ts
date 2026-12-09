@@ -13,7 +13,7 @@ import {
   getSupportPackageBytes,
 } from "../../index.ts";
 import { getProblemDraft } from "../../services/versioning/draft.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import { AppError, ForbiddenError } from "../../../../shared/base/errors.ts";
 import {
   getStorageProvider,

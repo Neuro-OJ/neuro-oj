@@ -64,7 +64,7 @@ import {
   releaseDomainStorageUpload,
   reserveDomainStorageUpload,
   settleDomainStorageUpload,
-} from "../../../assets/contracts/cross-module/services_storage-quota.ts";
+} from "../../../assets/index.ts";
 import { consumeDomainSubmissionQuota } from "../../../access/contracts/cross-module/workspace_services_submission-limit.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import { isOiRuntimeConfig } from "../../../problems/types/runtime-config.ts";

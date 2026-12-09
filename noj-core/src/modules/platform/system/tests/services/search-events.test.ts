@@ -2,7 +2,7 @@ import { getDb } from "../../../../../shared/db/connection.ts";
 import { resetDbForTest } from "../../../../../../tests/helpers/db.ts";
 import { users } from "../../../../../shared/db/schema.ts";
 import { createAnnouncement } from "../../../services/announcements.ts";
-import { userActorFromAuthenticatedId } from "../../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 import { enterTestContext, leaveTestContext } from "../../index.ts";
 import { assertSearchEventPublished } from "../../../../../../tests/helper/search-events.ts";
 import { connectRedis } from "../../../../../shared/mq/connection.ts";

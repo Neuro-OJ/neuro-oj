@@ -18,7 +18,7 @@ import {
   createDomain,
   setMemberRole,
 } from "../../../tests/helpers/workspace-actors.ts";
-import { userActorFromAuthenticatedId } from "../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../shared/access/actor.ts";
 import { _resetBanCacheForTest } from "../../modules/access/identity/services/security/banCache.ts";
 import { signToken as signLiveToken } from "../../modules/access/identity/services/security/jwt.ts";
 import { updateSetting } from "../../modules/platform/index.ts";

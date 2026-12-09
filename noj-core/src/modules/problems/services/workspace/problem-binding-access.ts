@@ -20,7 +20,7 @@ import {
 import {
   guestActor,
   userActorFromAuthenticatedId,
-} from "../../../access/contracts/actor.ts";
+} from "../../../../shared/access/actor.ts";
 import { loadWorkspaceTx } from "../../../access/policy.ts";
 import { loadPublicContestSecrecy } from "../../../contests/contracts/read.ts";
 import {

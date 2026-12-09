@@ -17,12 +17,12 @@ import {
   MAX_SAFE_PAGE,
   parsePagination,
 } from "../../../shared/http/pagination.ts";
-import { userActorFromAuthenticatedId } from "../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import {
   getObjectiveSubmissionCommand,
   listObjectiveSubmissionsCommand,
 } from "../../application/evaluations.ts";
-import { listLlmModelAliases } from "../../platform/contracts/cross-module/gateway_services_llm-model-aliases.ts";
+import { listLlmModelAliases } from "../../platform/index.ts";
 import { LLM_DEFAULT_MODEL_ALIAS } from "../types/problems.ts";
 import {
   assertProblemEditPermissionForActor,

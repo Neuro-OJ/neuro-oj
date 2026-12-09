@@ -16,7 +16,7 @@ import {
   ensureDefaultWorkspace,
 } from "../../../../../tests/helpers/workspace-actors.ts";
 import { deleteProblemCommand } from "../../../application/index.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import {
   createDomainProblem,
   createProblem,

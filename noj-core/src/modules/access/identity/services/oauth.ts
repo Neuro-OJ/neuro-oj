@@ -18,7 +18,7 @@ import {
   ConflictError,
   NotFoundError,
 } from "../../../../shared/base/errors.ts";
-import { logAuthEvent } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAuthEvent } from "../../../../shared/audit/audit-log.ts";
 import { toUserResponse } from "./auth/auth-register.ts";
 import {
   assertLoginNotBanned,
@@ -28,8 +28,8 @@ import {
 import { recordConsentsForRegistration } from "../../../../features/legal/index.ts";
 import { getInstanceAccessPolicy } from "../../../platform/contracts/resource-policy.ts";
 import { enrollRegisteredAccountTx } from "../../registration.ts";
-import { userActorFromAuthenticatedId } from "../../contracts/actor.ts";
-import { getSetting } from "../../../platform/contracts/cross-module/services_system-settings.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
+import { getSetting } from "../../../../shared/config/system-settings.ts";
 import { ForbiddenError } from "../../../../shared/base/errors.ts";
 import type { UserResponse } from "../types/auth.ts";
 

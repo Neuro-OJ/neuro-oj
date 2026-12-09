@@ -17,7 +17,7 @@ import {
   selfTests,
   submissions,
 } from "../../../shared/db/schema.ts";
-import { getSetting } from "../../platform/contracts/cross-module/services_system-settings.ts";
+import { getSetting } from "../../../shared/config/system-settings.ts";
 import { getRedis } from "../../../shared/mq/connection.ts";
 import { listSweepTargets } from "../../../shared/mq/sweep-targets.ts";
 import { observability as metrics } from "../../platform/observability/write.ts";

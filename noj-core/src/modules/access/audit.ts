@@ -10,9 +10,9 @@ import {
   type SystemActor,
   type UserActor,
   userActorFromAuthenticatedId,
-} from "./contracts/actor.ts";
+} from "../../shared/access/actor.ts";
 import type { WorkspaceAuditAction } from "../../shared/workspace/audit.ts";
-import { appendAuditLogTx } from "../platform/contracts/audit.ts";
+import { appendAuditLogTx } from "../../shared/audit/audit-log.ts";
 import { accessAuditEntry } from "./audit-entries.ts";
 
 export type AccessAuditActor = UserActor | SystemActor;

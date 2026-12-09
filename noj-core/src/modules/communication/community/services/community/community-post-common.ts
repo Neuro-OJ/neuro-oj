@@ -5,7 +5,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../../../../../shared/base/errors.ts";
-import { resolveProblemIdOrNull } from "../../../../problems/contracts/cross-module/services_problem-resolve.ts";
+import { resolveProblemIdOrNull } from "../../../../problems/index.ts";
 import { endedWindowCondition } from "../../../../contests/contracts/cross-module/services_contest-window.ts";
 import { unendedPublicContestForProblem } from "../../../../contests/contracts/cross-module/services_problem-secrecy.ts";
 import { isActorSilencedByRunningContest } from "../../../../../features/contest-community-silence/index.ts";

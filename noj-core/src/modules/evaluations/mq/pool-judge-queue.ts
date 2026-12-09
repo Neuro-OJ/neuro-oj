@@ -4,7 +4,7 @@ import {
   normalizeOiRuntimeConfig,
   validateOiRuntimeConfig,
 } from "../../problems/types/runtime-config.ts";
-import { validateRuntimeConfig } from "../../problems/contracts/cross-module/services_problems_problems-types.ts";
+import { validateRuntimeConfig } from "../../problems/index.ts";
 import {
   buildJudgeQueues,
   JUDGE_QUEUE_LAYOUT,

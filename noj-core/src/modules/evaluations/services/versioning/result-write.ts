@@ -21,7 +21,7 @@ import type { DbTx, Executor } from "../../../../shared/db/executor.ts";
 import type {
   SystemActor,
   UserActor,
-} from "../../../access/contracts/actor.ts";
+} from "../../../../shared/access/actor.ts";
 import {
   evaluationAttempts,
   objectiveSubmissions,

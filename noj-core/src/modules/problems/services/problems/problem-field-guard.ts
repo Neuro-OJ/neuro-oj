@@ -36,7 +36,7 @@ import {
   isUserAdmin,
 } from "../../../access/contracts/cross-module/identity_services_security_permissions.ts";
 import type { CapabilityName } from "../../../../shared/access/roles.ts";
-import { getSetting } from "../../../platform/contracts/cross-module/services_system-settings.ts";
+import { getSetting } from "../../../../shared/config/system-settings.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["noj", "catalog"]);

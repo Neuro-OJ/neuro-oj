@@ -15,7 +15,7 @@ import {
   deleteOwnAccount,
   hashPassword,
 } from "../../../identity/index.ts";
-import { userActorFromAuthenticatedId } from "../../../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 import { loadWorkspace } from "../../index.ts";
 import {
   createDomain,

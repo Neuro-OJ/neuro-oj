@@ -6,7 +6,7 @@ import { invalidateAuthUserCache } from "./security/auth-cache.ts";
 import { isInvalidEmailAddress } from "../../../../shared/security/email-address.ts";
 import { generateResetToken, hashResetToken } from "./security/resetToken.ts";
 import { isEmailSuppressed } from "../../../platform/contracts/cross-module/system_services_email-delivery_service.ts";
-import { logAuthEvent } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAuthEvent } from "../../../../shared/audit/audit-log.ts";
 import { sendPasswordResetEmail } from "../../../platform/contracts/cross-module/system_services_email.ts";
 import { BadRequestError } from "../../../../shared/base/errors.ts";
 import { getLogger } from "@logtape/logtape";

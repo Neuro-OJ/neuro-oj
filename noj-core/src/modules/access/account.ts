@@ -25,8 +25,8 @@ import {
   assertAvailableAdminRemainsTx,
   lockAdminMutationsTx,
 } from "./admin-policy.ts";
-import type { UserActor } from "./contracts/actor.ts";
-import { requireUserActor } from "./contracts/actor.ts";
+import type { UserActor } from "../../shared/access/actor.ts";
+import { requireUserActor } from "../../shared/access/actor.ts";
 import {
   assertAccountHasNoOwnedDomainTx,
   type MemberRemovalBoundary,

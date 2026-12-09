@@ -3,6 +3,8 @@ import { extractApiError } from '~/utils/server/apiError'
 import { useToast } from '~/composables/useToast'
 import type { AdminColumn } from "~/components/admin/AdminTable.vue"
 import { useDialog } from '~/composables/useDialog'
+import { TAG_KINDS } from '~/utils/generated/api-contracts'
+import type { CreateTagInput, TagKind, TagResponse } from '~/utils/generated/api-contracts'
 
 definePageMeta({
   layout: "admin",
@@ -17,23 +19,15 @@ const { dialog } = useDialog()
 
 useRequireLogin()
 
-interface Tag {
-  id: string
-  name: string
-  kind: 'problem' | 'algorithm'
-  problem_count: number
-  created_at: string
-  updated_at: string
-}
-
-const tags = ref<Tag[]>([])
+const tags = ref<TagResponse[]>([])
 const tableLoading = ref(true)
 const tableError = ref("")
 
-const kindLabels: Record<Tag['kind'], string> = {
+const kindLabels: Record<TagKind, string> = {
   problem: '题目标签',
   algorithm: '算法标签',
 }
+const kindOptions = TAG_KINDS.map((kind) => ({ label: kindLabels[kind], value: kind }))
 
 const columns: AdminColumn[] = [
   { key: "name", label: "名称" },
@@ -48,7 +42,7 @@ async function loadTags() {
   tableLoading.value = true
   tableError.value = ""
   try {
-    const res = await api.get<{ data: Tag[] }>("/api/v1/tags", { silent: true })
+    const res = await api.get<{ data: TagResponse[] }>("/api/v1/tags", { silent: true })
     tags.value = res.data
   } catch (err: unknown) {
     tableError.value = extractApiError(err).message
@@ -63,9 +57,9 @@ watch(isLoggedIn, (val) => {
 
 // ── 创建/编辑弹窗 ──
 const showForm = ref(false)
-const editingTag = ref<Tag | null>(null)
+const editingTag = ref<TagResponse | null>(null)
 const formName = ref("")
-const formKind = ref<'problem' | 'algorithm'>('problem')
+const formKind = ref<TagKind>('problem')
 const saving = ref(false)
 const formError = ref("")
 
@@ -77,7 +71,7 @@ function openCreate() {
   showForm.value = true
 }
 
-function openEdit(tag: Tag) {
+function openEdit(tag: TagResponse) {
   editingTag.value = tag
   formName.value = tag.name
   formKind.value = tag.kind
@@ -92,18 +86,16 @@ async function handleSave() {
   }
   saving.value = true
   formError.value = ""
+  const payload: CreateTagInput = {
+    name: formName.value.trim(),
+    kind: formKind.value,
+  }
   try {
     if (editingTag.value) {
-      await api.put(`/api/v1/tags/${editingTag.value.id}`, {
-        name: formName.value.trim(),
-        kind: formKind.value,
-      })
+      await api.put(`/api/v1/tags/${editingTag.value.id}`, payload)
       toast.success("标签已更新")
     } else {
-      await api.post("/api/v1/tags", {
-        name: formName.value.trim(),
-        kind: formKind.value,
-      })
+      await api.post("/api/v1/tags", payload)
       toast.success("标签已创建")
     }
     showForm.value = false
@@ -116,7 +108,7 @@ async function handleSave() {
 }
 
 // ── 合并弹窗 ──
-const mergeSource = ref<Tag | null>(null)
+const mergeSource = ref<TagResponse | null>(null)
 const showMergeModal = ref(false)
 const mergeTargetId = ref("")
 const merging = ref(false)
@@ -129,7 +121,7 @@ const mergeTargetOptions = computed(() =>
     .map((t) => ({ label: `${kindLabels[t.kind]}: ${t.name}`, value: t.id })),
 )
 
-function openMerge(tag: Tag) {
+function openMerge(tag: TagResponse) {
   mergeSource.value = tag
   mergeTargetId.value = ""
   mergeError.value = ""
@@ -159,7 +151,7 @@ async function handleMerge() {
 }
 
 // ── 删除（useDialog danger 确认） ──
-async function confirmDelete(tag: Tag) {
+async function confirmDelete(tag: TagResponse) {
   const ok = await dialog({
     title: "确认删除标签？",
     text: `将删除「${tag.name}」（${kindLabels[tag.kind]}）。此操作不可撤销，关联题目将失去该标签。`,
@@ -198,23 +190,23 @@ async function confirmDelete(tag: Tag) {
     >
       <template #cell="{ row, column }">
         <template v-if="column.key === 'kind'">
-          <UBadge size="sm" variant="subtle" :color="(row as unknown as Tag).kind === 'algorithm' ? 'secondary' : 'primary'">
-            {{ kindLabels[(row as unknown as Tag).kind] }}
+          <UBadge size="sm" variant="subtle" :color="(row as unknown as TagResponse).kind === 'algorithm' ? 'secondary' : 'primary'">
+            {{ kindLabels[(row as unknown as TagResponse).kind] }}
           </UBadge>
         </template>
         <template v-else-if="column.key === 'created_at'">
-          {{ new Date((row as unknown as Tag).created_at).toLocaleString("zh-CN") }}
+          {{ new Date((row as unknown as TagResponse).created_at).toLocaleString("zh-CN") }}
         </template>
       </template>
       <template #actions="{ row }">
         <div class="flex gap-1.5 justify-center">
-          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-primary-bg hover:text-text" title="编辑" aria-label="编辑" @click="openEdit(row as unknown as Tag)">
+          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-primary-bg hover:text-text" title="编辑" aria-label="编辑" @click="openEdit(row as unknown as TagResponse)">
             <UIcon name="i-lucide-pencil" class="size-3.5" />
           </UButton>
-          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300" title="合并到其他标签" aria-label="合并" @click="openMerge(row as unknown as Tag)">
+          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300" title="合并到其他标签" aria-label="合并" @click="openMerge(row as unknown as TagResponse)">
             <UIcon name="i-lucide-git-merge" class="size-3.5" />
           </UButton>
-          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-red-50 hover:text-error-text hover:border-error-text/30" title="删除" aria-label="删除" @click="confirmDelete(row as unknown as Tag)">
+          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-red-50 hover:text-error-text hover:border-error-text/30" title="删除" aria-label="删除" @click="confirmDelete(row as unknown as TagResponse)">
             <UIcon name="i-lucide-trash-2" class="size-3.5" />
           </UButton>
         </div>
@@ -244,7 +236,7 @@ async function confirmDelete(tag: Tag) {
         <label class="text-xs font-semibold text-text">类型 <span class="text-error-text">*</span></label>
         <USelect
           v-model="formKind"
-          :items="[{ label: '题目标签', value: 'problem' }, { label: '算法标签', value: 'algorithm' }]"
+          :items="kindOptions"
           class="w-full"
         />
       </div>

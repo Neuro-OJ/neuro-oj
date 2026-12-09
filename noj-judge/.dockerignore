@@ -3,6 +3,9 @@ target/
 
 # 构建不需要的目录
 tests/
+sdk/common/noj_sdk_common/tests/
+sdk/evaluator/noj_evaluator_sdk/tests/
+sdk/solution/noj_solution_sdk/tests/
 docker/
 
 # 环境、密钥与日志

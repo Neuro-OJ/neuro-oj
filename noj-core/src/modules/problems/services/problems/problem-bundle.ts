@@ -19,7 +19,7 @@ import {
   DEFAULT_DOMAIN_ID,
   DEFAULT_DOMAIN_SLUG,
 } from "../../../../shared/workspace/types.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import { MAX_SUPPORT_PACKAGE_SIZE } from "../support-package.ts";
 import {
   deriveDraftContentFromProblem,
@@ -32,7 +32,7 @@ import { getProblem } from "./problems-list.ts";
 import { importDomainProblemBundle } from "../workspace/problem-bundle-import.ts";
 import { importDomainProblemDraftBundle } from "../workspace/problem-bundle-edit.ts";
 import { parseBundleZip } from "../bundle-parser.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 
 /**
  * 把当前题目投影（题面/配置/模板/客观题小题）同步进**共享草稿**。

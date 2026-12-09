@@ -5,7 +5,7 @@
  * （响应结构保持 { contact, deployment } 兼容）。
  */
 import { assertEquals } from "jsr:@std/assert@^1";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import { resetDbForTest } from "../../../../../tests/helpers/db.ts";
 import { createApp } from "../../../../app.ts";
 import { getBuildInfo } from "../../../../shared/base/build-info.ts";
@@ -44,7 +44,7 @@ Deno.test({
     await resetDbForTest();
     // 经 settings 服务写入（会刷新缓存）；直接插表不会命中 getSetting 的缓存。
     const { updateSetting } = await import(
-      "../../services/system-settings.ts"
+      "../../../../shared/config/system-settings.ts"
     );
     await updateSetting(
       "legal_contact",
@@ -107,7 +107,7 @@ Deno.test({
   fn: async () => {
     await resetDbForTest();
     const { updateSetting } = await import(
-      "../../services/system-settings.ts"
+      "../../../../shared/config/system-settings.ts"
     );
     await updateSetting(
       "legal_icp_number",

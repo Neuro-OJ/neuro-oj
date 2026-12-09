@@ -26,7 +26,7 @@ import {
   loadPublishedVersionContent,
   resolveSubmissionVersion,
 } from "../versioning/submission-version.ts";
-import { loadProblemIdentity } from "../../../problems/contracts/cross-module/services_versioning_draft.ts";
+import { loadProblemIdentity } from "../../../problems/index.ts";
 import {
   assertObjectivePaper,
   getPaperOrThrow,
@@ -36,7 +36,7 @@ import {
   getContest,
   resolveContestId,
 } from "../../../contests/contracts/cross-module/services_contests.ts";
-import { getContestProblems } from "../../../contests/contracts/cross-module/services_contest-problems.ts";
+import { getContestProblems } from "../../../contests/index.ts";
 import type {
   SubmitObjectiveInput,
   SubmitObjectiveResponse,

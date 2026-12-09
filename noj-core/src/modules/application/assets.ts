@@ -26,7 +26,7 @@ import {
   reserveDomainStorageUploadTx,
   settleDomainStorageUploadTx,
 } from "../assets/services/storage-quota.ts";
-import type { UserActor } from "../access/contracts/actor.ts";
+import type { UserActor } from "../../shared/access/actor.ts";
 
 /** 上传预约输入；`bytes` 为**预计新增**字节（内容寻址复用传 0）。 */
 export interface ReserveUploadInput {

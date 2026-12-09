@@ -2,7 +2,7 @@
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import type { Context } from "hono";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
 import {
   contests,

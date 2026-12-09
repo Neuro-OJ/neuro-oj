@@ -17,10 +17,10 @@ import {
 import { getDb } from "../../../../shared/db/connection.ts";
 import type { DbTx, Executor } from "../../../../shared/db/executor.ts";
 import { loadWorkspaceTx } from "../../../access/policy.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import { workspaceAuditTx } from "../../../access/audit.ts";
 import { recordProblemEducationChange } from "./education-events.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import {
   domainProblemBindings,
   domains,

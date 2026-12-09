@@ -279,7 +279,6 @@ pub struct OiSelfTestConfig {
 }
 
 /// 可单独反序列化的 OI 任务视图，供执行器消费。
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OiJudgeTask {
     pub submission_id: String,
@@ -299,7 +298,6 @@ pub struct OiJudgeTask {
     pub rejudge_seq: Option<i64>,
 }
 
-#[allow(dead_code)]
 fn default_priority() -> String {
     "medium".to_string()
 }

@@ -13,14 +13,29 @@
  * 从快照里删掉一列（如 `search_entries.deleted_by_user_ids`）或一个索引，`db:generate`
  * 会生成 `ALTER TABLE ... ADD COLUMN ...` / `CREATE INDEX ...`，而该 DDL 在**已有该列的
  * 存量库**上会以 `column already exists` / `relation already exists` 失败。因此门禁从
- * 「表名集合」升级为**结构化摘要**（表 → 列/索引签名）。
+ * 「表名集合」升级为**结构化摘要**（表 → 列/索引/约束签名）。
  *
- * 本门禁做三件事：
- * 1. **快照链单调性（表 + 列 + 索引）**：后一个快照不能比前一个少表/列/索引，
- *    删除必须走**同区间内**的显式 DROP 迁移；
- * 2. **快照 vs 代码一致性**：代码里 `pgTable("...")` 定义的表集合必须与最新快照一致，
- *    且最新快照中的表必须都真的被某条迁移创建过（防止"快照有、迁移没有"）；
- * 3. **自检**：解析不到任何表定义时判定失败并退出非零，避免"路径漂移后永远报绿"。
+ * 近期快照窗口与历史修剪策略（2026-12 实证后精简）：
+ * - 对 `drizzle-kit@0.31.10` 与 `drizzle-orm@0.45.2` 的源码级与实验实证表明：
+ *   1. 运行期迁移器（`drizzle-orm/migrator`）与启动兼容检查（`schema-compat.ts`）
+ *      只读取 `meta/_journal.json` 与 `*.sql`，从不读取 `*_snapshot.json`；
+ *   2. `drizzle-kit generate`（`preparePrevSnapshot`）仅读取**最后一个**快照作为增量
+ *      基线，`check`/`generate`（`validateWithReport`）仅校验磁盘现存快照的 schema
+ *      版本与 `prevId` 冲突，不要求保留更早的历史快照链。
+ * - 因此本仓库**允许修剪早期历史 `*_snapshot.json`**，只保留与 `_journal.json` 尾部
+ *   连续对齐的**近期快照窗口（至少保留最新 2 个快照）**，避免上百份全量 JSON 快照
+ *   膨胀仓库体积；同时在保留窗口内持续守护前后快照的完整结构化单调性。
+ *
+ * 本门禁做四件事：
+ * 1. **`_journal.json` 尾部对齐与窗口下限**：现存快照必须与 `_journal.json` 尾部连续
+ *    条目一一对应（允许修剪更早历史快照，但禁止缺口、孤儿快照或把窗口删到 <2 个）；
+ * 2. **窗口内 `prevId` 连贯性**：保留窗口内相邻快照必须满足 `current.prevId === previous.id`
+ *    且无重复 `prevId` 分叉冲突（最旧保留快照允许指向已修剪的历史 `prevId`）；
+ * 3. **快照链单调性（表 + 列 + 索引 + 约束）**：窗口内后一个快照不能比前一个少表/列/
+ *    索引/约束，删除必须走**同区间内**的显式 DROP 迁移；
+ * 4. **快照 ↔ 代码/SQL 一致性 & 自检**：代码 `pgTable("...")` 与最新快照表集合必须
+ *    双向一致，最新快照中的表必须都在迁移 SQL 中被 `CREATE TABLE` 创建过；解析不到任何
+ *    快照/表/列/journal 时判定失败并退出非零，避免"路径漂移后永远报绿"。
  *
  * 关于"合法删除"的判定口径（重要）：
  * - 历史上本文件使用**全局且永久**的 `droppedTableNames()` 白名单——只要任一历史迁移
@@ -50,6 +65,8 @@ export interface SnapshotChainIssue {
     | "missing_composite_primary_key_in_later_snapshot"
     | "missing_check_constraint_in_later_snapshot"
     | "missing_foreign_key_in_later_snapshot"
+    | "journal_snapshot_mismatch"
+    | "broken_snapshot_link"
     | "code_snapshot_mismatch"
     | "never_created";
   detail: string;
@@ -213,7 +230,7 @@ export function tableStructuresOf(
   return out;
 }
 
-/** 按文件名顺序列出全部快照文件（0000 → 0082）。 */
+/** 按文件名顺序列出当前保留窗口内的快照文件（例如 0145 → 0146；允许早期历史快照已修剪）。 */
 export async function listSnapshots(dir = SNAPSHOT_DIR): Promise<string[]> {
   const files: string[] = [];
   for await (const entry of walk(dir, { maxDepth: 1, includeDirs: false })) {
@@ -507,10 +524,113 @@ export function snapshotNumber(file: string): number {
   return Number(file.match(/(\d+)_snapshot\.json$/)?.[1] ?? 0);
 }
 
+/** `_journal.json` 单条记录。 */
+export interface JournalEntry {
+  idx: number;
+  tag: string;
+  version?: string;
+  when?: number;
+}
+
+/** 从 `_journal.json` 条目的 `tag`（如 `0146_left_marauders`）提取快照数字前缀。 */
+export function snapshotPrefixOfTag(tag: string): string | null {
+  const match = tag.match(/^(\d+)(?:_|$)/);
+  return match ? match[1]! : null;
+}
+
+function basenameOf(filePath: string): string {
+  return filePath.split(/[/\\]/).pop() ?? filePath;
+}
+
+/** 读取并校验 `_journal.json` 的 entries 列表。 */
+export async function readJournalEntries(
+  snapshotDir = SNAPSHOT_DIR,
+): Promise<JournalEntry[]> {
+  const journalPath = `${snapshotDir}/_journal.json`;
+  const parsed = JSON.parse(await Deno.readTextFile(journalPath)) as {
+    entries?: unknown;
+  };
+  if (!Array.isArray(parsed?.entries) || parsed.entries.length === 0) {
+    throw new Error(`${journalPath} 的 entries 为空或格式非法`);
+  }
+  return parsed.entries as JournalEntry[];
+}
+
+/**
+ * 校验现存快照与 `_journal.json` 尾部连续对齐。
+ *
+ * 允许更早的历史快照被修剪，但要求：
+ * - 当 `_journal.json` 至少有 2 条记录时，保留窗口至少包含最新 2 个快照（否则邻接单调性退化为空）；
+ * - 现存全部快照必须与 `_journal.json` 尾部连续条目的前缀逐一对齐（防止缺口、孤儿或过期快照）。
+ */
+function validateJournalTail(
+  files: string[],
+  entries: JournalEntry[],
+): SnapshotChainIssue[] {
+  const issues: SnapshotChainIssue[] = [];
+  const requiredWindow = Math.min(2, entries.length);
+  if (files.length < requiredWindow) {
+    issues.push({
+      kind: "journal_snapshot_mismatch",
+      detail:
+        `现存快照仅 ${files.length} 个（_journal.json 共 ${entries.length} 条），` +
+        `至少需保留最新 ${requiredWindow} 个连续尾部快照以执行邻接单调性检查`,
+    });
+  }
+  if (files.length > entries.length) {
+    issues.push({
+      kind: "journal_snapshot_mismatch",
+      detail:
+        `现存快照数（${files.length}）超过 _journal.json 条目数（${entries.length}），` +
+        `存在未登记进 journal 的孤儿快照`,
+    });
+    return issues;
+  }
+
+  const tailEntries = entries.slice(-files.length);
+  for (let i = 0; i < files.length; i++) {
+    const entry = tailEntries[i]!;
+    if (
+      !entry || typeof entry.tag !== "string" ||
+      !Number.isSafeInteger(entry.idx)
+    ) {
+      issues.push({
+        kind: "journal_snapshot_mismatch",
+        detail: `_journal.json 尾部条目格式非法：${JSON.stringify(entry)}`,
+      });
+      continue;
+    }
+    const prefix = snapshotPrefixOfTag(entry.tag);
+    if (!prefix) {
+      issues.push({
+        kind: "journal_snapshot_mismatch",
+        detail:
+          `_journal.json 尾部条目 ${entry.tag} 缺少数字前缀，无法映射快照文件`,
+      });
+      continue;
+    }
+    const expectedName = `${prefix}_snapshot.json`;
+    const actualName = basenameOf(files[i]!);
+    if (actualName !== expectedName) {
+      issues.push({
+        kind: "journal_snapshot_mismatch",
+        detail:
+          `保留快照窗口与 _journal.json 尾部不一致：位置 ${
+            i + 1
+          }/${files.length} ` +
+          `期望 ${expectedName}（对应 journal 条目 ${entry.tag}），实际为 ${actualName}。` +
+          `允许修剪早期历史快照，但保留窗口必须与 _journal.json 尾部连续对齐`,
+      });
+    }
+  }
+  return issues;
+}
+
 /**
  * 检查快照链完整性。
  *
  * 判定口径（区分"有意移除"与"事故性丢失"）：
+ * - 现存快照须与 `_journal.json` 尾部连续对齐，且窗口内 `prevId` 链条连贯无分叉；
  * - 表在后续快照中消失，且**消失区间内**存在显式 `DROP TABLE` → 合法（可评审的删除）；
  * - 表在后续快照中消失，且在 `INTENTIONAL_REMOVALS` 登记 → 合法（跨服务移交）；
  * - 列/索引在后续快照中消失，且**消失区间内**存在对应 `DROP COLUMN` / `DROP INDEX` /
@@ -538,21 +658,74 @@ export async function checkSnapshotChain(
     return issues;
   }
 
+  let journalEntries: JournalEntry[];
+  try {
+    journalEntries = await readJournalEntries(snapshotDir);
+  } catch (error) {
+    issues.push({
+      kind: "journal_snapshot_mismatch",
+      detail: `读取或解析 ${snapshotDir}/_journal.json 失败：${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    });
+    return issues;
+  }
+  issues.push(...validateJournalTail(files, journalEntries));
+
   const migrations = await readMigrations(migrationsDir);
   const allDrops: DropStatement[] = migrations.flatMap((migration) =>
     parseDropStatements(migration.text, migration.file)
   );
 
+  const seenPrevIds = new Map<string, string>();
   let previous: {
     file: string;
     number: number;
+    id: string | null;
     tables: Map<string, TableStructure>;
   } | null = null;
   for (const file of files) {
     const snapshot = JSON.parse(await Deno.readTextFile(file));
     const tables = tableStructuresOf(snapshot);
     const number = snapshotNumber(file);
+    const id = typeof snapshot?.id === "string" && snapshot.id.length > 0
+      ? snapshot.id
+      : null;
+    const prevId = typeof snapshot?.prevId === "string"
+      ? snapshot.prevId
+      : null;
+
+    if (!id) {
+      issues.push({
+        kind: "broken_snapshot_link",
+        detail: `快照 ${file} 缺少有效 id 字段`,
+      });
+    }
+    if (prevId !== null && prevId.length > 0) {
+      const existing = seenPrevIds.get(prevId);
+      if (existing) {
+        issues.push({
+          kind: "broken_snapshot_link",
+          detail:
+            `快照 ${existing} 与 ${file} 指向同一个 prevId (${prevId})——` +
+            `存在分叉冲突，drizzle-kit 会拒绝执行`,
+        });
+      } else {
+        seenPrevIds.set(prevId, file);
+      }
+    }
+
     if (previous) {
+      if (previous.id && prevId !== previous.id) {
+        issues.push({
+          kind: "broken_snapshot_link",
+          detail:
+            `快照 ${file} 的 prevId (${
+              prevId ?? "<缺失>"
+            }) 与前驱快照 ${previous.file} 的 id (${previous.id}) 不一致——` +
+            `保留窗口内快照链已断裂`,
+        });
+      }
       const scoped = dropsBetween(allDrops, previous.number, number);
       const droppedTables = new Set(
         scoped.filter((d) => d.action === "drop_table").map((d) => d.target),
@@ -641,7 +814,7 @@ export async function checkSnapshotChain(
         }
       }
     }
-    previous = { file, number, tables };
+    previous = { file, number, id, tables };
   }
 
   // 自检：解析不到表说明解析规则已与快照结构脱节
@@ -686,6 +859,16 @@ export async function checkSnapshotChain(
           detail:
             `表 ${name} 在代码中定义，但不在最新快照 ${latest.file} 中——` +
             `下一次 db:generate 会把它当作新表生成 CREATE TABLE`,
+        });
+      }
+    }
+    for (const name of latest.tables.keys()) {
+      if (!codeTables.has(name)) {
+        issues.push({
+          kind: "code_snapshot_mismatch",
+          detail:
+            `表 ${name} 存在于最新快照 ${latest.file}，但未在代码 schema 中定义——` +
+            `请确认是否遗漏了 db:generate 或误删了 schema 定义`,
         });
       }
     }

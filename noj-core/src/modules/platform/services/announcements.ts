@@ -30,8 +30,11 @@ import {
   buildPaginationMeta,
   type PaginationMeta,
 } from "../../../shared/http/pagination.ts";
-import type { UserActor } from "../../access/contracts/actor.ts";
-import { type AuditMeta, recordAudit } from "./audit-log.ts";
+import type { UserActor } from "../../../shared/access/actor.ts";
+import {
+  type AuditMeta,
+  recordAudit,
+} from "../../../shared/audit/audit-log.ts";
 import { type ContentScope, contentScopeWhere } from "./content-scope.ts";
 
 /** 列表摘要截断长度（Markdown 源码字符数） */

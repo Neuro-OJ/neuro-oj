@@ -9,7 +9,7 @@
  */
 
 import { assertEquals } from "jsr:@std/assert@^1";
-import { userActorFromAuthenticatedId } from "../../../src/modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../src/shared/access/actor.ts";
 import { Hono } from "hono";
 import { resetDbForTest } from "../../helpers/db.ts";
 import { getClientIp } from "../../../src/modules/platform/system/index.ts";

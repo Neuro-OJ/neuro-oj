@@ -19,7 +19,7 @@ import {
   requiredOfficialImageVersion,
 } from "../../shared/judge/official-images.ts";
 import { deliverStoredArtifact } from "../../modules/assets/index.ts";
-import { getSetting } from "../../modules/platform/contracts/cross-module/services_system-settings.ts";
+import { getSetting } from "../../shared/config/system-settings.ts";
 import { parseJsonBody } from "../../shared/http/request.ts";
 import {
   getAuthedJudgeNode,

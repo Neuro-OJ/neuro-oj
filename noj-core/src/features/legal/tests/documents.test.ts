@@ -6,7 +6,7 @@
  *
  * 依赖测试启动器提供的独立 PostgreSQL 数据库。
  */
-import { userActorFromAuthenticatedId } from "../../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { assertEquals, assertRejects } from "jsr:@std/assert@^1";
 import { getDb } from "../../../shared/db/connection.ts";
 import { resetDbForTest } from "../../../../tests/helpers/db.ts";

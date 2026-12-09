@@ -57,7 +57,7 @@ import { getDomainResourceUsage } from "../services/resource-usage.ts";
 import {
   readInstanceSettings,
   saveInstanceSettings as savePlatformInstanceSettings,
-} from "../../../platform/contracts/cross-module/services_instance-settings.ts";
+} from "../../../platform/index.ts";
 import {
   consumeDomainInvitationCommand,
   createDomainCommand,
@@ -77,7 +77,7 @@ import {
   requireUserActor,
   type UserActor,
   userActorFromAuthenticatedId,
-} from "../../contracts/actor.ts";
+} from "../../../../shared/access/actor.ts";
 
 const router = new Hono<OptionalAuthEnv>();
 

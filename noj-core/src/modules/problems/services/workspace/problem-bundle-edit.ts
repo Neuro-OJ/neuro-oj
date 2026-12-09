@@ -35,7 +35,7 @@ import {
 } from "../versioning/content-security.ts";
 import { saveOiDraft } from "../versioning/oi-draft.ts";
 import { loadEditableDomainProblem } from "./problem-edit.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 
 /** 题包只替换显式使用域源题的草稿；题号、归属与发布状态由路径决定。 */
 export async function importDomainProblemDraftBundle(

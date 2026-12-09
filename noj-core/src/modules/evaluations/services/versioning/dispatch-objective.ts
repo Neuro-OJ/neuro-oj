@@ -18,7 +18,7 @@ import {
   UpgradeQuotaDeferredError,
 } from "./job-attempt.ts";
 import { assertDomainJobExecution } from "./domain-job-access.ts";
-import type { SystemActor } from "../../../access/contracts/actor.ts";
+import type { SystemActor } from "../../../../shared/access/actor.ts";
 import {
   type ClaimedJobItem,
   completeJobItem,

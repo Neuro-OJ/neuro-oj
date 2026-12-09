@@ -11,7 +11,7 @@ import {
   isWithinWindow,
   nextWindowStart,
   parseWindow,
-} from "./offpeak.ts";
+} from "../../shared/tasks/offpeak.ts";
 
 /** 构造北京时间某个时刻对应的 Date（北京时间 = UTC+8）。 */
 function cst(
