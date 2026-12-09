@@ -7,9 +7,9 @@ import {
   users,
 } from "../../../shared/db/schema.ts";
 import { BadRequestError, ConflictError } from "../../../shared/base/errors.ts";
-import { loadBindingAvailability } from "../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
+import { loadBindingAvailability } from "../../problems/index.ts";
 import { loadContestTeachingBasis } from "../../contests/index.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import {
   assertClassroomCapability,
   assertClassroomRevision,

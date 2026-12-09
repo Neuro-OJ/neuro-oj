@@ -6,7 +6,7 @@ import {
   assignments,
 } from "../../../shared/db/schema.ts";
 import { NotFoundError } from "../../../shared/base/errors.ts";
-import { assertDomainFeatureEnabled } from "../../access/contracts/cross-module/workspace_services_limits.ts";
+import { assertDomainFeatureEnabled } from "../../access/index.ts";
 import { assertClassroomCapability, loadClassroom } from "./access.ts";
 
 /** 单个作业 ID 不能跳过 URL 域校验，学生只可读取自己的已发布任务。 */

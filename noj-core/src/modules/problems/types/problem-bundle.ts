@@ -11,6 +11,10 @@
  */
 
 import {
+  PROBLEM_KINDS,
+  type ProblemKind,
+} from "../../../shared/api-contracts/core-domains.ts";
+import {
   type ProblemSample,
   validateProblemSamples,
 } from "./problem-samples.ts";
@@ -133,8 +137,8 @@ export const MAX_UI_HTML_BYTES = 512 * 1024;
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 
 /** 题型判别值，与 `ProblemDraftContent.kind` 一致。 */
-export const BUNDLE_KINDS = ["ai", "oi", "objective"] as const;
-export type BundleKind = typeof BUNDLE_KINDS[number];
+export const BUNDLE_KINDS = PROBLEM_KINDS;
+export type BundleKind = ProblemKind;
 
 /** 所有题型通用的 manifest 顶层字段。 */
 const COMMON_FIELDS = [

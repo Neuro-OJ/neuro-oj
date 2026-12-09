@@ -41,9 +41,7 @@ import {
 } from "../services/community/community-scope.ts";
 import { domainCommunityGovernanceRouter } from "./domain-governance.ts";
 import { isActorSilencedByRunningContest } from "../../../../features/contest-community-silence/index.ts";
-import {
-  enforceReportRateLimit,
-} from "../../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+import { enforceReportRateLimit } from "../../../platform/index.ts";
 
 /** 显式域社区入口，每次操作重新检查本域成员及内容授权。 */
 export const domainCommunityRouter = new Hono<OptionalAuthEnv>();

@@ -1,17 +1,13 @@
 import { type Context, Hono } from "hono";
 import { parseJsonBody } from "../../../../shared/http/request.ts";
-import {
-  enforceReportRateLimit,
-} from "../../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+import { enforceReportRateLimit } from "../../../platform/index.ts";
 import {
   BadRequestError,
   ForbiddenError,
   NotFoundError,
   UnauthorizedError,
 } from "../../../../shared/base/errors.ts";
-import {
-  resolvePermissions,
-} from "../../../access/contracts/cross-module/identity_services_security_permissions.ts";
+import { resolvePermissions } from "../../../access/index.ts";
 import {
   assertWorkspacePermission,
   loadWorkspace,
@@ -59,7 +55,7 @@ import {
   updateComment,
   updatePost,
 } from "../services/community/community.ts";
-import { isProblemInUnendedPublicContest } from "../../../contests/contracts/cross-module/services_problem-secrecy.ts";
+import { isProblemInUnendedPublicContest } from "../../../contests/index.ts";
 import { isActorSilencedByRunningContest } from "../../../../features/contest-community-silence/index.ts";
 import { withDefaultCommunity } from "../services/community/domain-community.ts";
 import type {

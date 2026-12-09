@@ -16,14 +16,17 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../../../shared/base/errors.ts";
-import { consumeDomainSubmissionQuota } from "../../access/contracts/cross-module/workspace_services_submission-limit.ts";
+import { consumeDomainSubmissionQuota } from "../../access/index.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../shared/workspace/types.ts";
 import {
   cancelJudgeLeaseByRunId,
   enqueueJudgeLeaseTx,
   notifyJudgeTaskAvailable,
 } from "../../../features/judge-nodes/index.ts";
-import { validateJudgeImageWithKind } from "../../platform/contracts/cross-module/services_judge-images.ts";
+import {
+  buildJudgeTaskLlm,
+  validateJudgeImageWithKind,
+} from "../../platform/index.ts";
 import { canonicalizeStoredOfficialImageRef } from "../../../shared/judge/official-images.ts";
 import { getLogger } from "@logtape/logtape";
 import {
@@ -43,7 +46,6 @@ import {
 import { LANGUAGE_EXT_MAP } from "../types/index.ts";
 import type { JudgeResult } from "../types/index.ts";
 import { prepareJudgeTask } from "./prepare-judge-task.ts";
-import { buildJudgeTaskLlm } from "../../platform/contracts/cross-module/gateway_services_llm-token.ts";
 import {
   registerAttemptTerminalRevocation,
   runAttemptTerminalRevocationAfterCommit,
@@ -67,10 +69,10 @@ import {
 } from "./versioning/submission-version.ts";
 import {
   assertDefaultProblemSource,
+  buildOiSelfTestPackage,
+  evaluateProblemAccess,
   resolveDefaultExecutionContext,
-} from "../../problems/contracts/cross-module/services_workspace_execution-context.ts";
-import { evaluateProblemAccess } from "../../problems/contracts/cross-module/services_problem-access-check.ts";
-import { buildOiSelfTestPackage } from "../../problems/contracts/cross-module/services_oi-self-test-package.ts";
+} from "../../problems/index.ts";
 import {
   isOiRuntimeConfig,
   type ProblemRuntimeConfig,

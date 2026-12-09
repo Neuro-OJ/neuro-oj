@@ -1,5 +1,5 @@
 // 由 noj-core/scripts/gen-problem-templates.ts 生成，请勿手改。
-// 事实源：noj-core/scripts/problem-templates/<name>/；改模板后重新运行生成器。
+// 事实源：noj-core/data/problem-templates/<name>/；改模板后重新运行生成器。
 
 /** 模板名 → 相对路径 → 文件内容。 */
 export const PROBLEM_TEMPLATE_FILES: Readonly<

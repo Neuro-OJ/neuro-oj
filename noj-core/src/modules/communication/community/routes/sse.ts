@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { assertActiveInstanceAccount } from "../../../access/contracts/cross-module/identity_services_security_account-access.ts";
+import { assertActiveInstanceAccount } from "../../../access/index.ts";
 import { authMiddleware } from "../../../access/identity/middleware/auth.ts";
 import { type AuthEnv } from "../../../../shared/http/hono-env.ts";
 import { Channels, onEvent } from "../../../../shared/sse/event-bus.ts";

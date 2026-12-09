@@ -23,14 +23,14 @@ import {
   ConflictError,
   NotFoundError,
 } from "../../../../shared/base/errors.ts";
-import { deleteStorageObject } from "../../../assets/contracts/cross-module/services_registry.ts";
+import { deleteStorageObject } from "../../../assets/index.ts";
 import { getStorageProvider } from "../../../assets/storage/mod.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["noj", "catalog"]);
 import { recordAudit } from "../../../../shared/audit/audit-log.ts";
 import type { AuditDetail } from "../../../../shared/audit/types.ts";
-import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAudit } from "../../../platform/index.ts";
 import { enqueueSearchIndexTask } from "../../../application/search-tasks.ts";
 import type { UserActor } from "../../../../shared/access/actor.ts";
 import { assertProblemHasNoRetainedReferences } from "../workspace/problem-retention.ts";

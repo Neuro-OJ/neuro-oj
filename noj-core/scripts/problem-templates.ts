@@ -4,7 +4,7 @@
  * 本模块**无外部依赖**（只引用同目录的生成模块），由 `noj problems init`
  * （`scripts/problems-init.ts`）与 `noj-cli problem init`（`noj-cli/src/problem/init.ts`）
  * 以相对路径共用，两处 init 的模板内容因此只有一份事实源：
- * `scripts/problem-templates/<name>/`（改动后运行 `gen-problem-templates.ts` 重新嵌入）。
+ * `data/problem-templates/<name>/`（改动后运行 `gen-problem-templates.ts` 重新嵌入）。
  *
  * 每个模板都带 `submissions/`（满分解、错解、空解与 expect.json），生成后即可
  * `noj-cli problem test` 验题；`submissions/` 不会进入题目包。

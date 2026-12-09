@@ -15,7 +15,7 @@ import {
   recordEducationEvent,
   recordEducationNotice,
 } from "../contracts/facts.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import { assertClassroomRevision } from "./access.ts";
 import { loadAssignment } from "./assignment-access.ts";
 import {

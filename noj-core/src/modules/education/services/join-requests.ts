@@ -16,11 +16,13 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../../../shared/base/errors.ts";
-import { assertActiveInstanceAccount } from "../../access/contracts/cross-module/identity_services_security_account-access.ts";
-import { assertDomainFeatureEnabled } from "../../access/contracts/cross-module/workspace_services_limits.ts";
+import {
+  assertActiveInstanceAccount,
+  assertDomainFeatureEnabled,
+  workspaceAudit,
+} from "../../access/index.ts";
 import { getInstanceResourcePolicy } from "../../platform/contracts/resource-policy.ts";
 import { loadWorkspace } from "../../access/contracts/cross-module/workspace_services_access.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
 import {
   assertClassroomCapability,
   assertClassroomRevision,

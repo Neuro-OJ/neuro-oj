@@ -11,7 +11,7 @@ import {
   TEACHING_CAPABILITIES,
   type TeachingCapability,
 } from "../../../shared/education-types.ts";
-import { assertDomainFeatureEnabled } from "../../access/contracts/cross-module/workspace_services_limits.ts";
+import { assertDomainFeatureEnabled } from "../../access/index.ts";
 import { loadWorkspace } from "../../access/contracts/cross-module/workspace_services_access.ts";
 
 /** 班级请求只从明确域路径解析身份，每次读取当前域角色和学生成员关系。 */

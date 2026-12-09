@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import type { CommunitySilenceMode, ContestType, ScoreboardScope } from '~/utils/generated/core-domain-contracts';
 import type { DomainContest } from '~/composables/useDomainContests';
-import type { CommunitySilenceMode, ContestPayload, ContestType } from '~/utils/domain/contest/contest-types';
+import type { ContestPayload } from '~/utils/domain/contest/contest-types';
 import type { DomainProblemSummary } from '~/utils/domain/problem/domain-problems';
 import {
   DOMAIN_CONTEST_SILENCE_MODES,
@@ -33,7 +34,7 @@ const defaults = domainContestDefaults(type.value);
 const visibility = ref(props.existing?.ranking_visibility ?? defaults.ranking_visibility);
 const freezeMinutes = ref((props.existing?.freeze_duration_seconds ?? defaults.freeze_duration_seconds) / 60);
 const penalty = ref(props.existing?.config.penalty_minutes ?? 20);
-const scoreboard = ref<'self' | 'full'>(props.existing?.config.scoreboard_scope ?? 'self');
+const scoreboard = ref<ScoreboardScope>(props.existing?.config.scoreboard_scope ?? 'self');
 const secrecy = ref(props.existing?.secrecy_enabled ?? true);
 const silenceMode = ref<CommunitySilenceMode>(props.existing?.config.community_silence_mode ?? 'domain_all');
 const selected = ref<Array<{ problem: DomainProblemSummary; score: number; label: string }>>([]);

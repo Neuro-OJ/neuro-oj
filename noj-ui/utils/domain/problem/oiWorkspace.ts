@@ -1,10 +1,6 @@
-/** 公开题目样例，与隐藏测试数据独立。 */
-export interface ProblemSample {
-  id: string;
-  input: string;
-  output: string;
-  explanation?: string;
-}
+import type { ProblemSample } from '../../generated/core-domain-contracts.ts';
+
+export type { ProblemSample };
 
 /** 用户用例；缺省预期输出表示只运行，空字符串仍需要比较。 */
 export interface OiWorkspaceCase {

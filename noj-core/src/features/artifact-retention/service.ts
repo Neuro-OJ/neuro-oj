@@ -15,7 +15,7 @@ import { getDb } from "../../shared/db/connection.ts";
 import { contests, submissions } from "../../shared/db/schema.ts";
 import type { ManagedTask } from "../../shared/runtime/managed-task.ts";
 import { startPeriodicTask } from "../../shared/runtime/managed-task.ts";
-import { deleteStorageObject } from "../../modules/assets/contracts/cross-module/services_registry.ts";
+import { deleteStorageObject } from "../../modules/assets/index.ts";
 
 const logger = getLogger(["noj", "feature", "artifact-retention"]);
 

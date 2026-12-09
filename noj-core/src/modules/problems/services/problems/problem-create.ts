@@ -14,8 +14,10 @@ import { BadRequestError } from "../../../../shared/base/errors.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["noj", "catalog"]);
-import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
-import { assertLlmLimitsWithinDefault } from "../../../platform/contracts/cross-module/gateway_services_llm-limits.ts";
+import {
+  assertLlmLimitsWithinDefault,
+  validateJudgeImageWithKind,
+} from "../../../platform/index.ts";
 import {
   type CreateProblemInput,
   DIFFICULTIES,
@@ -48,7 +50,7 @@ import {
   setDraftObject,
 } from "../versioning/draft.ts";
 import type { ProblemDraftContent } from "../../types/problem-content.ts";
-import { registerLegacyStorageObject } from "../../../assets/contracts/cross-module/services_registry.ts";
+import { registerLegacyStorageObject } from "../../../assets/index.ts";
 import {
   bindCreatedDomainProblem,
   prepareDomainProblemCreation,

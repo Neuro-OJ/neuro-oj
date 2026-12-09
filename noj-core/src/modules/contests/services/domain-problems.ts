@@ -7,7 +7,7 @@ import {
   problemVersions,
 } from "../../../shared/db/schema.ts";
 import { BadRequestError, NotFoundError } from "../../../shared/base/errors.ts";
-import { domainProblemReference } from "../../problems/contracts/cross-module/services_workspace_problem-reference.ts";
+import { domainProblemReference } from "../../problems/index.ts";
 import { type ProblemContentV1 } from "../../problems/types/problem-content.ts";
 import { contestAllowsProblem } from "./contest-scoring.ts";
 import type { ContestType } from "../types/contests.ts";

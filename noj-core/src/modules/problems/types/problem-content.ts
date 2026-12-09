@@ -11,96 +11,45 @@
  */
 
 import { BadRequestError } from "../../../shared/base/errors.ts";
-import type { ProblemSample } from "./problem-samples.ts";
 import { validateProblemSamples } from "./problem-samples.ts";
-import type { OiRuntimeConfig, RuntimeConfig } from "./runtime-config.ts";
+import type { RuntimeConfig } from "./runtime-config.ts";
 import { validateOiRuntimeConfig } from "./runtime-config.ts";
 import { validateProblemRuntimeConfig } from "../services/problems/problems-types.ts";
-import type { LlmConfig, SubmissionMode } from "./problems.ts";
+import type { SubmissionMode } from "./problems.ts";
 import { isValidLlmConfig, isValidSubmissionMode } from "./problems.ts";
-import type {
-  ObjectiveAnswerValue,
-  ObjectiveOption,
-  QuestionType,
-} from "./objective.ts";
+import type { ObjectiveOption } from "./objective.ts";
 import {
   JUDGE_OPTIONS,
   validateAnswerForType,
   validateOptions,
 } from "./objective.ts";
 
+import type {
+  AiProblemContent,
+  ObjectiveProblemContent,
+  ObjectiveQuestionSnapshot,
+  OiProblemContent,
+  ProblemContentBase,
+  ProblemContentFileRef,
+  ProblemContentKind,
+  ProblemContentV1,
+  ProblemDraftContent,
+} from "../../../shared/api-contracts/core-domains.ts";
+
+export type {
+  AiProblemContent,
+  ObjectiveProblemContent,
+  ObjectiveQuestionSnapshot,
+  OiProblemContent,
+  ProblemContentBase,
+  ProblemContentFileRef,
+  ProblemContentKind,
+  ProblemContentV1,
+  ProblemDraftContent,
+};
+
 /** 当前内容 schema 版本；写入 `problem_versions.schema_version`。 */
 export const PROBLEM_CONTENT_SCHEMA_VERSION = 1;
-
-/** 内容类别：客观题 / OI / AI 评测。 */
-export type ProblemContentKind = "objective" | "oi" | "ai";
-
-/**
- * 客观题小题快照。
- *
- * `key` 在同题跨版本稳定（迁移时取现有小题 UUID；Web 编辑保留、新增生成 UUID），
- * 重判时按 key 匹配旧答案。
- */
-export interface ObjectiveQuestionSnapshot {
-  key: string;
-  sort_order: number;
-  type: QuestionType;
-  prompt: string;
-  options: ObjectiveOption[];
-  answer: ObjectiveAnswerValue[];
-  explanation: string;
-}
-
-/** 三类内容共有的题面部分。 */
-export interface ProblemContentBase {
-  title: string;
-  description: string;
-  samples: ProblemSample[];
-}
-
-/** 客观题内容：整卷一次性发布，小题答案随版本固定。 */
-export interface ObjectiveProblemContent extends ProblemContentBase {
-  kind: "objective";
-  questions: ObjectiveQuestionSnapshot[];
-}
-
-/** OI 内容：测试点、子任务、checker、语言列表随版本固定。 */
-export interface OiProblemContent extends ProblemContentBase {
-  kind: "oi";
-  runtime_config: OiRuntimeConfig;
-}
-
-/** AI 内容：dual 容器配置、模板、产物上限与 LLM 能力声明。 */
-export interface AiProblemContent extends ProblemContentBase {
-  kind: "ai";
-  submission_mode: SubmissionMode;
-  runtime_config: RuntimeConfig;
-  template_content: string;
-  artifact_max_size_mb: number | null;
-  llm_config: LlmConfig | null;
-}
-
-/** 一份完整、已发布的作答与评测内容。 */
-export type ProblemContentV1 =
-  | ObjectiveProblemContent
-  | OiProblemContent
-  | AiProblemContent;
-
-/** 草稿内容：允许暂时缺少完整配置，但 `kind` 与题面骨架必须始终存在。 */
-export type ProblemDraftContent = {
-  kind: ProblemContentKind;
-  title: string;
-  description: string;
-  samples: ProblemSample[];
-} & Record<string, unknown>;
-
-/** 参与内容哈希的文件引用（路径排序后入哈希）。 */
-export interface ProblemContentFileRef {
-  role: "support_package" | "oi_file";
-  path: string;
-  /** 未知哈希的存量对象为 `null`，此时不参与内容相等性判定之外的语义。 */
-  sha256: string | null;
-}
 
 /**
  * 依据题目身份行推导内容类别。

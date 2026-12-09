@@ -24,26 +24,35 @@ import {
 } from "../../../../shared/base/errors.ts";
 import {
   assertStorageObjectBindable,
+  attachDomainStorageUploadTx,
   compensateUploadedObject,
+  growDomainStorageUpload,
   registerStreamedStorageObject,
-} from "../../../assets/contracts/cross-module/services_registry.ts";
+  releaseDomainStorageUpload,
+  reserveDomainStorageUpload,
+  settleDomainStorageUpload,
+} from "../../../assets/index.ts";
 import { getStorageProvider } from "../../../assets/storage/mod.ts";
 import { generatePublicId } from "../../../../shared/security/public-id.ts";
 import {
   enqueueJudgeLeaseTx,
   notifyJudgeTaskAvailable,
 } from "../../../../features/judge-nodes/index.ts";
-import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
+import {
+  buildJudgeTaskLlm,
+  validateJudgeImageWithKind,
+} from "../../../platform/index.ts";
 import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
-import { assertContestSubmissionLimit } from "../../../contests/contracts/cross-module/services_contests.ts";
-import { verifyContestAccess } from "../../../contests/contracts/cross-module/services_contest-access.ts";
+import {
+  assertContestSubmissionLimit,
+  verifyContestAccess,
+} from "../../../contests/index.ts";
 import {
   assertDefaultProblemSource,
+  evaluateProblemAccess,
   resolveDefaultExecutionContext,
-} from "../../../problems/contracts/cross-module/services_workspace_execution-context.ts";
-import { evaluateProblemAccess } from "../../../problems/contracts/cross-module/services_problem-access-check.ts";
+} from "../../../problems/index.ts";
 import { resolveJudgeTaskPriority } from "./judge-priority.ts";
-import { buildJudgeTaskLlm } from "../../../platform/contracts/cross-module/gateway_services_llm-token.ts";
 import { Channels, publishSseEvent } from "../../../../shared/sse/event-bus.ts";
 import { getLogger } from "@logtape/logtape";
 import { peekFirstChunk } from "./stream-peek.ts";
@@ -58,14 +67,7 @@ import {
 } from "../workspace-execution.ts";
 import { revalidateEvaluationAdmissionTx } from "../../contracts/admission.ts";
 import type { DomainEvaluationAdmissionPlan } from "../../contracts/admission.ts";
-import {
-  attachDomainStorageUploadTx,
-  growDomainStorageUpload,
-  releaseDomainStorageUpload,
-  reserveDomainStorageUpload,
-  settleDomainStorageUpload,
-} from "../../../assets/index.ts";
-import { consumeDomainSubmissionQuota } from "../../../access/contracts/cross-module/workspace_services_submission-limit.ts";
+import { consumeDomainSubmissionQuota } from "../../../access/index.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import { isOiRuntimeConfig } from "../../../problems/types/runtime-config.ts";
 import type { SubmissionResponse } from "./submissions-types.ts";

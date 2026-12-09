@@ -12,9 +12,9 @@ import type { LlmConfig } from "../../../problems/types/problems.ts";
 import type { ProblemContentV1 } from "../../../problems/types/problem-content.ts";
 import {
   buildJudgeTaskLlm,
+  type FrozenLlmExecution,
   isByokExecution,
-} from "../../../platform/contracts/cross-module/gateway_services_llm-token.ts";
-import type { FrozenLlmExecution } from "../../../platform/contracts/cross-module/gateway_services_llm-token.ts";
+} from "../../../platform/index.ts";
 import { classifyJudgeQueueError } from "../../mq/producer.ts";
 import { enqueueJudgeLease } from "../../../../features/judge-nodes/index.ts";
 import { prepareJudgeTask } from "../prepare-judge-task.ts";

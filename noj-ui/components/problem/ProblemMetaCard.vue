@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Difficulty } from '~/utils/generated/core-domain-contracts';
 import type { ProblemView } from '~/utils/domain/problem/problemView';
 import { problemJudgeTypeLabel } from '~/utils/domain/problem/problemView';
 import { formatAcceptanceRate } from '~/utils/domain/submission/submissionFormat';
@@ -13,7 +14,7 @@ const props = withDefaults(
     problem: ProblemView;
     stats?: PublicProblemStats | null;
     problemsTo?: string;
-    calibratedTier?: 'easy' | 'medium' | 'hard' | null;
+    calibratedTier?: Difficulty | null;
   }>(),
   { problemsTo: '/problems' },
 );

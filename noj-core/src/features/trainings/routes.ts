@@ -7,7 +7,11 @@ import {
 import { type AuthEnv } from "../../shared/http/hono-env.ts";
 import { parsePagination } from "../../shared/http/pagination.ts";
 import { BadRequestError } from "../../shared/base/errors.ts";
-import { assertObjectBody, parseJsonBody } from "../../shared/http/request.ts";
+import {
+  assertObjectBody,
+  parseJsonBody,
+  parseOptionalRevision,
+} from "../../shared/http/request.ts";
 import {
   deleteDomainTraining,
   type DomainTrainingInput,
@@ -27,14 +31,6 @@ for (
     c.header("Cache-Control", "no-store");
     await next();
   });
-}
-function revision(header: string | undefined) {
-  if (header === undefined) return null;
-  const match = /^"?([0-9]+)"?$/.exec(header);
-  if (!match || !Number.isSafeInteger(Number(match[1]))) {
-    throw new BadRequestError("If-Match 必须是题单 revision");
-  }
-  return Number(match[1]);
 }
 domainTrainingsRouter.post(prefix, authMiddleware, async (c) => {
   const input = await parseJsonBody<DomainTrainingInput>(c);
@@ -69,7 +65,10 @@ domainTrainingsRouter.patch(`${prefix}/:id`, authMiddleware, async (c) => {
       input,
       {
         id: c.req.param("id")!,
-        revision: revision(c.req.header("If-Match")),
+        revision: parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是题单 revision",
+        ),
       },
     ),
   });
@@ -84,7 +83,10 @@ domainTrainingsRouter.put(`${prefix}/:id`, authMiddleware, async (c) => {
       input,
       {
         id: c.req.param("id")!,
-        revision: revision(c.req.header("If-Match")),
+        revision: parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是题单 revision",
+        ),
       },
     ),
   });

@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue';
-import type { KaggleRankingRow } from '~/utils/domain/contest/contest-types';
+import type { KaggleRankingRow } from '~/utils/generated/core-domain-contracts';
 import { useEventSource } from './useEventSource';
 
 /**

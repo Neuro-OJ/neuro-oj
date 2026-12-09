@@ -6,7 +6,7 @@ import {
   ConflictError,
   NotFoundError,
 } from "../../../shared/base/errors.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import { assertClassroomCapability, loadClassroom } from "./access.ts";
 import {
   assertFeedbackAuthor,

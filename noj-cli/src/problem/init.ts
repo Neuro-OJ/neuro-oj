@@ -1,25 +1,28 @@
 /**
  * 题目骨架生成（#514）。
  *
- * 与 `noj-core/scripts/problems-init.ts` 的 `initProblem` 行为对齐：
- * slug 校验、符号链接拒绝、非空目录拒绝覆盖、写入失败回滚。
+ * 目录校验、模板渲染与原子写入/回滚逻辑直接复用
+ * `noj-core/scripts/problems-init.ts` 的 `scaffoldProblem`（零外部依赖，
+ * `deno compile` 时随二进制嵌入），本文件仅保留 `noj-cli` 侧的 slug 长度规则、
+ * `oi` 评测模式与最小格式 3 骨架适配。
  *
- * ⚠️ 这是**刻意的第二份实现**（issue #514 决策：`noj-cli` 不依赖主仓库导入映射）。
- * 修改时必须同步 `noj-core/scripts/problems-init.ts`。
- *
- * `--template` 的模板内容**不在此处维护**：两处 init 共用
- * `noj-core/scripts/problem-templates.ts`（无外部依赖的纯数据模块，相对路径引用，
- * `deno compile` 时随二进制嵌入），事实源为 `noj-core/scripts/problem-templates/`。
+ * `--template` 的模板内容事实源为 `noj-core/data/problem-templates/`。
  */
-import { dirname, join } from "@std/path";
 import {
-  isProblemTemplateName,
   PROBLEM_TEMPLATE_NAMES,
   type ProblemTemplateName,
-  renderProblemTemplate,
 } from "../../../noj-core/scripts/problem-templates.ts";
+import {
+  type ProblemInitResult,
+  scaffoldProblem,
+  validateProblemTemplate,
+} from "../../../noj-core/scripts/problems-init.ts";
 
-export { PROBLEM_TEMPLATE_NAMES, type ProblemTemplateName };
+export {
+  PROBLEM_TEMPLATE_NAMES,
+  type ProblemInitResult,
+  type ProblemTemplateName,
+};
 
 /** slug 允许的字符：小写字母/数字/连字符，3-64 位，首尾非连字符。 */
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
@@ -42,12 +45,6 @@ export interface ProblemInitOptions {
   /** 从可验题模板生成（与 judgeType=oi 互斥）。 */
   template?: ProblemTemplateName;
   root?: string;
-}
-
-/** init 结果。 */
-export interface ProblemInitResult {
-  dir: string;
-  files: string[];
 }
 
 /** 生成 problem.json 内容。 */
@@ -157,24 +154,12 @@ function readmeMarkdown(title: string, judgeType: "dual" | "oi"): string {
 }
 
 /**
- * 生成题目骨架。
- *
- * 安全与保护措施（与 core 侧一致）：
- * 1. 已存在的**符号链接**一律拒绝——避免写入链接目标（越出 --dir）；
- * 2. 已存在的**普通文件**给出可读错误；
- * 3. 已存在的**非空目录**拒绝覆盖，保护出题人已有工作；
- * 4. 写入失败时回滚，避免留下「半成品目录」。
+ * 生成题目骨架（复用 `scaffoldProblem` 承担安全检查与原子写入/回滚）。
  */
 export async function initProblemScaffold(
   opts: ProblemInitOptions,
 ): Promise<ProblemInitResult> {
   validateSlug(opts.slug);
-
-  const difficulty = opts.difficulty ?? "medium";
-  if (!["easy", "medium", "hard"].includes(difficulty)) {
-    throw new Error(`难度非法：${difficulty}（仅允许 easy / medium / hard）`);
-  }
-
   if (
     opts.judgeType !== undefined && opts.judgeType !== "dual" &&
     opts.judgeType !== "oi"
@@ -183,90 +168,43 @@ export async function initProblemScaffold(
   }
   const judgeType = opts.judgeType ?? "dual";
   if (opts.template !== undefined) {
-    if (!isProblemTemplateName(opts.template)) {
-      throw new Error(
-        `未知模板：${opts.template}（可选 ${
-          PROBLEM_TEMPLATE_NAMES.join("/")
-        }）`,
-      );
-    }
+    validateProblemTemplate(opts.template);
     if (judgeType === "oi") {
       throw new Error("--template 与 --judge-type oi 不能同时使用");
     }
   }
-  const root = opts.root ?? "problems";
-  const dir = join(root, opts.slug);
-  const title = opts.title?.trim() || opts.slug;
 
-  let existing: Deno.FileInfo | undefined;
-  try {
-    existing = await Deno.lstat(dir);
-  } catch (err) {
-    if (!(err instanceof Deno.errors.NotFound)) throw err;
-  }
-
-  let createdDir = false;
-  if (existing) {
-    if (existing.isSymlink) {
-      throw new Error(
-        `目标路径已存在且为符号链接：${dir}（拒绝写入链接目标）`,
-      );
-    }
-    if (!existing.isDirectory) {
-      throw new Error(`目标路径已存在且不是目录：${dir}`);
-    }
-    let empty = true;
-    for await (const _ of Deno.readDir(dir)) {
-      empty = false;
-      break;
-    }
-    if (!empty) {
-      throw new Error(`目标目录已存在且非空：${dir}`);
-    }
-  } else {
-    await Deno.mkdir(dir, { recursive: true });
-    createdDir = true;
-  }
-
-  const files: Array<[string, string]> = opts.template !== undefined
-    ? renderProblemTemplate(opts.template, { title, difficulty })
-    : judgeType === "oi"
-    ? [
-      [
-        "problem.json",
-        problemJson({ slug: opts.slug, title, difficulty, judgeType }),
-      ],
-      ["statement.md", STATEMENT(title)],
-      ["testdata/1.in", "1\n"],
-      ["testdata/1.out", "1\n"],
-      ["README.md", readmeMarkdown(title, judgeType)],
-    ]
-    : [
-      [
-        "problem.json",
-        problemJson({ slug: opts.slug, title, difficulty, judgeType }),
-      ],
-      ["statement.md", STATEMENT(title)],
-      ["template.py", TEMPLATE_PY],
-      ["evaluate.py", EVALUATE_PY],
-      ["visible.jsonl", ""],
-      ["hidden.jsonl", ""],
-      ["README.md", readmeMarkdown(title, judgeType)],
-    ];
-
-  const written: string[] = [];
-  try {
-    for (const [name, content] of files) {
-      const target = join(dir, name);
-      await Deno.mkdir(dirname(target), { recursive: true });
-      await Deno.writeTextFile(target, content, { createNew: true });
-      written.push(target);
-    }
-  } catch (err) {
-    for (const target of written) await Deno.remove(target).catch(() => {});
-    if (createdDir) await Deno.remove(dir, { recursive: true }).catch(() => {});
-    throw err;
-  }
-
-  return { dir, files: files.map(([name]) => name) };
+  return await scaffoldProblem({
+    slug: opts.slug,
+    title: opts.title,
+    difficulty: opts.difficulty,
+    root: opts.root ?? "problems",
+    template: opts.template,
+    validateSlug,
+    ensureRoot: true,
+    buildDefaultFiles: ({ slug, title, difficulty }) =>
+      judgeType === "oi"
+        ? [
+          [
+            "problem.json",
+            problemJson({ slug, title, difficulty, judgeType }),
+          ],
+          ["statement.md", STATEMENT(title)],
+          ["testdata/1.in", "1\n"],
+          ["testdata/1.out", "1\n"],
+          ["README.md", readmeMarkdown(title, judgeType)],
+        ]
+        : [
+          [
+            "problem.json",
+            problemJson({ slug, title, difficulty, judgeType }),
+          ],
+          ["statement.md", STATEMENT(title)],
+          ["template.py", TEMPLATE_PY],
+          ["evaluate.py", EVALUATE_PY],
+          ["visible.jsonl", ""],
+          ["hidden.jsonl", ""],
+          ["README.md", readmeMarkdown(title, judgeType)],
+        ],
+  });
 }

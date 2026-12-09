@@ -3,6 +3,10 @@
  * 在用户提交列表页和管理后台间复用。
  */
 
+import type { SubmissionResultSummary, TodayStats } from '../../generated/core-domain-contracts.ts';
+
+export type { SubmissionResultSummary, TodayStats };
+
 // API 返回的提列表项类型
 export interface SubmissionListItem {
   id: string;
@@ -18,18 +22,33 @@ export interface SubmissionListItem {
     display_id?: string;
     title: string;
   };
-  result: {
-    status: string;
-    score: number;
-    time_ms: number | null;
-    memory_kb: number | null;
-  } | null;
+  result: SubmissionResultSummary | null;
   /** 提交时版本 ID（Handbook §2.7）；未版本化历史提交为 null。 */
   submitted_version_id?: string | null;
   /** 版本来源：`known`（提交时明确版本）/ `legacy_unknown`（迁移前未知）。 */
   version_origin?: string;
   /** 提交时版本号（展示用）；未知历史版本为 null。 */
   submitted_version?: number | null;
+}
+
+/** 首页与活动区展示的最近提交条目标记。 */
+export interface RecentSubmissionSummary {
+  id: string;
+  public_id: string | null;
+  problem_id: string;
+  status: string;
+  created_at: string;
+  problem: { title: string };
+  result: SubmissionResultSummary | null;
+}
+
+/** 域活动接口响应体（最近提交 + 总计/今日统计快照）。 */
+export interface DomainActivityData {
+  data: {
+    recent: RecentSubmissionSummary[];
+    total: TodayStats;
+    today: TodayStats;
+  };
 }
 
 /**

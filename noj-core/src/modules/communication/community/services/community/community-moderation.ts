@@ -13,7 +13,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../../../../shared/base/errors.ts";
-import { logAudit } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAudit } from "../../../../platform/index.ts";
 import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 import {
   assertCommunityEnabled,
@@ -28,7 +28,7 @@ import { updateSetting } from "../../../../../shared/config/system-settings.ts";
 import { nowIso } from "../../../../../shared/base/dates.ts";
 import { createNotification } from "../notifications.ts";
 import { invalidateBanCache } from "../../../../access/index.ts";
-import { isProblemInUnendedPublicContest } from "../../../../contests/contracts/cross-module/services_problem-secrecy.ts";
+import { isProblemInUnendedPublicContest } from "../../../../contests/index.ts";
 import {
   communityDb,
   communityDomainId,

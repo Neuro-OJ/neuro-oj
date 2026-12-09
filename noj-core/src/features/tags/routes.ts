@@ -2,10 +2,10 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import {
   authMiddleware,
+  requirePermission,
   userActorFromAuthenticatedId,
 } from "../../modules/access/index.ts";
 import { getClientIp } from "../../modules/platform/index.ts";
-import { requirePermission } from "../../modules/access/contracts/cross-module/identity_services_security_permissions.ts";
 import { type AuthEnv } from "../../shared/http/hono-env.ts";
 import { parseJsonBody } from "../../shared/http/request.ts";
 import { ValidationError } from "../../shared/base/errors.ts";

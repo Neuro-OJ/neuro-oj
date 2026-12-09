@@ -4,6 +4,15 @@ export type PostType = 'discussion' | 'solution';
 
 export type PostStatus = 'draft' | 'pending' | 'published' | 'hidden' | 'deleted';
 
+/** 社区讨论板块公共基础字段。 */
+export interface CommunityBoardBase {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  is_archived: boolean;
+}
+
 export interface CommunityConfig {
   enabled: boolean;
   guest_read_enabled: boolean;

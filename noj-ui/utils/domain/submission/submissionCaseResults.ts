@@ -5,7 +5,9 @@
  * id/expected/actual 字段。归一化时统一字段，并清除隐藏用例的敏感输出。
  */
 
-export type SubmissionCaseVisibility = 'visible' | 'hidden';
+import type { SubmissionCaseVisibility } from '../../generated/core-domain-contracts.ts';
+
+export type { SubmissionCaseVisibility };
 
 export interface SubmissionCaseResult {
   caseId: string;

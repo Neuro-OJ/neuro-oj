@@ -10,9 +10,11 @@ import { getLogger } from "@logtape/logtape";
 const logger = getLogger(["noj", "identity"]);
 import { generateResetToken, hashResetToken } from "./security/resetToken.ts";
 import { invalidateAuthUserCache } from "./security/auth-cache.ts";
-import { isEmailSuppressed } from "../../../platform/contracts/cross-module/system_services_email-delivery_service.ts";
+import {
+  isEmailSuppressed,
+  sendEmailVerificationEmail,
+} from "../../../platform/index.ts";
 import { logAuthEvent } from "../../../../shared/audit/audit-log.ts";
-import { sendEmailVerificationEmail } from "../../../platform/contracts/cross-module/system_services_email.ts";
 
 export const EMAIL_VERIFICATION_TTL_MINUTES = 30;
 

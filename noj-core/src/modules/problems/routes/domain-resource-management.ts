@@ -11,6 +11,7 @@ import { parsePagination } from "../../../shared/http/pagination.ts";
 import {
   assertObjectBody,
   parseJsonBody,
+  parseOptionalRevision,
 } from "../../../shared/http/request.ts";
 import { listDomainProblemBindings } from "../services/workspace/problem-bindings.ts";
 import { listDomainCopySources } from "../services/workspace/copy-sources.ts";
@@ -23,14 +24,6 @@ domainResourceManagementRouter.use(`${prefix}/*`, async (c, next) => {
   c.header("Cache-Control", "no-store");
   await next();
 });
-function revision(header: string | undefined) {
-  if (header === undefined) return null;
-  const match = /^"?([0-9]+)"?$/.exec(header);
-  if (!match || !Number.isSafeInteger(Number(match[1]))) {
-    throw new BadRequestError("If-Match 必须为非负 revision");
-  }
-  return Number(match[1]);
-}
 domainResourceManagementRouter.get(
   "/domains/:slug/copy-sources",
   authMiddleware,
@@ -109,7 +102,7 @@ domainResourceManagementRouter.put(
         userActorFromAuthenticatedId(c.var.userId),
         c.req.param("slug")!,
         c.req.param("reference")!,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(c.req.header("If-Match")),
         input.policy,
         input.reason,
       ),

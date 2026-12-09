@@ -16,9 +16,11 @@ import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../../access/contracts/cross-module/workspace_services_access.ts";
-import { getDomainEffectiveLimits } from "../../../access/contracts/cross-module/workspace_services_limits.ts";
-import { lockActiveWorkspaceAccount } from "../../../access/contracts/cross-module/workspace_services_account-lifecycle.ts";
-import { workspaceAudit } from "../../../access/contracts/cross-module/workspace_services_domains.ts";
+import {
+  getDomainEffectiveLimits,
+  lockActiveWorkspaceAccount,
+  workspaceAudit,
+} from "../../../access/index.ts";
 
 /** 创建事务锁住使用域，检查题库容量并原子分配编号；绑定写入后才提交。 */
 export async function prepareDomainProblemCreation(

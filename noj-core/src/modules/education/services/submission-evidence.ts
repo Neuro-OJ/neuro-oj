@@ -12,13 +12,13 @@ import {
   assignmentItems,
   assignmentRecipients,
 } from "../../../shared/db/schema.ts";
-import { loadBindingAvailability } from "../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
+import { loadBindingAvailability } from "../../problems/index.ts";
 import {
   oiVerdict,
   projectOiDetails,
 } from "../../evaluations/contracts/cross-module/services_submissions_oi-details.ts";
-import { endedWindowCondition } from "../../contests/contracts/cross-module/services_contest-window.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { endedWindowCondition } from "../../contests/index.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import { assertClassroomCapability } from "./access.ts";
 import { loadAssignment } from "./assignment-access.ts";
 import type { ProgressScope } from "./progress-read.ts";

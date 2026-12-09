@@ -12,8 +12,10 @@
  */
 
 import { Hono } from "hono";
-import { authMiddleware } from "../../modules/access/index.ts";
-import { assertPermission } from "../../modules/access/contracts/cross-module/identity_services_security_permissions.ts";
+import {
+  assertPermission,
+  authMiddleware,
+} from "../../modules/access/index.ts";
 import { type AuthEnv } from "../../shared/http/hono-env.ts";
 import { parseJsonBody } from "../../shared/http/request.ts";
 import { ValidationError } from "../../shared/base/errors.ts";

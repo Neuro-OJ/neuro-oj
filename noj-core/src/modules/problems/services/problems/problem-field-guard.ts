@@ -34,7 +34,7 @@ import {
   getUserPermissions,
   isCurrentUserAdmin,
   isUserAdmin,
-} from "../../../access/contracts/cross-module/identity_services_security_permissions.ts";
+} from "../../../access/index.ts";
 import type { CapabilityName } from "../../../../shared/access/roles.ts";
 import { getSetting } from "../../../../shared/config/system-settings.ts";
 import { getLogger } from "@logtape/logtape";

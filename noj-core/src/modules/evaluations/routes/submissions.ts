@@ -13,13 +13,13 @@ import {
 import { getArtifactHardLimit } from "../services/submissions/artifact-submissions.ts";
 import { applySubmissionProjection } from "../services/submissions/submission-projection.ts";
 import { versionRequired } from "../services/versioning/submission-version.ts";
-import { verifyContestAccess } from "../../contests/contracts/cross-module/services_contest-access.ts";
+import { verifyContestAccess } from "../../contests/index.ts";
 import { getSubmissionQueueStatus } from "../services/queue.ts";
 import {
   authMiddleware,
   optionalAuthMiddleware,
 } from "../../access/identity/middleware/auth.ts";
-import { checkPermission } from "../../access/contracts/cross-module/identity_services_security_permissions.ts";
+import { checkPermission } from "../../access/index.ts";
 import { rateLimit } from "../../../shared/rate-limit/rate-limit.ts";
 import {
   getClientIp,

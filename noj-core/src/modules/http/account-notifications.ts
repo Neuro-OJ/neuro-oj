@@ -3,7 +3,7 @@ import { and, eq, or } from "drizzle-orm";
 import type { AuthEnv } from "../../shared/http/hono-env.ts";
 import { accountNotifications } from "../../shared/db/schema.ts";
 import { authMiddleware } from "../access/identity/middleware/auth.ts";
-import { assertActiveInstanceAccount } from "../access/contracts/cross-module/identity_services_security_account-access.ts";
+import { assertActiveInstanceAccount } from "../access/index.ts";
 import { getUserPermissions } from "../access/identity/services/security/permissions.ts";
 import { parsePagination } from "../../shared/http/pagination.ts";
 import { NotFoundError } from "../../shared/base/errors.ts";

@@ -15,7 +15,7 @@
 import { Hono } from "hono";
 import { authMiddleware } from "../../access/identity/middleware/auth.ts";
 import { type AuthEnv } from "../../../shared/http/hono-env.ts";
-import { checkPermission } from "../../access/contracts/cross-module/identity_services_security_permissions.ts";
+import { checkPermission } from "../../access/index.ts";
 import { NotFoundError } from "../../../shared/base/errors.ts";
 import { getUpgradeJobForActor } from "../services/versioning/upgrade-jobs.ts";
 

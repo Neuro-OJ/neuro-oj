@@ -3,7 +3,7 @@ import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../../access/contracts/cross-module/workspace_services_access.ts";
-import { listLlmGatewayModelCapabilities } from "../../../platform/contracts/cross-module/gateway_services_llm.ts";
+import { listLlmGatewayModelCapabilities } from "../../../platform/index.ts";
 import { resolveDomainProblem } from "./problem-binding-access.ts";
 import { resolveProblemUiHtml } from "../support-package.ts";
 import type { ProblemContentV1 } from "../../types/problem-content.ts";

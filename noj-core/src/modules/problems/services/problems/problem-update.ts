@@ -22,10 +22,12 @@ import {
   ConflictError,
   NotFoundError,
 } from "../../../../shared/base/errors.ts";
-import { validateJudgeImageWithKind } from "../../../platform/contracts/cross-module/services_judge-images.ts";
+import {
+  assertLlmLimitsWithinDefault,
+  logAudit,
+  validateJudgeImageWithKind,
+} from "../../../platform/index.ts";
 import { canonicalizeStoredOfficialImageRef } from "../../../../shared/judge/official-images.ts";
-import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
-import { assertLlmLimitsWithinDefault } from "../../../platform/contracts/cross-module/gateway_services_llm-limits.ts";
 import {
   DIFFICULTIES,
   isOiRuntimeConfig,
@@ -67,7 +69,7 @@ import {
   type ProblemDraftContent,
 } from "../../types/problem-content.ts";
 import type { RuntimeConfig } from "../../types/runtime-config.ts";
-import { registerLegacyStorageObject } from "../../../assets/contracts/cross-module/services_registry.ts";
+import { registerLegacyStorageObject } from "../../../assets/index.ts";
 import { loadWorkspace } from "../../../access/contracts/cross-module/workspace_services_access.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import { workspaceAudit } from "../../../access/audit.ts";

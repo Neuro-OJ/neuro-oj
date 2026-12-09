@@ -13,7 +13,7 @@ import { NotFoundError } from "../../../shared/base/errors.ts";
 import {
   deleteStorageObject,
   registerReadyStorageObject,
-} from "../../assets/contracts/cross-module/services_registry.ts";
+} from "../../assets/index.ts";
 import { getStorageProvider } from "../../assets/storage/mod.ts";
 import { parseStorageUrl } from "../../assets/storage/types.ts";
 import { getRedis } from "../../../shared/mq/connection.ts";

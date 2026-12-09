@@ -19,15 +19,17 @@ import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../../access/contracts/cross-module/workspace_services_access.ts";
-import { workspaceAudit } from "../../../access/contracts/cross-module/workspace_services_domains.ts";
-import { lockActiveWorkspaceAccount } from "../../../access/contracts/cross-module/workspace_services_account-lifecycle.ts";
+import {
+  lockActiveWorkspaceAccount,
+  workspaceAudit,
+} from "../../../access/index.ts";
 import {
   assertStorageObjectBindable,
   compensateUploadedObject,
   uploadStorageObjectWithReservation,
-} from "../../../assets/contracts/cross-module/services_registry.ts";
+} from "../../../assets/index.ts";
 import { getStorageProvider } from "../../../assets/storage/mod.ts";
-import { listLlmGatewayModelCapabilities } from "../../../platform/contracts/cross-module/gateway_services_llm.ts";
+import { listLlmGatewayModelCapabilities } from "../../../platform/index.ts";
 import {
   computeProblemContentHash,
   type ProblemContentV1,

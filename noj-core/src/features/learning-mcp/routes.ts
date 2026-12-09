@@ -6,8 +6,7 @@
  * - `DELETE /mcp`：无状态服务端，返回 204 以便客户端优雅结束会话。
  */
 import { Hono } from "hono";
-import { authMiddleware } from "../../modules/access/index.ts";
-import { isUserAdmin } from "../../modules/access/contracts/cross-module/identity_services_security_permissions.ts";
+import { authMiddleware, isUserAdmin } from "../../modules/access/index.ts";
 import { enforceRateLimit } from "../../modules/platform/index.ts";
 import type { AuthEnv } from "../../shared/http/hono-env.ts";
 import {

@@ -7,7 +7,7 @@ import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../access/contracts/cross-module/workspace_services_access.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import { isParticipant } from "./contests.ts";
 
 /** 先解析域，再解析比赛 ID；有效 ID 不能绕过路径域及当前成员关系。 */

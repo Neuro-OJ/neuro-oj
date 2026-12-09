@@ -8,7 +8,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../../../shared/base/errors.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import { educationOperation } from "./operations.ts";
 import { assertClassroomCapability } from "./access.ts";
 import {

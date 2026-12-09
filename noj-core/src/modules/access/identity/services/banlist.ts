@@ -24,7 +24,7 @@ import {
   parseCidr,
 } from "../../../../shared/security/cidr.ts";
 import { getCached, invalidateBanCache } from "./security/banCache.ts";
-import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAudit } from "../../../platform/index.ts";
 
 /** IP 黑名单条目。 */
 export interface IpBan {

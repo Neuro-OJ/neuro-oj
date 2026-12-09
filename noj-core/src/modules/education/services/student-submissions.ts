@@ -4,7 +4,7 @@ import { getDb } from "../../../shared/db/connection.ts";
 import { unwrapRows } from "../../../shared/base/sql-rows.ts";
 import { BadRequestError, NotFoundError } from "../../../shared/base/errors.ts";
 import { oiVerdict } from "../../evaluations/contracts/cross-module/services_submissions_oi-details.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import { assertClassroomCapability, loadClassroom } from "./access.ts";
 
 /** 教学提交列表涵盖普通与客观题；账号及域归属始终来自路径和授权关系。 */

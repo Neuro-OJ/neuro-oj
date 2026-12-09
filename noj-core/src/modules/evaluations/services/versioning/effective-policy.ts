@@ -27,7 +27,7 @@ import {
   problems,
   submissions,
 } from "../../../../shared/db/schema.ts";
-import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAudit } from "../../../platform/index.ts";
 import {
   assertWorkspacePermission,
   loadWorkspace,

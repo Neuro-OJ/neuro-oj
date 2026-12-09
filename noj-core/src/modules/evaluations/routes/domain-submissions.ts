@@ -5,7 +5,7 @@ import { type AuthEnv } from "../../../shared/http/hono-env.ts";
 import {
   enforceSelfTestRateLimit,
   enforceSubmissionRateLimit,
-} from "../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+} from "../../platform/index.ts";
 import {
   composeDomainEvaluationAdmissionPlan,
   submitDomainArtifactCommand,

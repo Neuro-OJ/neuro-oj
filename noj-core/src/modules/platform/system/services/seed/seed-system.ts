@@ -15,12 +15,12 @@ import { eq, sql } from "drizzle-orm";
 import { getDb } from "../../../../../shared/db/connection.ts";
 import { enqueueSearchIndexTask } from "../../../../application/search-tasks.ts";
 import { judgeImages, tags, users } from "../../../../../shared/db/schema.ts";
-import { hashPassword } from "../../../../access/contracts/cross-module/identity_services_security_password.ts";
-import { ROOT_USER_ID } from "../../../../../shared/base/constants.ts";
 import {
   getAdminUserIds,
+  hashPassword,
   isUserAdmin,
-} from "../../../../access/contracts/cross-module/identity_services_security_permissions.ts";
+} from "../../../../access/index.ts";
+import { ROOT_USER_ID } from "../../../../../shared/base/constants.ts";
 
 /**
  * 把既有账号提升为平台管理员（单值写入 `users.role`）。

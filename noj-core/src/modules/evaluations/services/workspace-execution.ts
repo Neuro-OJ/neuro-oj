@@ -9,9 +9,11 @@ import {
   domains,
   problems,
 } from "../../../shared/db/schema.ts";
-import { resolveDomainProblem } from "../../problems/contracts/cross-module/services_workspace_problem-binding-access.ts";
-import { assertDomainPracticeAllowed } from "../../contests/contracts/cross-module/services_practice-admission.ts";
-import { getDomainContestSubmissionTarget } from "../../contests/index.ts";
+import { resolveDomainProblem } from "../../problems/index.ts";
+import {
+  assertDomainPracticeAllowed,
+  getDomainContestSubmissionTarget,
+} from "../../contests/index.ts";
 
 /** URL 使用域和人类可读引用；不接受客户端传入绑定或源域覆盖。 */
 export interface DomainExecutionRequest {

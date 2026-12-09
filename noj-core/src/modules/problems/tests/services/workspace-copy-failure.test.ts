@@ -27,7 +27,7 @@ import { setMemberRole } from "../../../../../tests/helpers/workspace-actors.ts"
 import {
   getStorageObject,
   uploadStorageObjectWithReservation,
-} from "../../../assets/contracts/cross-module/services_registry.ts";
+} from "../../../assets/index.ts";
 import { getStorageProvider } from "../../../assets/storage/mod.ts";
 import {
   commitDomainProblemCopy,

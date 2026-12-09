@@ -68,3 +68,22 @@ export function assertDeclaredBodyWithin(
     "UPLOAD_TOO_LARGE",
   );
 }
+
+/**
+ * 解析可选 `If-Match` 请求头中的非负整数版本号。
+ *
+ * 允许未加引号或带双引号的十进制非负整数；缺省返回 `null`，格式非法或
+ * 超出安全整数范围时抛出 `BadRequestError`。
+ */
+export function parseOptionalRevision(
+  header: string | undefined,
+  message = "If-Match 必须为非负 revision",
+): number | null {
+  if (header === undefined) return null;
+  const match = /^(?:"([0-9]+)"|([0-9]+))$/.exec(header);
+  const digits = match?.[1] ?? match?.[2];
+  if (!digits || !Number.isSafeInteger(Number(digits))) {
+    throw new BadRequestError(message);
+  }
+  return Number(digits);
+}

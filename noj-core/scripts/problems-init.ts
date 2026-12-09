@@ -499,37 +499,71 @@ export interface ProblemInitResult {
   files: string[];
 }
 
-/**
- * 生成题目骨架。
- *
- * 若目标目录已存在且非空则**拒绝**（不覆盖已有题目，避免误删出题人的工作）。
- *
- * @throws InvalidSlugError slug 非法
- * @throws Error 目标目录已存在且非空
- */
-export async function initProblem(
-  opts: ProblemInitOptions,
-): Promise<ProblemInitResult> {
-  validateSlug(opts.slug);
+/** 共享脚手架写入选项（供 `noj problems init` 与 `noj-cli problem init` 共用）。 */
+export interface ScaffoldProblemOptions {
+  slug: string;
+  title?: string;
+  difficulty?: string;
+  root: string;
+  template?: ProblemTemplateName;
+  /** 自定义 slug 校验器（缺省使用 core 侧 `validateSlug`）。 */
+  validateSlug?: (slug: string) => void;
+  /** 若 root 目录尚未存在，是否先递归创建 root。 */
+  ensureRoot?: boolean;
+  /** 非模板模式下的文件列表生成器。 */
+  buildDefaultFiles: (ctx: {
+    slug: string;
+    title: string;
+    difficulty: "easy" | "medium" | "hard";
+  }) => Array<[string, string]>;
+}
 
-  const difficulty = opts.difficulty ?? "medium";
-  if (!["easy", "medium", "hard"].includes(difficulty)) {
-    throw new Error(`难度非法：${difficulty}（仅允许 easy / medium / hard）`);
-  }
-
-  if (opts.template !== undefined && !isProblemTemplateName(opts.template)) {
+/** 校验题目难度，缺省返回 `"medium"`。 */
+export function validateDifficulty(
+  difficulty?: string,
+): "easy" | "medium" | "hard" {
+  const value = difficulty ?? "medium";
+  if (value !== "easy" && value !== "medium" && value !== "hard") {
     throw new Error(
-      `未知模板：${opts.template}（可选 ${PROBLEM_TEMPLATE_NAMES.join("/")}）`,
+      `难度非法：${difficulty}（仅允许 easy / medium / hard）`,
     );
   }
+  return value;
+}
 
-  const root = opts.root ?? defaultProblemSrcDir();
-  const dir = join(root, opts.slug);
+/** 校验可选模板名。 */
+export function validateProblemTemplate(
+  template?: string,
+): ProblemTemplateName | undefined {
+  if (template === undefined) return undefined;
+  if (!isProblemTemplateName(template)) {
+    throw new Error(
+      `未知模板：${template}（可选 ${PROBLEM_TEMPLATE_NAMES.join("/")}）`,
+    );
+  }
+  return template;
+}
+
+/**
+ * 公共题目骨架落盘逻辑（零外部依赖，支持 `deno compile` 单二进制）。
+ *
+ * 统一承担：slug/难度/模板校验、符号链接/文件/非空目录占用拒绝、
+ * `--template` 渲染、原子写入与失败回滚。
+ */
+export async function scaffoldProblem(
+  opts: ScaffoldProblemOptions,
+): Promise<ProblemInitResult> {
+  (opts.validateSlug ?? validateSlug)(opts.slug);
+
+  const difficulty = validateDifficulty(opts.difficulty);
+  const template = validateProblemTemplate(opts.template);
+
+  const dir = join(opts.root, opts.slug);
   const title = opts.title?.trim() || opts.slug;
 
   // 目标路径占用检查（不跟随符号链接）：
   // 1. 已存在的**符号链接**一律拒绝——否则 mkdir/写入会落到链接目标，
-  //    把 7 个文件写到 `--dir` 之外（实测可越出，属安全问题）；
+  //    把文件写到 `--dir` 之外（实测可越出，属安全问题）；
   // 2. 已存在的**普通文件**给出可读错误，而不是让 readDir 抛 NotADirectory；
   // 3. 已存在的**非空目录**拒绝覆盖，保护出题人已有的工作。
   let existing: Deno.FileInfo | undefined;
@@ -566,22 +600,17 @@ export async function initProblem(
     }
     // 已存在的空目录：沿用即可（与旧行为一致），无需 mkdir。
   } else {
+    if (opts.ensureRoot) {
+      await Deno.mkdir(opts.root, { recursive: true });
+    }
     // 不用 recursive：仅创建一层；并发下若已被他人创建则失败而非静默复用。
     await Deno.mkdir(dir);
     createdDir = true;
   }
 
-  const files: Array<[string, string]> = opts.template !== undefined
-    ? renderProblemTemplate(opts.template, { title, difficulty })
-    : [
-      ["problem.json", problemJson({ slug: opts.slug, title, difficulty })],
-      ["statement.md", statementMarkdown(title)],
-      ["template.py", templatePy()],
-      ["evaluate.py", evaluatePy()],
-      ["visible.jsonl", visibleJsonl()],
-      ["hidden.jsonl", hiddenJsonl()],
-      ["README.md", readmeMarkdown(title)],
-    ];
+  const files: Array<[string, string]> = template !== undefined
+    ? renderProblemTemplate(template, { title, difficulty })
+    : opts.buildDefaultFiles({ slug: opts.slug, title, difficulty });
 
   // 写入失败时回滚，避免留下「半成品目录」——它会因非空而拒绝后续重跑。
   const written: string[] = [];
@@ -603,4 +632,33 @@ export async function initProblem(
   }
 
   return { dir, files: files.map(([name]) => name) };
+}
+
+/**
+ * 生成题目骨架。
+ *
+ * 若目标目录已存在且非空则**拒绝**（不覆盖已有题目，避免误删出题人的工作）。
+ *
+ * @throws InvalidSlugError slug 非法
+ * @throws Error 目标目录已存在且非空
+ */
+export async function initProblem(
+  opts: ProblemInitOptions,
+): Promise<ProblemInitResult> {
+  return await scaffoldProblem({
+    slug: opts.slug,
+    title: opts.title,
+    difficulty: opts.difficulty,
+    root: opts.root ?? defaultProblemSrcDir(),
+    template: opts.template,
+    buildDefaultFiles: ({ slug, title, difficulty }) => [
+      ["problem.json", problemJson({ slug, title, difficulty })],
+      ["statement.md", statementMarkdown(title)],
+      ["template.py", templatePy()],
+      ["evaluate.py", evaluatePy()],
+      ["visible.jsonl", visibleJsonl()],
+      ["hidden.jsonl", hiddenJsonl()],
+      ["README.md", readmeMarkdown(title)],
+    ],
+  });
 }

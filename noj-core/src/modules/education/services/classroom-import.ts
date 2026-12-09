@@ -13,14 +13,16 @@ import {
   BadRequestError,
   ConflictError,
 } from "../../../shared/base/errors.ts";
-import { assertInstanceAccountNotBanned } from "../../access/contracts/cross-module/identity_services_security_account-access.ts";
+import {
+  assertInstanceAccountNotBanned,
+  workspaceAudit,
+} from "../../access/index.ts";
 import {
   type ClassroomInvitationBoundary,
   createDomainInvitationTx,
 } from "../../access/invitations.ts";
 import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { loadWorkspace } from "../../access/contracts/cross-module/workspace_services_access.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
 import {
   assertClassroomCapability,
   assertClassroomRevision,

@@ -1,12 +1,7 @@
 import { BadRequestError } from "../../../shared/base/errors.ts";
+import type { ProblemSample } from "../../../shared/api-contracts/core-domains.ts";
 
-/** 独立的公开题目样例；与隐藏测试数据分开保存。 */
-export interface ProblemSample {
-  id: string;
-  input: string;
-  output: string;
-  explanation?: string;
-}
+export type { ProblemSample };
 
 /** 样例大小按 UTF-8 字节计，拒绝重复标识及超大公开响应。 */
 export function validateProblemSamples(

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Difficulty } from '~/utils/generated/core-domain-contracts';
 import type { ProblemView } from '~/utils/domain/problem/problemView';
 import { problemJudgeTypeLabel } from '~/utils/domain/problem/problemView';
 import { defaultProblemLabel } from '~/utils/domain/workspace/default-workspace';
@@ -26,7 +27,7 @@ const props = withDefaults(
      * 知识图谱的校准难度档位（P2）：有值时优先于出题人自报难度显示，
      * 没有时沿用原显示，保证关闭知识图谱后行为不变。
      */
-    calibratedTier?: 'easy' | 'medium' | 'hard' | null;
+    calibratedTier?: Difficulty | null;
   }>(),
   {
     showStats: true,

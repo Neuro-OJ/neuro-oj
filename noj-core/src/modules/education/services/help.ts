@@ -15,7 +15,7 @@ import {
   NotFoundError,
 } from "../../../shared/base/errors.ts";
 import { recordEducationNotice } from "../contracts/facts.ts";
-import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../access/index.ts";
 import { assertClassroomCapability } from "./access.ts";
 import {
   assertInteractionRecipient,

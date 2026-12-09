@@ -49,7 +49,7 @@ import {
 import {
   assertStorageObjectBindable,
   getStorageObject,
-} from "../../../assets/contracts/cross-module/services_registry.ts";
+} from "../../../assets/index.ts";
 import {
   getStorageProvider,
   parseStorageUrl,

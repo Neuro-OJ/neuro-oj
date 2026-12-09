@@ -19,21 +19,11 @@ import type { EducationDashboardData } from '~/utils/domain/education/education-
 import type { DomainProblemSummary } from '~/utils/domain/problem/domain-problems';
 import type { DomainContest } from '~/composables/useDomainContests';
 import type { DomainTrainingDetail } from '~/utils/domain/problem/domain-trainings';
+import type { DomainActivityData as HomeActivity } from '~/utils/domain/submission/submissionFormat';
 type HomeTrainingItem = Pick<
   DomainTrainingDetail,
   'id' | 'title' | 'description' | 'source_domain_slug' | 'visibility' | 'state' | 'can_edit' | 'revision'
 >;
-type HomeSnapshot = { total: number; full_score: number; not_full_score: number };
-type HomeRecentSubmission = {
-  id: string;
-  public_id: string | null;
-  problem_id: string;
-  status: string;
-  created_at: string;
-  problem: { title: string };
-  result: { status: string; score: number; time_ms: number | null; memory_kb: number | null } | null;
-};
-type HomeActivity = { data: { recent: HomeRecentSubmission[]; total: HomeSnapshot; today: HomeSnapshot } };
 definePageMeta({ layout: 'workspace', middleware: 'workspace-context', workspaceWidth: 'home' });
 const { slug, domain, refresh } = useWorkspace();
 const { user, isLoggedIn } = useAuth();

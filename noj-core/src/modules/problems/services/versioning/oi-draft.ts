@@ -19,7 +19,7 @@ import {
   compensateUploadedObject,
   getStorageObject,
   uploadStorageObjectWithReservation,
-} from "../../../assets/contracts/cross-module/services_registry.ts";
+} from "../../../assets/index.ts";
 import { getStorageProvider } from "../../../assets/storage/mod.ts";
 import { parseStorageUrl, sha256Hex } from "../../../assets/storage/mod.ts";
 import type { Executor } from "../../../../shared/db/executor.ts";

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { PostRow, CommentRow, ReportRow } from '~/composables/useCommunity';
+import type { CommentRow, CommunityBoardBase, PostRow, ReportRow } from '~/composables/useCommunity';
 import { extractApiError } from '~/utils/server/apiError';
 import { useToast } from '~/composables/useToast';
 
-interface Board {
-  id: string; slug: string; name: string; description: string | null;
-  sort_order: number; is_archived: boolean; revision: number;
+interface Board extends CommunityBoardBase {
+  sort_order: number;
+  revision: number;
 }
 const scope = useCommunityScope().capture();
 const { can, domain } = useWorkspace();

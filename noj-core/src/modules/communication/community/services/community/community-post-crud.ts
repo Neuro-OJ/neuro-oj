@@ -35,8 +35,8 @@ import {
   authorProjection,
   postStatsProjection,
 } from "./community-post-select.ts";
-import { isProblemInUnendedPublicContest } from "../../../../contests/contracts/cross-module/services_problem-secrecy.ts";
-import { domainProblemReference } from "../../../../problems/contracts/cross-module/services_workspace_problem-reference.ts";
+import { isProblemInUnendedPublicContest } from "../../../../contests/index.ts";
+import { domainProblemReference } from "../../../../problems/index.ts";
 import {
   DEFAULT_DOMAIN_ID,
   DEFAULT_DOMAIN_SLUG,

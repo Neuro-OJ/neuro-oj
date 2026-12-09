@@ -1,9 +1,9 @@
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import type { AuthEnv } from "../../../shared/http/hono-env.ts";
-import { BadRequestError } from "../../../shared/base/errors.ts";
 import {
   assertObjectBody,
   parseJsonBody,
+  parseOptionalRevision,
 } from "../../../shared/http/request.ts";
 import { parsePagination } from "../../../shared/http/pagination.ts";
 import {
@@ -21,15 +21,6 @@ import { educationWriteRateLimit } from "./write-rate-limit.ts";
 /** 入班准备接口沿用班级父路由的认证及 no-store，路径域在每条服务重新校验。 */
 export const classroomEnrollmentRouter = new Hono<AuthEnv>();
 const prefix = "/domains/:slug/classrooms/:id";
-function revision(c: Context) {
-  const value = c.req.header("If-Match");
-  if (value === undefined) return null;
-  if (
-    !/^"?[0-9]+"?$/.test(value) ||
-    !Number.isSafeInteger(Number(value.replaceAll('"', "")))
-  ) throw new BadRequestError("If-Match 必须是班级 revision");
-  return Number(value.replaceAll('"', ""));
-}
 classroomEnrollmentRouter.get(
   `${prefix}/join`,
   async (c) =>
@@ -87,7 +78,10 @@ classroomEnrollmentRouter.post(
         c.req.param("id")!,
         c.req.param("requestId")!,
         c.var.userId,
-        revision(c),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是班级 revision",
+        ),
         c.req.header("Idempotency-Key") ?? "",
         input.decision,
       ),
@@ -129,7 +123,10 @@ classroomEnrollmentRouter.post(
         c.req.param("id")!,
         c.var.userId,
         c.req.header("Idempotency-Key") ?? "",
-        revision(c),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是班级 revision",
+        ),
         input,
       ),
     });

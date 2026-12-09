@@ -1,0 +1,319 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://neuro-oj.local/schemas/judge-result.schema.json",
+  "title": "JudgeResult",
+  "description": "noj-judge 返回至 noj-core 的评测结果 wire 契约（协议 v3，含可信结果封套与结构化明细）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "submission_id",
+    "status",
+    "score",
+    "output",
+    "details"
+  ],
+  "properties": {
+    "submission_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "提交 UUID（自测带 self-test- 前缀）。"
+    },
+    "status": {
+      "$ref": "#/$defs/JudgeStatus"
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000,
+      "description": "得分 ×100（合法正式判定范围为 0..=10000 整数，平台错误通常为 0）。"
+    },
+    "output": {
+      "type": "string",
+      "description": "评测命令的 stdout/stderr 原始输出。"
+    },
+    "details": {
+      "oneOf": [
+        { "$ref": "#/$defs/JudgeResultDetails" },
+        { "type": "null" }
+      ],
+      "description": "结构化评测明细；通常为对象（dual/result.rs 在脚本省略 details 时可能回传 null，由 core sanitizeJudgeDetails 归一为 {}）。"
+    },
+    "time_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "运行时长（毫秒）；未记录时省略。"
+    },
+    "memory_kb": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "峰值内存（KB）；未记录或不可用时省略。"
+    },
+    "rejudge_seq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "由 noj-judge 原样透传的任务重测序列号。"
+    },
+    "task_kind": {
+      "$ref": "#/$defs/JudgeTaskKind"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "本次执行的运行标识（正式提交下等于 attempt_id，自测下等于 self_test_run_id）。"
+    },
+    "self_test_run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "自测结果的唯一运行标识；仅 task_kind=self_test 携带。"
+    },
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "正式评测尝试标识；仅 task_kind=submission 携带，且等于 run_id。"
+    },
+    "problem_version_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "本次执行使用的题目版本 UUID。"
+    },
+    "evaluation_protocol_version": {
+      "type": "integer",
+      "const": 3,
+      "description": "评测协议版本，当前固定为 3。"
+    },
+    "result_kind": {
+      "$ref": "#/$defs/ResultKind"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "evaluation_protocol_version": { "const": 3 },
+          "task_kind": { "const": "submission" }
+        },
+        "required": ["evaluation_protocol_version", "task_kind"]
+      },
+      "then": {
+        "required": [
+          "run_id",
+          "attempt_id",
+          "problem_version_id",
+          "rejudge_seq",
+          "result_kind"
+        ],
+        "not": {
+          "required": ["self_test_run_id"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evaluation_protocol_version": { "const": 3 },
+          "task_kind": { "const": "self_test" }
+        },
+        "required": ["evaluation_protocol_version", "task_kind"]
+      },
+      "then": {
+        "required": [
+          "run_id",
+          "self_test_run_id",
+          "problem_version_id",
+          "rejudge_seq",
+          "result_kind"
+        ],
+        "not": {
+          "required": ["attempt_id"]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "JudgeStatus": {
+      "type": "string",
+      "enum": [
+        "cancelled",
+        "finished",
+        "error",
+        "SystemError",
+        "TimeLimitExceeded",
+        "MemoryLimitExceeded",
+        "RuntimeError",
+        "AC",
+        "WA",
+        "TLE",
+        "MLE",
+        "OLE",
+        "RE",
+        "CE",
+        "SE",
+        "FE",
+        "IGN"
+      ],
+      "description": "允许落库的评测状态全集（与 noj-core ALLOWED_JUDGE_STATUSES 一致）。"
+    },
+    "PlatformErrorStatus": {
+      "type": "string",
+      "enum": ["error", "SystemError", "SE", "FE", "cancelled"],
+      "description": "平台侧错误状态白名单（与 noj-core PLATFORM_ERROR_STATUSES 与 noj-judge PLATFORM_ERROR_STATUSES 一致）。"
+    },
+    "OiVerdict": {
+      "type": "string",
+      "enum": ["AC", "WA", "TLE", "MLE", "OLE", "RE", "CE", "SE", "FE", "IGN"],
+      "description": "OI 评测判定枚举（与 noj-core OI_VERDICTS 及 noj-judge OiStatus 一致）。"
+    },
+    "JudgeTaskKind": {
+      "type": "string",
+      "enum": ["submission", "self_test"],
+      "description": "可信结果封套中的任务语义。"
+    },
+    "ResultKind": {
+      "type": "string",
+      "enum": ["graded", "platform_error"],
+      "description": "判定类别：graded（正式判定）或 platform_error（平台故障）。"
+    },
+    "DualCaseResult": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["case_id", "status"],
+      "properties": {
+        "case_id": { "type": "string" },
+        "status": { "type": "string" },
+        "visibility": { "type": "string" },
+        "hidden": { "type": "boolean" },
+        "time_ms": { "type": "integer", "minimum": 0 },
+        "memory_kb": { "type": "integer", "minimum": 0 },
+        "input": { "type": "string" },
+        "expected_output": { "type": "string" },
+        "actual_output": { "type": "string" },
+        "stdout": { "type": "string" },
+        "stdout_truncated": { "type": "boolean" },
+        "stderr": { "type": "string" },
+        "stderr_truncated": { "type": "boolean" }
+      }
+    },
+    "OiCaseResult": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["input", "status"],
+      "properties": {
+        "case_id": { "type": ["string", "null"] },
+        "id": { "type": "string" },
+        "input": { "type": "string" },
+        "status": { "$ref": "#/$defs/OiVerdict" },
+        "verdict": { "$ref": "#/$defs/OiVerdict" },
+        "score": { "type": ["number", "null"] },
+        "max_score": { "type": ["number", "null"] },
+        "time_ms": { "type": ["integer", "null"], "minimum": 0 },
+        "memory_kb": { "type": ["integer", "null"], "minimum": 0 },
+        "cpu_time_ms": { "type": ["integer", "null"], "minimum": 0 },
+        "wall_time_ms": { "type": ["integer", "null"], "minimum": 0 },
+        "equivalent_time_ms": { "type": ["integer", "null"], "minimum": 0 },
+        "fuel_consumed": { "type": "integer", "minimum": 0 },
+        "fuel_budget": { "type": "integer", "minimum": 0 },
+        "termination_reason": { "type": "string" },
+        "stdout": { "type": "string" },
+        "stderr": { "type": "string" },
+        "stdout_truncated": { "type": "boolean" },
+        "stderr_truncated": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "visibility": { "type": "string" }
+      }
+    },
+    "OiSubtaskResult": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "score", "max_score", "status", "cases"],
+      "properties": {
+        "id": { "type": "string" },
+        "score": { "type": "integer", "minimum": 0 },
+        "max_score": { "type": "integer", "minimum": 0 },
+        "status": { "$ref": "#/$defs/OiVerdict" },
+        "verdict": { "$ref": "#/$defs/OiVerdict" },
+        "depends_on": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "cases": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OiCaseResult" }
+        }
+      }
+    },
+    "OiDetails": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "verdict",
+        "scoring_version",
+        "backend",
+        "score",
+        "max_score",
+        "subtasks"
+      ],
+      "properties": {
+        "verdict": { "$ref": "#/$defs/OiVerdict" },
+        "scoring_version": { "type": "integer", "const": 2 },
+        "backend": { "type": "string", "enum": ["native"] },
+        "score": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "max_score": { "type": "integer", "const": 10000 },
+        "subtasks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OiSubtaskResult" }
+        },
+        "cases": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OiCaseResult" }
+        },
+        "time_ms": { "type": "integer", "minimum": 0 },
+        "cpu_time_ms": { "type": "integer", "minimum": 0 },
+        "wall_time_ms": { "type": "integer", "minimum": 0 },
+        "equivalent_time_ms": { "type": "integer", "minimum": 0 },
+        "memory_kb": { "type": "integer", "minimum": 0 },
+        "cost_profile_hash": { "type": "string" },
+        "compile_error": { "type": "string" }
+      }
+    },
+    "MeteringDetails": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "standard_version": { "type": "string" },
+        "standard_hash": { "type": "string" },
+        "source_hash": { "type": "string" },
+        "evaluation_hash": { "type": "string" },
+        "module_hash": { "type": "string" },
+        "checker_module_hash": { "type": "string" },
+        "comparison_hash": { "type": "string" },
+        "comparable": { "type": "boolean" },
+        "legacy": { "type": "boolean" },
+        "termination_reason": { "type": "string" }
+      }
+    },
+    "JudgeResultDetails": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "run_id": { "type": "string" },
+        "oi": { "$ref": "#/$defs/OiDetails" },
+        "oi_status": { "$ref": "#/$defs/OiVerdict" },
+        "scoring_version": { "type": "integer", "const": 2 },
+        "subtasks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OiSubtaskResult" }
+        },
+        "metering": { "$ref": "#/$defs/MeteringDetails" },
+        "cases": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/DualCaseResult" }
+        },
+        "score": { "type": "number" },
+        "score_content": { "type": "number" },
+        "score_format": { "type": "number" },
+        "hidden_provided": { "type": "boolean" },
+        "summary": { "type": "string" }
+      }
+    }
+  }
+}

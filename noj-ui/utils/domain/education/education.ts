@@ -1,3 +1,4 @@
+import type { AssignmentSubmissionOrigin } from '../../generated/core-domain-contracts.ts';
 import { stripMarkdown } from '../../markdown.ts';
 
 /** 教学权限来自当前域角色，班级名单只包含学生。 */
@@ -9,10 +10,7 @@ export type TeachingCapability =
   | 'help:manage'
   | 'students:manage';
 /** 实际作答入口；成绩候选仍由服务端按同域规则计算。 */
-export interface AssignmentSubmissionOrigin {
-  assignment_id: string;
-  assignment_item_id: string;
-}
+export type { AssignmentSubmissionOrigin };
 export interface Classroom {
   id: string;
   domain_id: string;

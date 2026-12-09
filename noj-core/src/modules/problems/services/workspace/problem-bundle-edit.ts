@@ -7,7 +7,7 @@ import type { Executor } from "../../../../shared/db/executor.ts";
 import {
   compensateUploadedObject,
   uploadStorageObjectWithReservation,
-} from "../../../assets/contracts/cross-module/services_registry.ts";
+} from "../../../assets/index.ts";
 import { judgeOptions } from "../objective/objective-questions.ts";
 import {
   parseBundleZip,

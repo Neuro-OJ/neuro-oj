@@ -50,21 +50,26 @@ VS Code 扩展原为本仓的 `noj-lmcc-extension`，已于 2026-11-26 拆到独
 - **先切 `noj-lmcc-extension`**：20 个文件、半年 5 次改动、Node 工具链与主仓零重叠、独立
   VSIX 分发、只走 core 的 HTTP API。它的「100% 跨模块」是假信号——那 5 次是跟着 core 的
   接口同步改，不是逻辑耦合。
-- **`noj-judge` 可作第二候选，但有前置条件**：core 与 judge 的契约现在是「Redis 消息 + 两套
-  手写结构体」。一致性靠**测试快照**而不是共享类型：任务侧由 TS 与 Rust 共用同一份
-  `noj-tests/fixtures/judge-task.contract.json`（及 `-oi` 变体），
-  `judge_task_contract.rs` 与 `judge-task-contract.test.ts` 各自对同一份 JSON 断言；
-  结果侧 `judge_result_contract.rs` 用字段清单钉住 wire 字段，清单需与 core 的
-  `JudgeResult` 接口手工同步。但**尚未**有共享 schema（JSON Schema）或由 schema 生成的
-  类型，字段变更仍要手改两套结构体和两侧测试。先形式化契约（JSON Schema / 生成类型），
-  再谈拆；否则切出去只会让最脆的链路更难改。
+- **`noj-judge` 可作第二候选，但仍有拆仓前提**：core 与 judge 现已通过两份共享
+  JSON Schema Draft 2020-12 契约固化 wire 协议（任务侧
+  [`judge-task.schema.json`](../../noj-tests/fixtures/judge-task.schema.json) +
+  `judge-task*.contract.json`，结果侧
+  [`judge-result.schema.json`](../../noj-tests/fixtures/judge-result.schema.json) +
+  [`judge-result.contract.json`](../../noj-tests/fixtures/judge-result.contract.json)），
+  并由 Rust 侧 `judge_task_contract.rs` / `judge_result_contract.rs` 与 TS 侧
+  `judge-task-contract.test.ts` / `judge-result-contract.test.ts` 动态读取 Schema
+  对全部字段集、必填项、枚举及往返序列化做双向锁定。当前双方仍各自维护手写结构体与
+  类型定义，字段变更需同步更新 Schema 与两侧实现（虽已由双向契约测试兜底，但尚无
+  由 Schema 自动生成的代码绑定）；若需拆仓，建议在补齐跨语言代码生成或独立发布兼容
+  窗口后再切。
 
 **不要切**：`noj-cli`（承载部署知识：compose、迁移顺序、备份）、`noj-llm-gateway`（与 core
 共用同一个 PostgreSQL，切仓等于跨仓管 schema）、`noj-core`（中心）、`noj-ui`（耦合最低但
 变更最频繁，216 次）。
 
-无论是否拆仓，都应先把两份契约固化成 schema：core↔judge 的消息契约、core↔ui 的 API
-契约（现状是两套手写结构体 + 快照测试）。做完之后任何拆仓的成本都会下降一个数量级。
+`core↔judge` 的消息契约已固化为 JSON Schema Draft 2020-12；后续还需持续推进
+`core↔ui` 的 API 契约形式化（`scripts/gen-api-contracts.ts` 已覆盖路由目录，其余载荷
+仍是手写类型与测试），从而继续降低跨模块协同与未来拆仓的成本。
 
 ## 2. 模块与协作
 

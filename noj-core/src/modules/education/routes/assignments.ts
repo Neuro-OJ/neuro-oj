@@ -25,10 +25,10 @@ import {
 } from "../services/assignment-copy.ts";
 import { authMiddleware } from "../../access/identity/middleware/auth.ts";
 import { type AuthEnv } from "../../../shared/http/hono-env.ts";
-import { BadRequestError } from "../../../shared/base/errors.ts";
 import {
   assertObjectBody,
   parseJsonBody,
+  parseOptionalRevision,
 } from "../../../shared/http/request.ts";
 import { parsePagination } from "../../../shared/http/pagination.ts";
 import {
@@ -49,15 +49,6 @@ router.use("/domains/:slug/assignments/*", authMiddleware, async (c, next) => {
   c.header("Cache-Control", "no-store");
   await next();
 });
-
-function revision(value: string | undefined) {
-  if (!value) return null;
-  const match = /^"?([0-9]+)"?$/.exec(value);
-  if (!match || !Number.isSafeInteger(Number(match[1]))) {
-    throw new BadRequestError("If-Match 必须是作业 revision");
-  }
-  return Number(match[1]);
-}
 
 router.get("/domains/:slug/classrooms/:id/assignments", async (c) => {
   const { page } = parsePagination(c, { defaultPerPage: 50, maxPerPage: 50 });
@@ -107,7 +98,10 @@ router.patch(
         c.req.param("slug"),
         c.req.param("id"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是作业 revision",
+        ),
         input,
       ),
     });
@@ -122,7 +116,10 @@ router.post(
         c.req.param("slug"),
         c.req.param("id"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是作业 revision",
+        ),
         c.req.header("Idempotency-Key") ?? "",
       ),
     }),
@@ -138,7 +135,10 @@ router.post(
         c.req.param("slug"),
         c.req.param("id"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是作业 revision",
+        ),
         input.publish_at,
       ),
     });
@@ -158,7 +158,10 @@ for (const action of ["extend", "end", "archive"] as const) {
           c.req.param("slug"),
           c.req.param("id"),
           c.var.userId,
-          revision(c.req.header("If-Match")),
+          parseOptionalRevision(
+            c.req.header("If-Match"),
+            "If-Match 必须是作业 revision",
+          ),
           { action, reason: input.reason, deadline_at: input.deadline_at },
         ),
       });
@@ -178,7 +181,10 @@ router.post(
         c.req.param("slug"),
         c.req.param("id"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是作业 revision",
+        ),
         c.req.header("Idempotency-Key") ?? "",
         input,
       ),
@@ -213,7 +219,10 @@ router.post(
         c.req.param("slug"),
         c.req.param("id"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是作业 revision",
+        ),
         c.req.header("Idempotency-Key") ?? "",
         input,
       ),
@@ -248,7 +257,10 @@ router.post(
         c.req.param("slug"),
         c.req.param("id"),
         c.var.userId,
-        revision(c.req.header("If-Match")),
+        parseOptionalRevision(
+          c.req.header("If-Match"),
+          "If-Match 必须是作业 revision",
+        ),
         c.req.header("Idempotency-Key") ?? "",
         input,
       ),

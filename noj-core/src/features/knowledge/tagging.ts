@@ -12,8 +12,10 @@
  * - 每月 token 预算封顶：超预算暂停任务到下个自然月，不重试预算类错误。
  */
 import { and, eq, sql } from "drizzle-orm";
-import { isUserAdmin } from "../../modules/access/contracts/cross-module/identity_services_security_permissions.ts";
-import { loadDomainProblemProtection } from "../../modules/access/index.ts";
+import {
+  isUserAdmin,
+  loadDomainProblemProtection,
+} from "../../modules/access/index.ts";
 import { userActorFromAuthenticatedId } from "../../shared/access/actor.ts";
 import type { UserActor } from "../../shared/access/actor.ts";
 import { recordAudit } from "../../shared/audit/audit-log.ts";

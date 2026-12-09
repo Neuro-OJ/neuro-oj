@@ -1,6 +1,8 @@
+import type { JudgeType } from '../../generated/core-domain-contracts.ts';
+
 /** 做题工作区只展示服务端允许提交的语言。 */
 export interface EditorLanguageConfig {
-  judge_type?: 'dual' | 'oi';
+  judge_type?: JudgeType;
   supported_languages?: string[];
 }
 

@@ -5,38 +5,12 @@ import type { EditorTheme } from '~/composables/useEditorTheme';
 import type { PolledSubmission } from '~/composables/useSubmissionPolling';
 import type { PolledSelfTest } from '~/composables/useSelfTestPolling';
 
+import type {
+  EditorProblemView as Problem,
+  EditorSubmissionSummary as Submission,
+} from '~/utils/domain/problem/domain-problem-editor';
+
 type Tab = 'description' | 'history' | 'settings' | 'self-test';
-
-interface Problem {
-  id: string;
-  display_id: string;
-  title: string;
-  description: string;
-  difficulty: string;
-  type?: 'U' | 'P';
-  tags: { id: string; name: string; kind: 'problem' | 'algorithm' }[];
-  /** 运行时限制（竞赛题接口不返回，缺省时展示 --） */
-  runtime_config?: {
-    evaluator?: {
-      time_limit_ms?: number;
-      memory_limit_mb?: number;
-    };
-  } | null;
-}
-
-interface Submission {
-  id: string;
-  status: string;
-  score: number;
-  language: string;
-  created_at: string;
-  result: {
-    status: string;
-    score: number;
-    time_ms?: number;
-    memory_kb?: number;
-  } | null;
-}
 
 const props = withDefaults(
   defineProps<{

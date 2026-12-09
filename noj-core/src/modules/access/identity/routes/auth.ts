@@ -90,7 +90,7 @@ import {
   enforcePasswordResetEmailRateLimit,
   enforcePasswordResetIpRateLimit,
   enforceRegisterRateLimit,
-} from "../../../platform/contracts/cross-module/system_services_hardening-rate-limit.ts";
+} from "../../../platform/index.ts";
 
 // change-password 端点的限流命名空间（独立于登录端点）
 // 失败计数 / 锁定 / 退避均使用此前缀，避免改密失败反锁 /login（issue #75 评审 H4）

@@ -1,9 +1,6 @@
-/** 赛题保护的公开元数据；不包含题面或评测内容。 */
-export interface ContestProtectionRef {
-  contestId: string;
-  publicId: string;
-  title: string;
-}
+import type { ContestProtectionRef } from '../../generated/core-domain-contracts.ts';
+
+export type { ContestProtectionRef };
 
 /** 从服务端 403 中提取可展示的比赛入口，拒绝任意外部地址。 */
 export function contestProtectionFromError(

@@ -18,7 +18,7 @@ import {
   assertWorkspacePermission,
   loadWorkspace,
 } from "../../../access/contracts/cross-module/workspace_services_access.ts";
-import { workspaceAudit } from "../../../access/contracts/cross-module/workspace_services_domains.ts";
+import { workspaceAudit } from "../../../access/index.ts";
 import {
   createLlmProvider,
   deleteLlmGatewayModelAlias,

@@ -6,8 +6,10 @@ import {
   NotFoundError,
 } from "../../../../../shared/base/errors.ts";
 import { resolveProblemIdOrNull } from "../../../../problems/index.ts";
-import { endedWindowCondition } from "../../../../contests/contracts/cross-module/services_contest-window.ts";
-import { unendedPublicContestForProblem } from "../../../../contests/contracts/cross-module/services_problem-secrecy.ts";
+import {
+  endedWindowCondition,
+  unendedPublicContestForProblem,
+} from "../../../../contests/index.ts";
 import { isActorSilencedByRunningContest } from "../../../../../features/contest-community-silence/index.ts";
 import type {
   CommunityConfig,

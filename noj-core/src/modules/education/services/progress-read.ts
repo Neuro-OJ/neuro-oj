@@ -12,8 +12,10 @@ import {
 } from "../../../shared/db/schema.ts";
 import { BadRequestError, NotFoundError } from "../../../shared/base/errors.ts";
 import { enqueueEducationRefresh } from "../contracts/facts.ts";
-import { domainProblemReference } from "../../problems/contracts/cross-module/services_workspace_problem-reference.ts";
-import { loadBindingAvailability } from "../../problems/contracts/cross-module/services_workspace_binding-availability.ts";
+import {
+  domainProblemReference,
+  loadBindingAvailability,
+} from "../../problems/index.ts";
 import {
   activeClassmateCondition,
   assertClassroomPeer,

@@ -8,7 +8,7 @@ import { NotFoundError } from "../../../../../shared/base/errors.ts";
 import { nowIso } from "../../../../../shared/base/dates.ts";
 import type { CommunityPostStatus } from "../../types/community.ts";
 import { createNotification } from "../notifications.ts";
-import { logAudit } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAudit } from "../../../../platform/index.ts";
 import {
   communityDb,
   communityDomainId,
