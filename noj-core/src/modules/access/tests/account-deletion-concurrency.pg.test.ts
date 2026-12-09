@@ -7,7 +7,7 @@ import * as schema from "../../../shared/db/schema.ts";
 import { resetDbForTest } from "../../../../tests/helpers/db.ts";
 import { domainMemberships, users } from "../../../shared/db/schema.ts";
 import { adminDeleteAccountTx } from "../account.ts";
-import { userActorFromAuthenticatedId } from "../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 
 const DATABASE_URL = Deno.env.get("DATABASE_URL");
 

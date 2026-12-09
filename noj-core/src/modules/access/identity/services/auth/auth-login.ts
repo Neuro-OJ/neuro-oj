@@ -3,7 +3,7 @@ import { getDb } from "../../../../../shared/db/connection.ts";
 import { userBans, users } from "../../../../../shared/db/schema.ts";
 import { comparePassword } from "../security/password.ts";
 import { signToken } from "../security/jwt.ts";
-import { logAuthEvent } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAuthEvent } from "../../../../../shared/audit/audit-log.ts";
 import { verifyTfaCodeForUser } from "../tfa.ts";
 import {
   BadRequestError,

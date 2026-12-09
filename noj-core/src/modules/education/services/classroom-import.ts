@@ -18,7 +18,7 @@ import {
   type ClassroomInvitationBoundary,
   createDomainInvitationTx,
 } from "../../access/invitations.ts";
-import { userActorFromAuthenticatedId } from "../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { loadWorkspace } from "../../access/contracts/cross-module/workspace_services_access.ts";
 import { workspaceAudit } from "../../access/contracts/cross-module/workspace_services_domains.ts";
 import {

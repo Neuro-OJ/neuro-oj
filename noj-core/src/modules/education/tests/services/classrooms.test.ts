@@ -31,7 +31,7 @@ import {
 } from "../../../../../tests/helpers/workspace-actors.ts";
 import { educationFixture } from "../_fixtures.ts";
 import { updateSetting } from "../../../platform/system/index.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 
 Deno.test("班级：同账号两域身份、错误域路径和学生只读自身成员记录", async () => {
   const f = await educationFixture();

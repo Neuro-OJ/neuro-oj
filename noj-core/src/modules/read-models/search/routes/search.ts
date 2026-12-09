@@ -9,7 +9,7 @@ import { checkPermission } from "../../../access/contracts/cross-module/identity
 import { optionalAuthMiddleware } from "../../../access/identity/middleware/auth.ts";
 import { searchRateLimit } from "../middleware/search-rate-limit.ts";
 import { searchFlat, searchGrouped } from "../services/search.ts";
-import { getCommunityConfig } from "../../../communication/contracts/cross-module/community_services_community_community-config.ts";
+import { getCommunityConfig } from "../../../communication/index.ts";
 import { parsePagination } from "../../../../shared/http/pagination.ts";
 import {
   ForbiddenError,

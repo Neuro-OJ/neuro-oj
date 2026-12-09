@@ -8,7 +8,7 @@ import { initRedisForTest } from "../../../../tests/helper.ts";
 import { resetDbForTest } from "../../../../tests/helpers/db.ts";
 import { createDomain } from "../../../../tests/helpers/workspace-actors.ts";
 import { updateSetting } from "../../../modules/platform/index.ts";
-import { userActorFromAuthenticatedId } from "../../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { NotFoundError } from "../../../shared/base/errors.ts";
 import { getDb } from "../../../shared/db/connection.ts";
 import {

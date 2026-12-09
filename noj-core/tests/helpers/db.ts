@@ -15,7 +15,7 @@ import { ensureRootUser } from "../../src/modules/access/identity/index.ts";
 import { seedJudgeImages } from "../../src/modules/platform/system/index.ts";
 import {
   _resetSystemSettingsForTest,
-} from "../../src/modules/platform/services/system-settings.ts";
+} from "../../src/shared/config/system-settings.ts";
 import { ensureDefaultWorkspace } from "../../src/modules/access/domains.ts";
 import { createSystemActor } from "../../src/shared/access/system-actors.ts";
 import { countPhase, measurePhase } from "../../../scripts/lib/test-timing.ts";

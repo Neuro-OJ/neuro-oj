@@ -18,7 +18,7 @@ import { runWithContext } from "../../../platform/contracts/cross-module/system_
 import {
   guestActor,
   userActorFromAuthenticatedId,
-} from "../../contracts/actor.ts";
+} from "../../../../shared/access/actor.ts";
 import { isCurrentUserAdmin } from "../services/security/permissions.ts";
 import {
   isPlatformRole,

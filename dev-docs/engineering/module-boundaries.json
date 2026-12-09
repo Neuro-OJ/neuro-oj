@@ -274,9 +274,7 @@
       "application",
       "assets",
       "communication",
-      "education",
-      "platform",
-      "problems"
+      "platform"
     ],
     "application": [
       "access",
@@ -342,8 +340,6 @@
     "platform": [
       "access",
       "application",
-      "communication",
-      "education",
       "evaluations",
       "problems"
     ],

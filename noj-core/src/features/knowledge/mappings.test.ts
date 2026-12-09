@@ -21,7 +21,7 @@ import {
   users,
 } from "../../shared/db/schema.ts";
 import { updateSetting } from "../../modules/platform/index.ts";
-import { userActorFromAuthenticatedId } from "../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../shared/access/actor.ts";
 import {
   addDomainMember,
   createDomain,

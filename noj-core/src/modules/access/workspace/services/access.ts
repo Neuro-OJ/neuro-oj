@@ -16,7 +16,7 @@ import type { WorkspaceContext } from "../../../../shared/workspace/types.ts";
 import {
   guestActor,
   userActorFromAuthenticatedId,
-} from "../../contracts/actor.ts";
+} from "../../../../shared/access/actor.ts";
 import {
   domainMemberWhere as policyDomainMemberWhere,
   domainReadableWhere as policyDomainReadableWhere,

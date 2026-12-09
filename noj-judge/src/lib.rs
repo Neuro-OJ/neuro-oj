@@ -1,6 +1,4 @@
-//! noj-judge 库入口（用于集成测试）。
-//!
-//! 将仅二进制 crate 中的模块暴露给集成测试。
+//! noj-judge 共享库入口（供 Worker 二进制、独立 CLI、示例与集成测试共用）。
 
 pub mod agent;
 pub mod config;

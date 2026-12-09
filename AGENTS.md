@@ -19,7 +19,7 @@
 
 ## 禁令
 
-1. 禁止直推 `main` 与 `rc/*`；从当前集成分支派生主题分支，经 PR 合入（以 `git branch -r` 与最近 tag 为准，2026-11 为 `main` = `v0.11.0`）。
+1. 禁止直推 `main` 与 `rc/*`；从当前集成分支派生主题分支，经 PR 合入（以 `git branch -r` 与最近 tag 为准）；**动代码前须先 `git fetch origin` 并检查 `HEAD..origin/<base>`，落后主干时先同步/变基到最新集成分支再施工**。
 2. 禁止未签名提交；动代码前确认 GPG 可用（见 `workflow.md`）。
 3. 禁止手改 `_journal.json`、`deno.lock`、`Cargo.lock`；迁移只能按编号追加。
 4. 禁止在 `.env` 硬编码真实凭据；禁止直连生产库改 schema。

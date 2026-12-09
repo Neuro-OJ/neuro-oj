@@ -24,7 +24,7 @@ import { getClientIp } from "../services/rate-limit-env.ts";
 import {
   requireUserActor,
   type UserActor,
-} from "../../../access/contracts/actor.ts";
+} from "../../../../shared/access/actor.ts";
 import {
   createAnnouncement,
   type CreateAnnouncementInput,

@@ -27,7 +27,7 @@ import { ROOT_USER_ID } from "../../shared/base/constants.ts";
 import type { DomainMemberRole } from "../../shared/access/roles.ts";
 import { combineDomainLimits } from "../../shared/workspace/resource-policy.ts";
 import { getInstanceResourcePolicy } from "../platform/contracts/resource-policy.ts";
-import { requireUserActor, type UserActor } from "./contracts/actor.ts";
+import { requireUserActor, type UserActor } from "../../shared/access/actor.ts";
 import { workspaceAuditTx } from "./audit.ts";
 import {
   assertWorkspacePermission,

@@ -50,7 +50,7 @@ import {
   offpeakNow,
   offpeakView,
   readOffpeakPolicy,
-} from "./offpeak.ts";
+} from "../../shared/tasks/offpeak.ts";
 import {
   BadRequestError,
   ConflictError,

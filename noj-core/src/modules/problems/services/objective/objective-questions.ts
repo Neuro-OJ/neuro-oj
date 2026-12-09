@@ -31,8 +31,8 @@ import { resolveProblemAnswerVersion } from "../versioning/publish.ts";
 import {
   guestActor,
   userActorFromAuthenticatedId,
-} from "../../../access/contracts/actor.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+} from "../../../../shared/access/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import type { ObjectiveQuestionSnapshot } from "../../types/problem-content.ts";
 import { resolveContestId } from "../../../contests/contracts/read.ts";
 import { verifyContestAccess } from "../../../access/contest-policy.ts";

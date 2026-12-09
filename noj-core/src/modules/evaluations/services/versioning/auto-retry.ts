@@ -25,7 +25,7 @@ import {
   submissionJobItems,
 } from "../../../../shared/db/schema.ts";
 import type { AttemptSource } from "../../../../shared/versioning/types.ts";
-import { getSetting } from "../../../platform/contracts/cross-module/services_system-settings.ts";
+import { getSetting } from "../../../../shared/config/system-settings.ts";
 import { enqueueTaskTx } from "../../../../shared/tasks/repository.ts";
 import { createAttempt } from "./attempts.ts";
 import type { ProjectionSource } from "./projection.ts";

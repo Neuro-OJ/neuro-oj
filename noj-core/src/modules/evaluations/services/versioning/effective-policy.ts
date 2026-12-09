@@ -19,7 +19,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../../../../shared/base/errors.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
 import type { DbTx, Executor } from "../../../../shared/db/executor.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import {
   contests,
   domains,

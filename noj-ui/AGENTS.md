@@ -61,7 +61,7 @@ Chromium：`deno run -A npm:playwright@1.65.1 install chromium`； `test:theme` 
 | 单二进制编译、环境变量                             | [build.md](docs/build.md)                                       |
 | 视图 BFF 接口、缓存与 SSR 验收                     | [bff.md](docs/bff.md)                                           |
 | 工作空间（多域）前端                               | [workspace.md](docs/workspace.md)                               |
-| 文案表与 API 错误文案                              | [i18n.md](docs/i18n.md)                                         |
+| 文案表与 API 错误文案                              | [structure.md](docs/structure.md#文案表与-api-错误)             |
 | 设计 token 全表                                    | [noj-design-tokens.md](../dev-docs/design/noj-design-tokens.md) |
 | 提交签名、分支与 PR 流程                           | [workflow.md](../dev-docs/agents/workflow.md)                   |
 | 编码规范、安全基线、品牌 token 总表                | [conventions.md](../dev-docs/agents/conventions.md)             |

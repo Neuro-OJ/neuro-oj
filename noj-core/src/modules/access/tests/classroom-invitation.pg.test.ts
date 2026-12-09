@@ -13,7 +13,7 @@ import {
   consumeDomainInvitationCommand,
   createClassroomInvitationCommand,
 } from "../../application/index.ts";
-import { userActorFromAuthenticatedId } from "../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { account, educationFixture } from "../../education/tests/_fixtures.ts";
 
 Deno.test({

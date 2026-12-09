@@ -43,26 +43,26 @@ export {
   reloadSingleKey,
   resetSetting,
   updateSetting,
-} from "./services/system-settings.ts";
+} from "../../shared/config/system-settings.ts";
 export type {
   RuntimeEnvConflict,
   SettingValue,
   SystemSettingListItem,
-} from "./services/system-settings.ts";
+} from "../../shared/config/system-settings.ts";
 export {
   cleanupOldAuditLogs,
   listAuditLogs,
   recordAudit,
   recordAuthAudit,
   startAuditLogRetentionTask,
-} from "./services/audit-log.ts";
-export type { AuditMeta } from "./services/audit-log.ts";
+} from "../../shared/audit/audit-log.ts";
+export type { AuditMeta } from "../../shared/audit/audit-log.ts";
 export type {
   AuditAction,
   AuditDetail,
   AuditLogEntry,
   AuditLogListFilter,
-} from "./types/audit-log.ts";
+} from "../../shared/audit/types.ts";
 export {
   readInstanceSettings,
   saveInstanceSettings,
@@ -107,6 +107,7 @@ export {
   getSubmissionLlmSummary,
   KNOWLEDGE_TAG_MODEL_ALIAS,
   listLlmGatewayModelAliases,
+  listLlmModelAliases,
   mapPlatformCompletionError,
   PLATFORM_MAX_OUTPUT_TOKENS,
   PLATFORM_PURPOSES,

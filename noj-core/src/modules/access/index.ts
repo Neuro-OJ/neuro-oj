@@ -6,7 +6,7 @@ export type {
   SystemPurpose,
   UserActor,
   UserId,
-} from "./contracts/actor.ts";
+} from "../../shared/access/actor.ts";
 export type { AuthEnv, OptionalAuthEnv } from "../../shared/http/hono-env.ts";
 export {
   guestActor,
@@ -14,7 +14,7 @@ export {
   isUserActor,
   requireUserActor,
   userActorFromAuthenticatedId,
-} from "./contracts/actor.ts";
+} from "../../shared/access/actor.ts";
 
 export type {
   DomainConfiguration,
@@ -175,3 +175,6 @@ export {
 
 // 迁移期：供 src/features/checkin 使用
 export { resolveUserId } from "./identity/services/users/users-id.ts";
+
+// 迁移期：供 communication 封禁联动使用
+export { invalidateBanCache } from "./identity/services/security/banCache.ts";

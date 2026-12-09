@@ -6,7 +6,7 @@ import { enforceProblemImportRateLimit } from "../../platform/contracts/cross-mo
 import {
   type UserActor,
   userActorFromAuthenticatedId,
-} from "../../access/contracts/actor.ts";
+} from "../../../shared/access/actor.ts";
 import { saveDomainOiDraftCommand } from "../../application/problems.ts";
 import { loadEditableDomainProblem } from "../services/workspace/problem-edit.ts";
 import {

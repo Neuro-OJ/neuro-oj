@@ -1,7 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../../../shared/db/connection.ts";
 import type { DbRoot } from "../../../shared/db/executor.ts";
-import type { UserActor } from "../../access/contracts/actor.ts";
+import type { UserActor } from "../../../shared/access/actor.ts";
 import { domains, systemSettings } from "../../../shared/db/schema.ts";
 import {
   AppError,
@@ -9,13 +9,16 @@ import {
   ConflictError,
   NotFoundError,
 } from "../../../shared/base/errors.ts";
-import { type AuditMeta, recordAudit } from "./audit-log.ts";
+import {
+  type AuditMeta,
+  recordAudit,
+} from "../../../shared/audit/audit-log.ts";
 import {
   getSetting,
   notifySettingsChanged,
   refreshSettingsCache,
   updateSetting,
-} from "./system-settings.ts";
+} from "../../../shared/config/system-settings.ts";
 
 const SECTIONS = {
   access: [

@@ -16,14 +16,14 @@ import {
   ServiceUnavailableError,
   UnauthorizedError,
 } from "../../shared/base/errors.ts";
-import { getSetting } from "../platform/contracts/cross-module/services_system-settings.ts";
+import { getSetting } from "../../shared/config/system-settings.ts";
 import { effectiveDomainConfiguration } from "../../shared/workspace/capabilities.ts";
 import {
   type GuestActor,
   isUserActor,
   requireUserActor,
   type UserActor,
-} from "./contracts/actor.ts";
+} from "../../shared/access/actor.ts";
 import {
   type CapabilityName,
   type DomainMemberRole,

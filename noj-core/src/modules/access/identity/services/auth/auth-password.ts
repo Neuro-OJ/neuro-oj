@@ -22,7 +22,7 @@ import { getDb } from "../../../../../shared/db/connection.ts";
 import { users } from "../../../../../shared/db/schema.ts";
 import { comparePassword, hashPassword } from "../security/password.ts";
 import { invalidateAuthUserCache } from "../security/auth-cache.ts";
-import { logAuthEvent } from "../../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAuthEvent } from "../../../../../shared/audit/audit-log.ts";
 import {
   BadRequestError,
   UnauthorizedError,

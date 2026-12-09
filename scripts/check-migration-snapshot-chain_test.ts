@@ -25,6 +25,8 @@ import {
   LEGACY_RENUMBERING_ARTIFACTS,
   listSnapshots,
   parseDropStatements,
+  readJournalEntries,
+  snapshotPrefixOfTag,
   tableNamesOf,
   tableStructuresOf,
 } from "./check-migration-snapshot-chain.ts";
@@ -78,6 +80,17 @@ async function makeFixture(options: {
   snapshots: Record<string, Record<string, unknown>>;
   migrations?: Record<string, string>;
   schema?: string;
+  journal?:
+    | false
+    | {
+      entries: Array<{
+        idx: number;
+        tag: string;
+        version?: string;
+        when?: number;
+        breakpoints?: boolean;
+      }>;
+    };
 }): Promise<{
   root: string;
   meta: string;
@@ -93,10 +106,44 @@ async function makeFixture(options: {
   await Deno.mkdir(drizzle);
   await Deno.mkdir(schema);
 
-  for (const [name, value] of Object.entries(options.snapshots)) {
+  const sortedSnapshots = Object.entries(options.snapshots).sort(([a], [b]) => {
+    const na = Number(a.match(/^(\d+)_/)?.[1] ?? 0);
+    const nb = Number(b.match(/^(\d+)_/)?.[1] ?? 0);
+    return na - nb;
+  });
+
+  let prevId = "pruned-history-id";
+  const defaultJournalEntries: Array<Record<string, unknown>> = [];
+  for (const [name, raw] of sortedSnapshots) {
+    const prefix = name.match(/^(\d+)_/)?.[1] ?? "0000";
+    const id = typeof raw.id === "string" ? raw.id : `snap-${prefix}`;
+    const value = {
+      ...raw,
+      id,
+      prevId: raw.prevId !== undefined ? raw.prevId : prevId,
+    };
+    prevId = id;
     await Deno.writeTextFile(
       `${meta}/${name}`,
       JSON.stringify(value, null, 2),
+    );
+    const idx = Number(prefix);
+    defaultJournalEntries.push({
+      idx,
+      version: "7",
+      when: 1700000000000 + idx,
+      tag: `${prefix}_fixture`,
+      breakpoints: true,
+    });
+  }
+
+  if (options.journal !== false && sortedSnapshots.length > 0) {
+    const journalDoc = options.journal
+      ? { version: "7", dialect: "pg", entries: options.journal.entries }
+      : { version: "7", dialect: "pg", entries: defaultJournalEntries };
+    await Deno.writeTextFile(
+      `${meta}/_journal.json`,
+      JSON.stringify(journalDoc, null, 2),
     );
   }
   for (const [name, value] of Object.entries(options.migrations ?? {})) {
@@ -291,6 +338,21 @@ Deno.test("snapshot-chain: 真实仓库的代码表与最新快照一致（本�
     `以下表在代码中定义但不在最新快照中：${missing.join(",")}。` +
       `这会让下一次 db:generate 生成重复的 CREATE TABLE`,
   );
+});
+
+Deno.test("snapshot-chain: 真实仓库的保留快照窗口与 _journal.json 尾部对齐", async () => {
+  const files = await listSnapshots();
+  const entries = await readJournalEntries();
+  assert(
+    files.length >= 2,
+    `真实仓库应至少保留 2 个近期快照以执行单调性检查，实际 ${files.length}`,
+  );
+  const tail = entries.slice(-files.length);
+  for (let i = 0; i < files.length; i++) {
+    const actual = files[i]!.split(/[/\\]/).pop();
+    const expected = `${snapshotPrefixOfTag(tail[i]!.tag)}_snapshot.json`;
+    assertEquals(actual, expected);
+  }
 });
 
 Deno.test("snapshot-chain: 门禁在当前仓库状态通过", async () => {
@@ -653,5 +715,219 @@ Deno.test("snapshot-chain: LEGACY_RENUMBERING_ARTIFACTS 的每一项都写明证
       reason.length > 30 && reason.includes("0054"),
       `${key} 的理由必须写明来源迁移与证据，实际：${reason}`,
     );
+  }
+});
+
+Deno.test("snapshot-chain: 允许早期历史快照已修剪——仅保留尾部 2 个连续快照即通过", async () => {
+  const fixture = await makeFixture({
+    snapshots: {
+      "0009_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+      }),
+      "0010_snapshot.json": snapshot({
+        "public.t": table({ id: column("id"), extra: column("extra") }),
+      }),
+    },
+    migrations: BASELINE_MIGRATIONS,
+    journal: {
+      entries: [
+        { idx: 1, tag: "0001_init" },
+        { idx: 8, tag: "0008_mid" },
+        { idx: 9, tag: "0009_prev" },
+        { idx: 10, tag: "0010_latest" },
+      ],
+    },
+  });
+  try {
+    const issues = await checkSnapshotChain(
+      fixture.meta,
+      fixture.drizzle,
+      fixture.schema,
+    );
+    assertEquals(issues, []);
+  } finally {
+    await fixture.cleanup();
+  }
+});
+
+Deno.test("snapshot-chain: 尾部窗口少于 2 个快照时拒绝（防止只留 1 个绕过单调性检查）", async () => {
+  const fixture = await makeFixture({
+    snapshots: {
+      "0002_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+      }),
+    },
+    migrations: BASELINE_MIGRATIONS,
+    journal: {
+      entries: [
+        { idx: 1, tag: "0001_init" },
+        { idx: 2, tag: "0002_second" },
+      ],
+    },
+  });
+  try {
+    const issues = await checkSnapshotChain(
+      fixture.meta,
+      fixture.drizzle,
+      fixture.schema,
+    );
+    assert(
+      issues.some((i) => i.kind === "journal_snapshot_mismatch"),
+      `仅保留 1 个快照必须被拦截，实际：${JSON.stringify(issues)}`,
+    );
+  } finally {
+    await fixture.cleanup();
+  }
+});
+
+Deno.test("snapshot-chain: _journal.json 缺失或尾部与现存快照错位/存在缺口时拦截", async () => {
+  const missingJournal = await makeFixture({
+    snapshots: {
+      "0001_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+      }),
+      "0002_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+      }),
+    },
+    migrations: BASELINE_MIGRATIONS,
+    journal: false,
+  });
+  const missingTailSnap = await makeFixture({
+    snapshots: {
+      "0001_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+      }),
+      "0002_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+      }),
+    },
+    migrations: BASELINE_MIGRATIONS,
+    journal: {
+      entries: [
+        { idx: 1, tag: "0001_init" },
+        { idx: 2, tag: "0002_second" },
+        { idx: 3, tag: "0003_missing_snapshot" },
+      ],
+    },
+  });
+  const gapInWindow = await makeFixture({
+    snapshots: {
+      "0001_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+      }),
+      "0003_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+      }),
+    },
+    migrations: BASELINE_MIGRATIONS,
+    journal: {
+      entries: [
+        { idx: 1, tag: "0001_init" },
+        { idx: 2, tag: "0002_gap" },
+        { idx: 3, tag: "0003_latest" },
+      ],
+    },
+  });
+  try {
+    for (const fixture of [missingJournal, missingTailSnap, gapInWindow]) {
+      const issues = await checkSnapshotChain(
+        fixture.meta,
+        fixture.drizzle,
+        fixture.schema,
+      );
+      assert(
+        issues.some((i) => i.kind === "journal_snapshot_mismatch"),
+        `journal 异常必须被拦截，实际：${JSON.stringify(issues)}`,
+      );
+    }
+  } finally {
+    await missingJournal.cleanup();
+    await missingTailSnap.cleanup();
+    await gapInWindow.cleanup();
+  }
+});
+
+Deno.test("snapshot-chain: 保留窗口内 prevId 断裂或重复分叉时拦截（broken_snapshot_link）", async () => {
+  const brokenLink = await makeFixture({
+    snapshots: {
+      "0001_snapshot.json": {
+        ...snapshot({ "public.t": table({ id: column("id") }) }),
+        id: "id-1",
+        prevId: "pruned-0",
+      },
+      "0002_snapshot.json": {
+        ...snapshot({ "public.t": table({ id: column("id") }) }),
+        id: "id-2",
+        prevId: "wrong-parent",
+      },
+    },
+    migrations: BASELINE_MIGRATIONS,
+  });
+  const collision = await makeFixture({
+    snapshots: {
+      "0001_snapshot.json": {
+        ...snapshot({ "public.t": table({ id: column("id") }) }),
+        id: "id-1",
+        prevId: "shared-parent",
+      },
+      "0002_snapshot.json": {
+        ...snapshot({ "public.t": table({ id: column("id") }) }),
+        id: "id-2",
+        prevId: "shared-parent",
+      },
+    },
+    migrations: BASELINE_MIGRATIONS,
+  });
+  try {
+    for (const fixture of [brokenLink, collision]) {
+      const issues = await checkSnapshotChain(
+        fixture.meta,
+        fixture.drizzle,
+        fixture.schema,
+      );
+      assert(
+        issues.some((i) => i.kind === "broken_snapshot_link"),
+        `prevId 断裂或冲突必须被拦截，实际：${JSON.stringify(issues)}`,
+      );
+    }
+  } finally {
+    await brokenLink.cleanup();
+    await collision.cleanup();
+  }
+});
+
+Deno.test("snapshot-chain: 最新快照含代码 schema 已删除的多余表时拦截（code_snapshot_mismatch）", async () => {
+  const fixture = await makeFixture({
+    snapshots: {
+      "0001_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+        "public.ghost": table({ id: column("id") }),
+      }),
+      "0002_snapshot.json": snapshot({
+        "public.t": table({ id: column("id") }),
+        "public.ghost": table({ id: column("id") }),
+      }),
+    },
+    migrations: {
+      "0001_init.sql": `CREATE TABLE "t" ("id" text PRIMARY KEY);\n` +
+        `CREATE TABLE "ghost" ("id" text PRIMARY KEY);`,
+    },
+    schema: `export const t = pgTable("t", {});\n`,
+  });
+  try {
+    const issues = await checkSnapshotChain(
+      fixture.meta,
+      fixture.drizzle,
+      fixture.schema,
+    );
+    assert(
+      issues.some((i) =>
+        i.kind === "code_snapshot_mismatch" && i.detail.includes("ghost")
+      ),
+      `最新快照多出代码未定义的表必须拦截，实际：${JSON.stringify(issues)}`,
+    );
+  } finally {
+    await fixture.cleanup();
   }
 });

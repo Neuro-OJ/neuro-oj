@@ -34,7 +34,7 @@ import {
 import { resetSetting, updateSetting } from "../../modules/platform/index.ts";
 import { PlatformCompletionError } from "../../modules/platform/index.ts";
 import { ConflictError } from "../../shared/base/errors.ts";
-import { userActorFromAuthenticatedId } from "../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../shared/access/actor.ts";
 import { importPack } from "./import.ts";
 import { resolveOfficialPackDir } from "./pack.ts";
 import {
@@ -51,7 +51,7 @@ import {
 } from "./tagging.ts";
 import type { TagCompleter, TagCompletionResult } from "./tagging.ts";
 import { isTaskRescheduleResult } from "../../shared/tasks/contracts.ts";
-import { setOffpeakNowForTest } from "./offpeak.ts";
+import { setOffpeakNowForTest } from "../../shared/tasks/offpeak.ts";
 
 await initRedisForTest();
 

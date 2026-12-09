@@ -1,4 +1,4 @@
-import { userActorFromAuthenticatedId } from "../../../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 import { problemExecutionForTest } from "../../../../../../tests/helper.ts";
 /**
  * 个人信息导出端点测试（PIPL 第 45 条）。

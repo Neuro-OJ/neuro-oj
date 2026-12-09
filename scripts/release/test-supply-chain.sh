@@ -18,6 +18,7 @@ mkdir -p "$TEST_ROOT/.github"
 cp -R "$ROOT_DIR/.github/." "$TEST_ROOT/.github/"
 # 只复制门禁读取的 Dockerfile，不复制 target/node_modules 或私有开发配置。
 while IFS= read -r file; do
+  [[ -f "$ROOT_DIR/$file" ]] || continue
   mkdir -p "$TEST_ROOT/$(dirname "$file")"
   cp "$ROOT_DIR/$file" "$TEST_ROOT/$file"
 done < <(git -C "$ROOT_DIR" ls-files -- \

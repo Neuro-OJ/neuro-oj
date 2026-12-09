@@ -5,7 +5,7 @@
  * 语义整理成**纯审计条目**；真正写入由 application 在同一个 `DbTx` 内调用
  * platform 的 `appendAuditLogTx` 完成，从而保证业务事实与审计共同提交。
  */
-import type { SystemActor, UserActor } from "./contracts/actor.ts";
+import type { SystemActor, UserActor } from "../../shared/access/actor.ts";
 import type { WorkspaceAuditAction } from "../../shared/workspace/audit.ts";
 
 export type AccessAuditActor = UserActor | SystemActor;

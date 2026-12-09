@@ -41,7 +41,6 @@ scripts/
 ├── check-feature-boundaries.ts     # feature 切片边界检查
 ├── module-test-metadata.ts         # module/legacy 测试根与 CI 映射的共享解析点
 ├── check-*.ts / verify-*.ts / gen-*.ts  # 仓库级静态门禁与契约生成检查
-├── coverage-report.ts     # 覆盖率报告与阈值门禁
 ├── deploy/                # 仓库级部署校验脚本
 │   ├── verify-build-server.ts
 │   ├── verify-compose-server.ts
@@ -56,7 +55,7 @@ scripts/
 
 | 我想...                  | 使用                                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------------------------ |
-| **首次安装**             | 运行 [`deploy/install.sh`](../deploy/install.sh)，或手动下载 Release 二进制 → `./noj-cli-linux-amd64 install --dir <目录>` |
+| **首次安装**             | 运行 [`deploy/install.sh`](../deploy/install.sh)，或手动下载 Release 二进制 → `./noj-cli-linux-amd64 install --dir <目录>`（见 [`noj-cli/README.md`](../noj-cli/README.md)） |
 | **环境检测**             | `noj-cli check`                                                                                  |
 | **启动/停止/重启/状态**  | `noj-cli start\|stop\|restart\|status`                                                           |
 | **查看日志**             | `noj-cli logs [core,ui,...] [--follow]`                                                          |

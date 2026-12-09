@@ -1,6 +1,6 @@
 import { setFixtureAvailability } from "../_domain-execution-fixture.ts";
 import { setDomainProblemBindingPolicyCommand } from "../../../application/index.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import { assertEquals, assertRejects } from "jsr:@std/assert@^1";
 import { contestProblemExecutionForTest } from "../../../../../tests/helper.ts";
 import { eq } from "drizzle-orm";

@@ -67,7 +67,7 @@ import type {
 } from "../problems/types/problems.ts";
 import type { EffectiveVersionPolicy } from "../../shared/versioning/types.ts";
 import type { DbTx } from "../../shared/db/executor.ts";
-import type { UserActor } from "../access/contracts/actor.ts";
+import type { UserActor } from "../../shared/access/actor.ts";
 import { getDb } from "../../shared/db/connection.ts";
 import {
   bumpProjectionRevision,

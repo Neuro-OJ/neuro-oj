@@ -3,7 +3,7 @@
  *
  * 覆盖：当前文档列表（未发布为 null）、发布后返回、非法 kind 400、版本历史。
  */
-import { userActorFromAuthenticatedId } from "../../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { assertEquals } from "jsr:@std/assert@^1";
 import { getDb } from "../../../shared/db/connection.ts";
 import { resetDbForTest } from "../../../../tests/helpers/db.ts";

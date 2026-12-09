@@ -1,4 +1,4 @@
-import { getSetting } from "../services/system-settings.ts";
+import { getSetting } from "../../../shared/config/system-settings.ts";
 import { DEFAULT_DOMAIN_SLUG } from "../../../shared/workspace/types.ts";
 import { ServiceUnavailableError } from "../../../shared/base/errors.ts";
 import { logger } from "../../../shared/base/logging.ts";

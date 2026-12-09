@@ -12,7 +12,7 @@ import {
   sha256Hex,
 } from "../../../assets/storage/mod.ts";
 import { BadRequestError } from "../../../../shared/base/errors.ts";
-import { isAcceptedResult } from "../../../../shared/base/accepted-result.ts";
+import { isAcceptedResult } from "../../../../shared/versioning/verdict.ts";
 
 Deno.test("OI 默认整数等分与显式分数一致，余数分给末尾", () => {
   assertEquals(distributeOiPoints(100, 3), [33, 33, 34]);
@@ -61,16 +61,31 @@ Deno.test("独立样例与自测区分空输出和缺省输出，并拒绝重复
 });
 Deno.test("OI 满分 WA 不计为通过，零分 AC 仍通过；AI 保留正分语义", () => {
   assertEquals(
-    isAcceptedResult("finished", 10000, { oi: { verdict: "WA" } }),
+    isAcceptedResult({
+      status: "finished",
+      score: 10000,
+      details: { oi: { verdict: "WA" } },
+    }),
     false,
   );
   assertEquals(
-    isAcceptedResult("finished", 0, { oi: { verdict: "AC" } }),
+    isAcceptedResult({
+      status: "finished",
+      score: 0,
+      details: { oi: { verdict: "AC" } },
+    }),
     true,
   );
-  assertEquals(isAcceptedResult("finished", 2500, {}), true);
   assertEquals(
-    isAcceptedResult("error", 10000, { oi: { verdict: "AC" } }),
+    isAcceptedResult({ status: "finished", score: 2500, details: {} }),
+    true,
+  );
+  assertEquals(
+    isAcceptedResult({
+      status: "error",
+      score: 10000,
+      details: { oi: { verdict: "AC" } },
+    }),
     false,
   );
 });

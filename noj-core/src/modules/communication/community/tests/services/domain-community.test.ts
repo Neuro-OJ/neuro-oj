@@ -36,7 +36,7 @@ import {
   withDomainCommunity,
 } from "../../index.ts";
 import { domainFixture, sharedItem } from "./domain-fixture.ts";
-import { userActorFromAuthenticatedId } from "../../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 
 Deno.test({
   name: "域社区：板块slug可复用、列表计数动态域过滤、旧入口与移除成员隔离",

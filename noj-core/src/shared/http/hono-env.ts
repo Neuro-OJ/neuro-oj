@@ -5,7 +5,7 @@
  * identity 中间件。
  */
 
-import type { Actor, UserActor } from "../../modules/access/contracts/actor.ts";
+import type { Actor, UserActor } from "../access/actor.ts";
 
 /** authMiddleware 注入的 Variables 类型（必有字段）。 */
 export interface AuthEnv {

@@ -58,7 +58,7 @@ import {
 } from "../services/security/revokedTokens.ts";
 import { invalidateAuthUserCache } from "../services/security/auth-cache.ts";
 import { getEmailConfigStatus } from "../../../platform/contracts/cross-module/system_services_email-status.ts";
-import { getSetting } from "../../../platform/contracts/cross-module/services_system-settings.ts";
+import { getSetting } from "../../../../shared/config/system-settings.ts";
 import { getClientIp } from "../../../platform/contracts/cross-module/system_services_rate-limit-env.ts";
 import { getBannedIpDetail } from "../services/banlist.ts";
 

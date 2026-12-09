@@ -4,7 +4,7 @@
  * 覆盖：未发布文档 400、非法 kind 400、未登录 401、同意后写记录、
  * `/auth/me` 的 legal 状态（重大版本触发 needs_consent，非重大不触发）。
  */
-import { userActorFromAuthenticatedId } from "../../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { assertEquals } from "jsr:@std/assert@^1";
 import { eq } from "drizzle-orm";
 import { getDb } from "../../../shared/db/connection.ts";

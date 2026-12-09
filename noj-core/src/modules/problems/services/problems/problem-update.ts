@@ -50,7 +50,7 @@ import {
   enforceResourceLimits,
 } from "./problem-field-guard.ts";
 import type { Context } from "hono";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import { ROOT_USER_ID } from "../../../../shared/base/constants.ts";
 import { validateProblemSamples } from "../../types/problem-samples.ts";
 import {

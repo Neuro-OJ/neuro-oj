@@ -29,7 +29,7 @@ import {
 } from "../../services/problems/problems-crud.ts";
 import { deleteProblemCommand } from "../../../application/index.ts";
 import { deleteProblemEvaluationRowsTx } from "../../../evaluations/contracts/problem-deletion.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import {
   bindPublishedProblemForTest,
   publishBaselineVersionForTest,

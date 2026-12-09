@@ -13,7 +13,7 @@ import {
   users,
 } from "../../../../../shared/db/schema.ts";
 import { adminDeleteAccount } from "../../../identity/index.ts";
-import { userActorFromAuthenticatedId } from "../../../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 import {
   consumeDomainInvitation,
   createDomain,

@@ -7,7 +7,7 @@
 
 import { getLogger } from "@logtape/logtape";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
-import { getSetting } from "../../services/system-settings.ts";
+import { getSetting } from "../../../../shared/config/system-settings.ts";
 import { AppError, BadRequestError } from "../../../../shared/base/errors.ts";
 import type {
   LlmModelBreakdown,

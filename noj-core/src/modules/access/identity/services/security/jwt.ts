@@ -1,5 +1,5 @@
 import { type JWTPayload, jwtVerify, SignJWT } from "jose";
-import { getSetting } from "../../../../platform/contracts/cross-module/services_system-settings.ts";
+import { getSetting } from "../../../../../shared/config/system-settings.ts";
 
 /**
  * JWT 签发者与接收者标识。

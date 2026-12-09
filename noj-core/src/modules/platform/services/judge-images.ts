@@ -1,4 +1,4 @@
-import type { UserActor } from "../../access/contracts/actor.ts";
+import type { UserActor } from "../../../shared/access/actor.ts";
 import { ValidationError } from "../../../shared/base/errors.ts";
 import {
   canonicalOfficialImageRef,

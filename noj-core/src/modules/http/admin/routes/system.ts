@@ -24,7 +24,7 @@ import {
 import { isBootstrap } from "../../../../shared/config/settings-registry.ts";
 import { assertPermission } from "../../../access/identity/services/security/permissions.ts";
 import { getClientIp } from "../../../platform/system/services/rate-limit-env.ts";
-import { requireUserActor } from "../../../access/contracts/actor.ts";
+import { requireUserActor } from "../../../../shared/access/actor.ts";
 import {
   MAX_SAFE_PAGE,
   parsePagination,
@@ -40,8 +40,8 @@ import type {
   CreateAnnouncementInput,
   UpdateAnnouncementInput,
 } from "../../../platform/services/announcements.ts";
-import { listAuditLogs } from "../../../platform/services/audit-log.ts";
-import type { AuditAction } from "../../../platform/types/audit-log.ts";
+import { listAuditLogs } from "../../../../shared/audit/audit-log.ts";
+import type { AuditAction } from "../../../../shared/audit/types.ts";
 import {
   clearEmailSuppression,
   listEmailSuppressions,
@@ -62,7 +62,7 @@ import {
   listSettings,
   resetSetting,
   updateSetting,
-} from "../../../platform/services/system-settings.ts";
+} from "../../../../shared/config/system-settings.ts";
 import { getEmailConfigStatus } from "../../../platform/system/services/email-status.ts";
 import { sendTestEmail } from "../../../platform/system/services/email.ts";
 import { getLogger } from "@logtape/logtape";

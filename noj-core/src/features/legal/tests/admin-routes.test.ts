@@ -3,7 +3,7 @@
  *
  * 覆盖：未登录 401、无 legal:manage 访问 403；发布版本与审计；请求列表与状态更新。
  */
-import { userActorFromAuthenticatedId } from "../../../modules/access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../shared/access/actor.ts";
 import { assertEquals } from "jsr:@std/assert@^1";
 import { getDb } from "../../../shared/db/connection.ts";
 import { resetDbForTest } from "../../../../tests/helpers/db.ts";

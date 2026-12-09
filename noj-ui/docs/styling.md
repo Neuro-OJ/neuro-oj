@@ -35,7 +35,7 @@
 | `border` / `bg-page` / `bg-panel` / `bg-sunken` / `white`                | `--c-border` / `--c-bg-page` / `--c-bg-panel` / `--c-bg-sunken` / `--c-white` |
 | `bg-dark` / `bg-dark-2` / `bg-dark-3`                                    | `--c-bg-dark*`                                                                |
 | `success-text` / `info-text` / `warning-text` / `error-text`             | `--c-*-text`                                                                  |
-| `font-mono`                                                              | SF Mono / Fira Code / Consolas                                                |
+| `font-sans` / `font-mono`                                                | 自托管 Geist Variable / Geist Mono Variable + 系统中文/等宽回退               |
 | `animate-spin-slow`                                                      | spin 0.8s                                                                     |
 | `shadow-card` / `shadow-dropdown` / `shadow-modal`                       | 预定义阴影                                                                    |
 
@@ -46,7 +46,7 @@
 | 圆角     | `sm: 2px` / `DEFAULT: 4px` / `md: 6px` / `lg: 10px` / `xl: 14px` |
 | 过渡时长 | `fast: 150ms` / `DEFAULT: 200ms` / `slow: 300ms`                 |
 | 排版插件 | `prose-neuro` 类（自定义代码块 / 表格 / 引用样式）               |
-| 字体栈   | `SF Mono → Fira Code → Consolas → monospace`（不指定中文字体）   |
+| 字体栈   | `--font-sans`：`Geist Variable` → 系统无衬线与中文（PingFang SC / Microsoft YaHei 等）；`--font-mono`：`Geist Mono Variable` → JetBrains Mono → SF Mono → ui-monospace → Menlo → Consolas → monospace（`assets/css/main.css`） |
 | 数值排版 | 分数 / 耗时 / 排名用 `tabular-nums`                              |
 
 ## 品牌 token

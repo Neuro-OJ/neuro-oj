@@ -4,9 +4,9 @@ import { AppError, NotFoundError } from "../../../../shared/base/errors.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
 import { submissions } from "../../../../shared/db/schema.ts";
 import { enqueueSearchIndexTask } from "../../../application/search-tasks.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import { deleteStorageObject } from "../../../assets/contracts/cross-module/services_registry.ts";
-import { prepareEducationSubmissionDeletion } from "../../../education/contracts/cross-module/services_submission-lifecycle.ts";
+import { prepareEducationSubmissionDeletion } from "../../../education/index.ts";
 import {
   bumpSubmissionCountRevisions,
   lockProjectionHosts,

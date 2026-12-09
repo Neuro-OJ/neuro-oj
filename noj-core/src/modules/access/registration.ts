@@ -3,8 +3,8 @@ import { eq } from "drizzle-orm";
 import type { DbTx } from "../../shared/db/executor.ts";
 import { domains } from "../../shared/db/schema.ts";
 import { ForbiddenError, NotFoundError } from "../../shared/base/errors.ts";
-import type { SystemActor, UserActor } from "./contracts/actor.ts";
-import { requireUserActor } from "./contracts/actor.ts";
+import type { SystemActor, UserActor } from "../../shared/access/actor.ts";
+import { requireUserActor } from "../../shared/access/actor.ts";
 import {
   assertInvitationRegistrationAllowed,
   consumeDomainInvitationTx,

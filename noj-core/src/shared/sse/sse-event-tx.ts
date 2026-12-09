@@ -5,10 +5,9 @@
  * **自己的业务事务**里调用本文件登记事件；提交后再由调用方用返回的 id 发布
  * Redis 通知。
  *
- * 与 `sse-events.ts` 中同名函数的区别：
- * - 只接受真实 `DbTx`，不接受 `Executor` 联合，也不回退默认根连接；
- * - 写入失败会抛错，不会"记一条日志就继续"。
- * 分页重放与保留清理只在 `sse-events.ts`（读取侧）实现。
+ * 事务内的事件写入收口在本文件（只接受真实 `DbTx`，不接受 `Executor` 联合，
+ * 也不回退默认根连接；写入失败直接抛错）。
+ * 非事务写入、分页重放与保留清理在 `sse-events.ts` 实现。
  */
 import type { DbTx } from "../db/executor.ts";
 import { sseEvents } from "../db/schema.ts";

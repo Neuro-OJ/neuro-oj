@@ -14,7 +14,7 @@ import { getDb } from "../../../../shared/db/connection.ts";
 import { getRedis } from "../../../../shared/mq/connection.ts";
 import { systemSettings } from "../../../../shared/db/schema.ts";
 import { initRedisForTest } from "../../../../../tests/helper.ts";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import {
   _dispatchToLocalListenersForTest,
   Channels,
@@ -27,7 +27,7 @@ import {
   refreshSettingsCache,
   registerSettingsInvalidationListener,
   updateSetting,
-} from "../../services/system-settings.ts";
+} from "../../../../shared/config/system-settings.ts";
 
 const RUNTIME_KEY = "legal_contact";
 const ACTOR_ID = userActorFromAuthenticatedId("0");

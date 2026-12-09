@@ -10,7 +10,7 @@ import {
   BadRequestError,
   UnauthorizedError,
 } from "../../../../shared/base/errors.ts";
-import { logAuthEvent } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAuthEvent } from "../../../../shared/audit/audit-log.ts";
 import {
   decryptTfaSecret,
   encryptTfaSecret,

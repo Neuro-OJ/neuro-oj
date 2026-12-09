@@ -6,10 +6,7 @@
  * `@ts-expect-error` 会使类型检查失败。
  */
 import type { DbRoot, DbTx } from "../../src/shared/db/executor.ts";
-import type {
-  SystemActor,
-  UserActor,
-} from "../../src/modules/access/contracts/actor.ts";
+import type { SystemActor, UserActor } from "../../src/shared/access/actor.ts";
 import { addDomainMemberTx } from "../../src/modules/access/members.ts";
 import {
   adminDeleteAccountCommand,

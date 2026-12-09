@@ -16,7 +16,7 @@ import {
   type DomainPreset,
 } from "../../../../shared/workspace/types.ts";
 import { isUserAdmin } from "../../identity/services/security/permissions.ts";
-import { userActorFromAuthenticatedId } from "../../contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
 import { workspaceAuditTx } from "../../audit.ts";
 import { createDomainTx } from "../../domains.ts";
 import { validateDomainSlug } from "../types.ts";

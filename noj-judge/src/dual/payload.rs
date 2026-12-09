@@ -76,8 +76,7 @@ impl ResultPayload {
 
     /// 首个候选（保持「标记后第一行」的既有展示语义）。
     ///
-    /// 仅单元测试与 `tests/` 集成测试断言使用（bin 目标下未被引用）。
-    #[allow(dead_code)]
+    /// 仅单元测试与 `tests/` 集成测试断言使用。
     pub fn primary(&self) -> Option<&str> {
         self.candidates.first().map(String::as_str)
     }

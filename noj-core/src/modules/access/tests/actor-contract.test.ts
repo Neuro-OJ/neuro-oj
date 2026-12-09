@@ -4,7 +4,7 @@ import {
   guestActor,
   requireUserActor,
   userActorFromAuthenticatedId,
-} from "../contracts/actor.ts";
+} from "../../../shared/access/actor.ts";
 
 Deno.test("access actor contract rejects missing user identities", () => {
   assertThrows(() => userActorFromAuthenticatedId("   "), TypeError);

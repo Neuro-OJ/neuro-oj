@@ -5,7 +5,7 @@ import { domains, problems } from "../../../../shared/db/schema.ts";
 import { NotFoundError } from "../../../../shared/base/errors.ts";
 import { ROOT_USER_ID } from "../../../../shared/base/constants.ts";
 import { DEFAULT_DOMAIN_SLUG } from "../../../../shared/workspace/types.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import {
   assertWorkspacePermission,
   loadWorkspace,

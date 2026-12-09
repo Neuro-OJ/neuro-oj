@@ -9,14 +9,14 @@ import { getDb } from "../../../../shared/db/connection.ts";
 import { enqueueSearchIndexTask } from "../../../application/search-tasks.ts";
 import { BadRequestError } from "../../../../shared/base/errors.ts";
 import { revokeUserLlmProvider } from "../../../platform/contracts/cross-module/gateway_services_llm.ts";
-import { logAuthEvent } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { logAuthEvent } from "../../../../shared/audit/audit-log.ts";
 import { deleteAvatarIfUnreferenced } from "./users/users-avatar.ts";
 import {
   adminDeleteAccountCommand,
   deleteOwnAccountCommand,
 } from "../../../application/access.ts";
 import { accessMemberRemovalBoundary } from "../../../application/access-capabilities.ts";
-import type { UserActor } from "../../contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import type { AccountLifecycleBoundary } from "../../account.ts";
 
 /**

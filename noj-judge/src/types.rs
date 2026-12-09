@@ -143,7 +143,6 @@ pub struct JudgeTask {
     /// 提交 UUID
     pub submission_id: String,
     /// 题目 UUID（消息协议字段，与 noj-core 的 JudgeTask 对齐；judge 当前不消费）
-    #[allow(dead_code)]
     pub problem_id: String,
     /// 提交用户 UUID（公平调度：同一用户同时最多 1 个评测在跑）
     pub user_id: String,
@@ -504,7 +503,6 @@ impl JudgeResult {
 /// 所有 output 字段均为可选的——有些题目不适合展示具体输入输出。
 ///
 /// 作为协议文档类型保留：judge 生产路径不直接消费，仅对外契约参考与测试使用。
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CaseResult {
     /// 用例标识

@@ -28,13 +28,11 @@ import { getStorageProvider } from "../../../assets/storage/mod.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["noj", "catalog"]);
-import {
-  type AuditDetail,
-  logAudit,
-  recordAudit,
-} from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
+import { recordAudit } from "../../../../shared/audit/audit-log.ts";
+import type { AuditDetail } from "../../../../shared/audit/types.ts";
+import { logAudit } from "../../../platform/contracts/cross-module/system_services_audit-log.ts";
 import { enqueueSearchIndexTask } from "../../../application/search-tasks.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import { assertProblemHasNoRetainedReferences } from "../workspace/problem-retention.ts";
 import {
   assertWorkspacePermission,

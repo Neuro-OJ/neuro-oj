@@ -17,7 +17,7 @@ import { lockActiveWorkspaceAccount } from "../../../access/contracts/cross-modu
 import type { ProblemDraftContent } from "../../types/problem-content.ts";
 import { getProblemDraft, saveProblemDraft } from "../versioning/draft.ts";
 import { parseDomainProblemReference } from "./problem-reference.ts";
-import type { UserActor } from "../../../access/contracts/actor.ts";
+import type { UserActor } from "../../../../shared/access/actor.ts";
 import { publishProblemVersion } from "../versioning/publish.ts";
 import { preflightProblemDraft } from "../versioning/publish.ts";
 import { draftRevisionConflict } from "../versioning/draft.ts";

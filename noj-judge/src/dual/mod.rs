@@ -75,7 +75,6 @@ pub const SOLUTION_ENTRY_FILE: &str = "main.py";
 ///
 /// 封装 [`handle_eval_chunk`] / [`handle_sol_chunk`]，跳过 stdout/stderr 收集，
 /// 让 E2E 测试直接驱动 judge 转发语义。
-#[allow(dead_code)] // 仅 tests/ 集成测试引用（lib 目标下必然未使用）
 pub mod mod_test_helpers {
     use super::*;
     use crate::dual::protocol::LineParser;

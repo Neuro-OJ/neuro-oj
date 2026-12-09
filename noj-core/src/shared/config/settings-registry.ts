@@ -1004,7 +1004,7 @@ export const CONFIG_DEFINITIONS: readonly SettingDefinition[] = [
     scope: "runtime",
   },
   // 低峰时段（任务 E）：AI 打标不要求实时完成，默认只在北京时间低峰时段调用
-  // 模型以降低成本（`features/knowledge/offpeak.ts` 读取）。
+  // 模型以降低成本（`shared/tasks/offpeak.ts` 读取）。
   {
     key: "knowledge_ai_offpeak_only",
     type: "boolean",

@@ -22,7 +22,7 @@ import {
   readTaskHealth,
   requeueFailedTaskTx,
 } from "../../../../shared/tasks/repository.ts";
-import { appendAuditLogTx } from "../../../platform/contracts/audit.ts";
+import { appendAuditLogTx } from "../../../../shared/audit/audit-log.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
 import type { BackgroundTaskRow } from "../../../../shared/db/schema.ts";
 

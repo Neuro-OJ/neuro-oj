@@ -7,7 +7,7 @@
  */
 import { getDb } from "../../shared/db/connection.ts";
 import type { DbRoot, DbTx } from "../../shared/db/executor.ts";
-import type { SystemActor, UserActor } from "../access/contracts/actor.ts";
+import type { SystemActor, UserActor } from "../../shared/access/actor.ts";
 import { DEFAULT_DOMAIN_SLUG } from "../../shared/workspace/types.ts";
 import { loadWorkspace } from "../access/policy.ts";
 import { assertContentWriteAccount } from "../access/contracts/cross-module/identity_services_security_account-access.ts";

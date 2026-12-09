@@ -24,8 +24,8 @@ import {
   storedDomainConfiguration,
 } from "../../shared/workspace/capabilities.ts";
 import { constrainDomainConfiguration } from "../../shared/workspace/resource-policy.ts";
-import type { SystemActor, UserActor } from "./contracts/actor.ts";
-import { requireUserActor } from "./contracts/actor.ts";
+import type { SystemActor, UserActor } from "../../shared/access/actor.ts";
+import { requireUserActor } from "../../shared/access/actor.ts";
 import { type AccessAuditMeta, workspaceAuditTx } from "./audit.ts";
 import { assertWorkspacePermission, loadWorkspaceTx } from "./policy.ts";
 import {

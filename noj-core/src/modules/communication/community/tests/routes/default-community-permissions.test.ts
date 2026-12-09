@@ -15,7 +15,7 @@
  * - 平台管理员经 `admin:full_access` 通配放行，`/config` 返回可写且 moderate。
  */
 import { assert, assertEquals } from "jsr:@std/assert@^1";
-import { userActorFromAuthenticatedId } from "../../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../../shared/access/actor.ts";
 import { and, eq } from "drizzle-orm";
 import { createApp } from "../../../../../app.ts";
 import { getDb } from "../../../../../shared/db/connection.ts";

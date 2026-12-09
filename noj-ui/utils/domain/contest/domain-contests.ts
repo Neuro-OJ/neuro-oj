@@ -1,9 +1,6 @@
-type ContestType = 'kaggle' | 'oi' | 'ioi' | 'ioi_strict' | 'acm';
-type RankingVisibility = 'public' | 'participants' | 'hidden';
-interface ContestConfig {
-  penalty_minutes?: number;
-  scoreboard_scope?: 'self' | 'full';
-}
+import type { ContestConfig, ContestType, RankingVisibility } from './contest-types.ts';
+
+export type { ContestConfig, ContestType, RankingVisibility };
 export const DOMAIN_CONTEST_TYPES = [
   { value: 'kaggle', label: 'Kaggle', description: 'AI 题和客观题；AI 每题最高分，客观题原分直接相加。' },
   { value: 'oi', label: 'OI', description: 'OI 题和客观题；每题最后提交，赛时隐藏结果和成绩榜。' },

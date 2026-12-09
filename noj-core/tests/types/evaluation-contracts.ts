@@ -6,10 +6,7 @@
  * 下面的 `@ts-expect-error` 会反过来让类型检查失败。
  */
 import type { DbRoot, DbTx } from "../../src/shared/db/executor.ts";
-import type {
-  SystemActor,
-  UserActor,
-} from "../../src/modules/access/contracts/actor.ts";
+import type { SystemActor, UserActor } from "../../src/shared/access/actor.ts";
 import { applyAttemptResultTx } from "../../src/modules/evaluations/services/versioning/tx-contracts.ts";
 import {
   saveEvaluationResultTx,

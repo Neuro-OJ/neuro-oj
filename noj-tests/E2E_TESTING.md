@@ -33,7 +33,6 @@ NOJ_RUN_BROWSER_E2E=1 deno task test:browser
 noj-tests/
 ├── deno.json                  # Deno 项目配置（test:domain 任务）
 ├── E2E_TESTING.md             # 本文档
-├── run-e2e.sh                 # 本地全量运行脚本
 ├── scripts/
 │   ├── test-runner.ts         # 统一启动器：环境检查、Judge canary、JUnit、运行清单
 │   ├── test-plan.ts           # Browser 三组规划（按文件耗时基线）
@@ -121,8 +120,8 @@ noj-tests/
   `noj-solution-python` SDK 镜像，无需手动执行构建脚本
 
 `docker-compose.e2e.yml` 的 Worker 明确启用 `ai` 池，用于现有
-AI、产物提交与客观题全链路测试；OI Native 的真实 Docker 沙箱同时由
-Rust E2E 与比赛/教学 HTTP 门禁（`E2E_JUDGE_RESOURCE_POOLS=ai,oi-native`）验证。
+AI、产物提交与客观题全链路测试；OI Native 的真实 Docker 沙箱同时由 Rust E2E
+与比赛/教学 HTTP 门禁（`E2E_JUDGE_RESOURCE_POOLS=ai,oi-native`）验证。
 
 ### 五赛制真实评测门禁
 

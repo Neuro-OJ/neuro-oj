@@ -11,7 +11,7 @@ import { ADMIN_INITIALIZATION_KEY } from "../../../../../shared/security/admin-i
 import { hashPassword } from "../security/password.ts";
 import { validatePasswordStrength } from "./auth-register.ts";
 import type { RegisterInput } from "../../types/auth.ts";
-import type { SystemActor } from "../../../contracts/actor.ts";
+import type { SystemActor } from "../../../../../shared/access/actor.ts";
 import { ensureDefaultWorkspaceTx } from "../../../domains.ts";
 
 /** 升级已有站点时永久关闭首次初始化；不改变任何用户权限。 */

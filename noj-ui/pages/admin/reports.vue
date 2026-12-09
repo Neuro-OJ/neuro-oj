@@ -1,56 +1,9 @@
 <script setup lang="ts">
 import { extractApiError } from "~/utils/server/apiError"
 import { useToast } from "~/composables/useToast"
+import type { ReportRow } from "~/composables/useCommunity"
 
 definePageMeta({ layout: "admin", middleware: "community-moderation", })
-
-interface ReportUser {
-  id: string
-  username: string
-  avatar_url?: string | null
-}
-interface ReportPost {
-  id: string
-  title: string | null
-  content: string
-  type: string
-  author_id: string
-}
-interface ReportComment {
-  id: string
-  content: string
-  post_id: string
-  author_id: string
-}
-interface ReportRow {
-  report: {
-    id: string
-    reporter_id: string
-    post_id: string | null
-    comment_id: string | null
-    content_type: string
-    category: string
-    reason: string
-    content_snapshot: string
-    status: "pending" | "resolved" | "dismissed"
-    resolution: string | null
-    resolved_by: string | null
-    resolved_at: string | null
-    created_at: string
-    updated_at: string
-  }
-  reporter: ReportUser
-  reported_author: ReportUser | null
-  resolved_by_user: ReportUser | null
-  active_sanction: boolean
-  ban: {
-    id: string
-    scope: "platform" | "social"
-    banned_until: string | null
-  } | null
-  post: ReportPost | null
-  comment: ReportComment | null
-}
 
 const { toast } = useToast()
 const { dialog } = useDialog()

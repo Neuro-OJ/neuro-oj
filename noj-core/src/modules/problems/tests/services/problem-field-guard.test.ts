@@ -668,4 +668,4 @@ import { grantDefaultCatalogRole } from "../default-fixture.ts";
 
 import { createDefaultCatalogToken } from "../default-fixture.ts";
 import { decodeJwt } from "jose";
-import { userActorFromAuthenticatedId } from "../../../access/contracts/actor.ts";
+import { userActorFromAuthenticatedId } from "../../../../shared/access/actor.ts";
