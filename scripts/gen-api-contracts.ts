@@ -4,6 +4,7 @@
  * 事实源与生成目标映射见 `CONTRACT_MAPPINGS`：
  * - `noj-core/src/shared/api-contracts/features.ts` → `noj-ui/utils/generated/api-contracts.ts`
  * - `noj-core/src/shared/api-contracts/core-domains.ts` → `noj-ui/utils/generated/core-domain-contracts.ts`
+ * - `noj-core/src/shared/api-contracts/education-community.ts` → `noj-ui/utils/generated/education-community-contracts.ts`
  *
  * 各服务 Docker 镜像与编译构建彼此独立（只复制各自目录），因此通过生成物 +
  * CI `--check` 门禁保证零漂移。
@@ -31,6 +32,12 @@ export const CORE_DOMAIN_CONTRACT_TARGETS_REL = [
   "noj-ui/utils/generated/core-domain-contracts.ts",
 ] as const;
 
+export const EDUCATION_COMMUNITY_CONTRACT_SOURCE_REL =
+  "noj-core/src/shared/api-contracts/education-community.ts";
+export const EDUCATION_COMMUNITY_CONTRACT_TARGETS_REL = [
+  "noj-ui/utils/generated/education-community-contracts.ts",
+] as const;
+
 export const CONTRACT_MAPPINGS: readonly ContractMapping[] = [
   {
     source: CONTRACT_SOURCE_REL,
@@ -39,6 +46,10 @@ export const CONTRACT_MAPPINGS: readonly ContractMapping[] = [
   {
     source: CORE_DOMAIN_CONTRACT_SOURCE_REL,
     targets: CORE_DOMAIN_CONTRACT_TARGETS_REL,
+  },
+  {
+    source: EDUCATION_COMMUNITY_CONTRACT_SOURCE_REL,
+    targets: EDUCATION_COMMUNITY_CONTRACT_TARGETS_REL,
   },
 ] as const;
 

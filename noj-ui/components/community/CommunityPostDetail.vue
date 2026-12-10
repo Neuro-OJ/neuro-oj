@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import type {
-  CommentRow,
-  CommunityPost,
-  PostType,
-} from "~/composables/useCommunity"
+  CommunityCommentRow as CommentRow,
+  CommunityPostDetail as PostDetail,
+  CommunityPostType as PostType,
+} from "~/utils/generated/education-community-contracts"
 import { useToast } from "~/composables/useToast"
 import { useBanStatus } from "~/composables/useBanStatus"
 import { isCommunityEdited } from "~/utils/domain/community/communityEdited"
 import { workspaceProblemPath } from '~/utils/domain/workspace/workspace'
-import type { DomainProblemReference } from '~/utils/domain/problem/domain-problems'
 import { extractApiError } from '~/utils/server/apiError'
 import { useBreadcrumbLabel } from '~/composables/useBreadcrumb'
 import MarkdownEditor from '~/components/shared/MarkdownEditor.vue'
@@ -23,13 +22,6 @@ const { dialog } = useDialog()
 const { open: reportModal } = useReportModal()
 const { api } = useApi()
 const { userBanned } = useBanStatus()
-
-interface PostDetail {
-  post: CommunityPost
-  author: { id: string; username: string }
-  problem_title: string | null
-  problem_reference: DomainProblemReference | null
-}
 
 const typeLabel: Record<PostType, string> = {
   discussion: "讨论",

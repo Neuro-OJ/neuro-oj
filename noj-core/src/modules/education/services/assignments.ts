@@ -31,28 +31,10 @@ import {
   loadClassroom,
 } from "./access.ts";
 import { loadAssignment } from "./assignment-access.ts";
+import type { AssignmentDraftInput } from "../../../shared/api-contracts/education-community.ts";
 
 /** 分数输入与存储沿用 ×100 整数，6000 表示 60 分。 */
-export interface AssignmentDraftInput {
-  title: string;
-  description?: string;
-  deadline_at?: string | null;
-  include_previous_submissions?: boolean;
-  submission_source?: "assignment_only" | "domain_any";
-  target_student_ids?: string[] | null;
-  training?: {
-    id: string;
-    requirement: "accepted" | "min_score";
-    minimum_score?: number | null;
-  };
-  items?: Array<
-    {
-      binding_id: string;
-      requirement: "accepted" | "min_score";
-      minimum_score?: number | null;
-    }
-  >;
-}
+export type { AssignmentDraftInput };
 
 /** 边界日期转换为 UTC；省略或 null 表示无截止时间。 */
 export function assignmentDate(

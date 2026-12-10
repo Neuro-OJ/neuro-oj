@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import type { CommentRow, CommunityBoardBase, PostRow, ReportRow } from '~/composables/useCommunity';
+import type {
+  CommunityBoard as Board,
+  CommunityCommentRow as CommentRow,
+  CommunityPostRow as PostRow,
+  CommunityReportRow as ReportRow,
+  ModerationStatus,
+  ReportStatus,
+} from '~/utils/generated/education-community-contracts';
 import { extractApiError } from '~/utils/server/apiError';
 import { useToast } from '~/composables/useToast';
-
-interface Board extends CommunityBoardBase {
-  sort_order: number;
-  revision: number;
-}
 const scope = useCommunityScope().capture();
 const { can, domain } = useWorkspace();
 const { api } = useApi();
@@ -61,12 +63,16 @@ async function saveBoard() {
     name: board.name, description: board.description, sort_order: board.sort_order, is_archived: board.is_archived,
   }, { headers: { 'If-Match': String(board.revision) } }));
 }
-async function review(kind: 'posts' | 'comments', id: string, action: 'published' | 'hidden') {
+async function review(
+  kind: 'posts' | 'comments',
+  id: string,
+  action: Extract<ModerationStatus, 'published' | 'hidden'>,
+) {
   const ok = await dialog.confirm(action === 'published' ? '公开这条内容？' : '隐藏这条内容？', { title: '审核内容' });
   if (!ok || !scope.isCurrent()) return;
   await mutate(() => api.patch(scope.apiPath(`manage/${kind}/${id}/status`), { status: action }));
 }
-async function resolveReport(action: 'resolved' | 'dismissed') {
+async function resolveReport(action: Extract<ReportStatus, 'resolved' | 'dismissed'>) {
   const report = selectedReport.value;
   if (!report) return;
   await mutate(() => api.patch(scope.apiPath(`manage/reports/${report.report.id}`), {

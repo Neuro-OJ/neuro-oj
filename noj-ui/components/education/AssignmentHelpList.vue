@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { educationCacheKey, formatTeachingTime, helpRequestTitle } from '~/utils/domain/education/education';
+import type { AssignmentHelpState } from '~/utils/domain/education/education';
 import { extractApiError } from '~/utils/server/apiError';
 import { workspacePath } from '~/utils/domain/workspace/workspace';
 import MarkdownEditor from '~/components/shared/MarkdownEditor.vue';
@@ -23,7 +24,7 @@ const capture = useWorkspaceActionScope();
 const actor = useState<{ id: string } | null>('auth:user', () => null);
 
 const page = ref(1);
-const stateFilter = ref<'all' | 'open' | 'resolved'>('all');
+const stateFilter = ref<'all' | AssignmentHelpState>('all');
 const itemFilter = ref<string>('all');
 const questionOpen = ref(false);
 const question = ref('');

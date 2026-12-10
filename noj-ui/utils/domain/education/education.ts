@@ -1,98 +1,97 @@
 import type { AssignmentSubmissionOrigin } from '../../generated/core-domain-contracts.ts';
+import type {
+  Assignment,
+  AssignmentCopyInput,
+  AssignmentDetail,
+  AssignmentDetailItem,
+  AssignmentDraftInput,
+  AssignmentDraftItemInput,
+  AssignmentFeedback,
+  AssignmentHelp,
+  AssignmentHelpInput,
+  AssignmentHelpReply,
+  AssignmentHelpState,
+  AssignmentLifecycleAction,
+  AssignmentProgressStatus,
+  AssignmentRecipientFilter,
+  AssignmentRequirement,
+  AssignmentState,
+  AssignmentSubmissionSource,
+  AssignmentTrainingRule,
+  Classroom,
+  ClassroomDetail,
+  ClassroomMember,
+  ClassroomMemberStatus,
+  ClassroomRole,
+  ClassroomStatus,
+  FeedbackListOrder,
+  FeedbackListScope,
+  LineAnnotation,
+  MatrixData,
+  MatrixRow,
+  MyProgress,
+  ProgressScope,
+  SubmissionAnnotationInput,
+  TeachingCapability,
+  TeachingCell,
+  TeachingContestProtectionRef,
+  TeachingItem,
+  TeachingPage,
+  TeachingProblemDisplayReference,
+  TeachingProblemOption,
+  TeachingText,
+  TeachingTextFileEntry,
+  TeachingTextFilesResponse,
+} from '../../generated/education-community-contracts.ts';
 import { stripMarkdown } from '../../markdown.ts';
 
-/** 教学权限来自当前域角色，班级名单只包含学生。 */
-export type TeachingCapability =
-  | 'progress:read'
-  | 'submissions:read'
-  | 'assignments:manage'
-  | 'feedback:write'
-  | 'help:manage'
-  | 'students:manage';
 /** 实际作答入口；成绩候选仍由服务端按同域规则计算。 */
 export type { AssignmentSubmissionOrigin };
-export interface Classroom {
-  id: string;
-  domain_id: string;
-  name: string;
-  description: string;
-  stage_tag: string;
-  status: 'active' | 'archived';
-  revision: number;
-}
-export interface ClassroomDetail extends Classroom {
-  membership: { role: 'student'; status: string } | null;
-  capabilities: TeachingCapability[];
-  manages_domain: boolean;
-  historical_student?: boolean;
-}
-export interface Assignment {
-  id: string;
-  classroom_id: string;
-  title: string;
-  description: string;
-  state: 'draft' | 'scheduled' | 'published' | 'archived';
-  revision: number;
-  publish_at: string | null;
-  published_at: string | null;
-  deadline_at: string | null;
-  ended_at: string | null;
-  archived_at: string | null;
-  publish_error: string | null;
-  submission_source: 'assignment_only' | 'domain_any';
-  include_previous_submissions: boolean;
-}
-export interface ClassroomMember {
-  id: string;
-  user_id: string;
-  username: string;
-  role: 'student';
-  status: 'active' | 'removed';
-  effective_active: boolean;
-  capabilities?: TeachingCapability[];
-}
-export interface AssignmentDraftInput {
-  title: string;
-  description: string;
-  deadline_at: string | null;
-  submission_source: 'assignment_only' | 'domain_any';
-  include_previous_submissions: boolean;
-  target_student_ids: string[] | null;
-  items?: {
-    binding_id: string;
-    requirement: 'accepted' | 'min_score';
-    minimum_score: number | null;
-  }[];
-  training?: {
-    id: string;
-    requirement: 'accepted' | 'min_score';
-    minimum_score: number | null;
-  };
-}
-export interface AssignmentDetail extends Assignment {
-  target_student_ids?: string[] | null;
-  source_training_id: string | null;
-  source_training_rule: {
-    requirement: 'accepted' | 'min_score';
-    minimum_score: number | null;
-  } | null;
-  items: {
-    id: string;
-    binding_id: string;
-    requirement: 'accepted' | 'min_score';
-    minimum_score: number | null;
-    reference: { display_ref: string; qualified_ref: string };
-    answer_version_id: string | null;
-    policy_revision: number | null;
-  }[];
-}
-export interface TeachingProblemOption {
-  binding_id: string;
-  title: string;
-  kind: string;
-  version: number;
-  reference: { display_ref: string; qualified_ref: string };
-}
+export type ProgressStatus = AssignmentProgressStatus;
+export type {
+  Assignment,
+  AssignmentCopyInput,
+  AssignmentDetail,
+  AssignmentDetailItem,
+  AssignmentDraftInput,
+  AssignmentDraftItemInput,
+  AssignmentFeedback,
+  AssignmentHelp,
+  AssignmentHelpInput,
+  AssignmentHelpReply,
+  AssignmentHelpState,
+  AssignmentLifecycleAction,
+  AssignmentProgressStatus,
+  AssignmentRecipientFilter,
+  AssignmentRequirement,
+  AssignmentState,
+  AssignmentSubmissionSource,
+  AssignmentTrainingRule,
+  Classroom,
+  ClassroomDetail,
+  ClassroomMember,
+  ClassroomMemberStatus,
+  ClassroomRole,
+  ClassroomStatus,
+  FeedbackListOrder,
+  FeedbackListScope,
+  LineAnnotation,
+  MatrixData,
+  MatrixRow,
+  MyProgress,
+  ProgressScope,
+  SubmissionAnnotationInput,
+  TeachingCapability,
+  TeachingCell,
+  TeachingContestProtectionRef,
+  TeachingItem,
+  TeachingPage,
+  TeachingProblemDisplayReference,
+  TeachingProblemOption,
+  TeachingText,
+  TeachingTextFileEntry,
+  TeachingTextFilesResponse,
+};
 export const TEACHING_CAPABILITY_LABELS: Record<TeachingCapability, string> = {
   'progress:read': '查看学情',
   'submissions:read': '查看学生提交',
@@ -133,117 +132,6 @@ export function teachingTrainingId(value: string) {
   if (!match) throw new Error('请使用带空间的题单链接');
   return decodeURIComponent(match[1]!);
 }
-export type ProgressStatus =
-  | 'not_started'
-  | 'judging'
-  | 'below_target'
-  | 'achieved'
-  | 'unavailable';
-export interface TeachingCell {
-  can_read_code?: boolean;
-  item_id: string;
-  user_id: string;
-  status: ProgressStatus;
-  score: number | null;
-  accepted: boolean;
-  updating: boolean;
-  late: boolean;
-  source_submission_id: string | null;
-  source_kind: 'submission' | 'objective' | null;
-  evaluated_version_id: string | null;
-  policy_revision: number;
-}
-export interface TeachingItem {
-  contest_protection?: Array<
-    { contestId: string; publicId: string; title: string }
-  >;
-  can_read?: boolean;
-  can_practice?: boolean;
-  id: string;
-  reference: { display_ref: string; qualified_ref: string };
-  problem_id: string;
-  binding_id: string;
-  requirement: 'accepted' | 'min_score';
-  minimum_score: number | null;
-  resource_available: boolean;
-  answer_version_id: string | null;
-  policy_revision: number;
-}
-export interface MatrixData {
-  page: number;
-  per_page: number;
-  total: number;
-  scope: 'on_time' | 'current';
-  updating: boolean;
-  items: TeachingItem[];
-  rows: {
-    user_id: string;
-    username: string;
-    recipient_status: string;
-    cells: TeachingCell[];
-  }[];
-}
-export interface MyProgress {
-  scope: 'on_time' | 'current';
-  updating: boolean;
-  recipient_status: string;
-  items: TeachingItem[];
-  cells: TeachingCell[];
-}
-export interface TeachingText {
-  submission_id: string;
-  file_name: string;
-  text: string;
-  source_hash: string;
-  line_count: number;
-}
-export interface LineAnnotation {
-  id: string;
-  submission_id: string;
-  file_name: string;
-  source_hash: string;
-  start_line: number;
-  end_line: number;
-  author_id: string;
-  author_name?: string;
-  body: string;
-  revision: number;
-  created_at: string;
-}
-export interface AssignmentFeedback {
-  id: string;
-  target_user_id: string | null;
-  target_name?: string | null;
-  author_id: string;
-  author_name: string;
-  body: string;
-  revision: number;
-  created_at: string;
-  updated_at?: string;
-}
-export interface AssignmentHelp {
-  id: string;
-  user_id: string;
-  author_name?: string;
-  item_id: string | null;
-  body: string;
-  state: 'open' | 'resolved';
-  revision: number;
-  created_at?: string;
-  updated_at?: string;
-  reply_count?: number;
-  answered_by_coach?: boolean;
-  replies?: {
-    id: string;
-    author_id?: string;
-    author_name: string;
-    is_coach?: boolean;
-    body: string;
-    created_at: string;
-  }[];
-  reply_page?: number;
-  reply_total?: number;
-}
 /** 从求助正文提取 Issue 列表单行标题（优先首行非空文本，剥离 Markdown 符号）。 */
 export function helpRequestTitle(body: string, maxLength = 80) {
   const firstLine = body.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? '';
@@ -263,13 +151,6 @@ export function formatTeachingTime(value?: string | null) {
     hour12: false,
   }).format(new Date(ts));
 }
-export interface TeachingPage<T> {
-  data: T[];
-  total: number;
-  page: number;
-  per_page: number;
-}
-
 export function classroomCan(
   detail: ClassroomDetail,
   _capability: TeachingCapability,
@@ -292,7 +173,7 @@ export const PROGRESS_LABELS: Record<ProgressStatus, string> = {
   unavailable: '资源不可用',
 };
 export function teachingCellLabel(cell: TeachingCell) {
-  if (cell.updating) return '更新中';
+  if (cell.updating || cell.status === 'updating') return '更新中';
   const status = PROGRESS_LABELS[cell.status];
   return cell.score === null ? status : `${cell.score / 100} · ${status}${cell.late ? ' · 逾期' : ''}`;
 }

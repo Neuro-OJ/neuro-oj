@@ -1,13 +1,9 @@
 import { parse } from "jsr:@std/csv@1.0.6/parse";
 import { BadRequestError } from "../../../shared/base/errors.ts";
+import type { ClassroomImportEntry } from "../../../shared/api-contracts/education-community.ts";
 
 /** CSV 只定位已有账号或邮箱邀请，不提供账号创建字段。 */
-export interface ClassroomImportEntry {
-  row: number;
-  email: string;
-  username: string;
-  error?: string;
-}
+export type { ClassroomImportEntry };
 /** 单批 500 条，标准 CSV 支持 BOM、CRLF、引号和带逗号的字段。 */
 export function parseClassroomImport(csv: string): ClassroomImportEntry[] {
   if (

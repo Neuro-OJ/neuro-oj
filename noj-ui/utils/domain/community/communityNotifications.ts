@@ -11,6 +11,9 @@ import { publicUrl, userUrl } from '../../publicIdentifiers.ts';
 import { communityPath } from './community-workspace.ts';
 import { workspacePath } from '../workspace/workspace.ts';
 import { TEACHING_NOTICE_LABELS } from '../education/education-notifications.ts';
+import type { CommunityNotificationType } from '../../generated/education-community-contracts.ts';
+
+export type { CommunityNotificationType };
 
 /**
  * 判断是否需要加载社区通知未读数。
@@ -32,16 +35,7 @@ export const COMMUNITY_UNREAD_COUNT_REQUEST_OPTIONS = {
   redirectOnUnauthorized: false,
 } as const;
 
-/** 通知类型（与 noj-core `community_notifications_type_check` 约束一致） */
-export type CommunityNotificationType =
-  | 'reply'
-  | 'like'
-  | 'follow'
-  | 'moderation'
-  | 'clarification'
-  | 'report'
-  | 'ban'
-  | keyof typeof TEACHING_NOTICE_LABELS;
+/** 通知类型（与 noj-core `community_notifications_type_check` 约束一致，由共享契约生成） */
 
 /**
  * 解析通知目标所需的最小字段集。

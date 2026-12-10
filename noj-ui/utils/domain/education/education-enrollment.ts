@@ -1,58 +1,31 @@
-/** 批量操作始终仅生成学生身份或邮箱邀请，不包含账号创建。 */
-export type ClassroomImportAction =
-  | 'join'
-  | 'invite'
-  | 'replace_invite'
-  | 'already_member'
-  | 'already_invited'
-  | 'error';
-export interface ClassroomImportRow {
-  row: number;
-  email: string;
-  username: string;
-  matched_username: string | null;
-  user_id: string | null;
-  action: ClassroomImportAction;
-  error?: string;
-  invitation_ids: string[];
-  invitation_id?: string;
-  expires_at?: string;
-  token?: string;
-}
-export interface ClassroomImportSummary {
-  total: number;
-  join: number;
-  invite: number;
-  skipped: number;
-  errors: number;
-}
-export interface ClassroomImportPreview {
-  revision: number;
-  preview_hash: string;
-  rows: ClassroomImportRow[];
-  summary: ClassroomImportSummary;
-}
-export interface ClassroomImportResult {
-  replayed: boolean;
-  rows: ClassroomImportRow[];
-  summary: ClassroomImportSummary;
-}
-export interface ClassroomJoinRequest {
-  id: string;
-  user_id: string;
-  username?: string;
-  reason: string;
-  status: 'pending' | 'approved' | 'rejected';
-  created_at: string;
-}
-export interface ClassroomJoinView {
-  classroom_id: string;
-  name: string;
-  status: 'active' | 'archived';
-  is_member: boolean;
-  can_apply: boolean;
-  request: ClassroomJoinRequest | null;
-}
+import type {
+  ClassroomImportAction,
+  ClassroomImportEntry,
+  ClassroomImportPreview,
+  ClassroomImportResult,
+  ClassroomImportRow,
+  ClassroomImportSummary,
+  ClassroomInvitationRecord,
+  ClassroomJoinRequest,
+  ClassroomJoinRequestStatus,
+  ClassroomJoinReviewDecision,
+  ClassroomJoinView,
+} from '../../generated/education-community-contracts.ts';
+
+export type {
+  ClassroomImportAction,
+  ClassroomImportEntry,
+  ClassroomImportPreview,
+  ClassroomImportResult,
+  ClassroomImportRow,
+  ClassroomImportSummary,
+  ClassroomInvitationRecord,
+  ClassroomJoinRequest,
+  ClassroomJoinRequestStatus,
+  ClassroomJoinReviewDecision,
+  ClassroomJoinView,
+};
+
 export const CLASSROOM_IMPORT_LABELS: Record<ClassroomImportAction, string> = {
   join: '加入班级',
   invite: '生成邀请',

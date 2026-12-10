@@ -22,6 +22,7 @@ import { insertAssignmentDraft } from "./assignments.ts";
 import { educationOperation, educationRequestHash } from "./operations.ts";
 import { assignmentCellProjectionStaleSql } from "./progress-revisions.ts";
 import type { ProgressScope } from "./progress-read.ts";
+import type { AssignmentRemediationInput } from "../../../shared/api-contracts/education-community.ts";
 
 async function buildPreview(
   access: Awaited<ReturnType<typeof loadAssignment>>,
@@ -158,14 +159,7 @@ export async function previewAssignmentRemediation(
 }
 
 /** 补题创建仍需显式选择学生与题目，并重新检查已预览事实。 */
-export interface AssignmentRemediationInput {
-  title: string;
-  scope: ProgressScope;
-  preview_token: string;
-  target_student_ids: string[];
-  item_ids: string[];
-  deadline_at?: string | null;
-}
+export type { AssignmentRemediationInput };
 
 /** 原成绩不修改，所有所选学生收到同一份所选题目的独立草稿。 */
 export async function createAssignmentRemediation(

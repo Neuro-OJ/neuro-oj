@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { educationCacheKey, teachingScore } from '~/utils/domain/education/education';
+import type { AssignmentRequirement } from '~/utils/domain/education/education';
 import type {
   ContestRemediationCriteria,
   ContestRemediationPreview,
+  ContestRemediationRankingSource,
   RemediationSelectionInput,
 } from '~/utils/domain/education/education-remediation-preview';
 import { workspacePath } from '~/utils/domain/workspace/workspace';
@@ -11,9 +13,9 @@ import { extractApiError } from '~/utils/server/apiError';
 const props = defineProps<{ slug: string; classroomId: string; writable: boolean }>();
 const education = useEducationApi(), contests = useDomainContests(), capture = useWorkspaceActionScope();
 const actor = useState<{ id: string } | null>('auth:user', () => null);
-const page = ref(1), contestId = ref(''), ranking = ref<'live' | 'official'>('official');
+const page = ref(1), contestId = ref(''), ranking = ref<ContestRemediationRankingSource>('official');
 const selectedTitle = ref('');
-const requirement = ref<'accepted' | 'min_score'>('accepted'), minimum = ref('60');
+const requirement = ref<AssignmentRequirement>('accepted'), minimum = ref('60');
 const preview = ref<ContestRemediationPreview | null>(null), basis = ref<ContestRemediationCriteria | null>(null);
 const loading = ref(false), saving = ref(false), error = ref('');
 let sequence = 0, previousBody = '', key = crypto.randomUUID();

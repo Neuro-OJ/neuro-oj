@@ -10,6 +10,8 @@ import {
   CONTRACT_TARGETS_REL,
   CORE_DOMAIN_CONTRACT_SOURCE_REL,
   CORE_DOMAIN_CONTRACT_TARGETS_REL,
+  EDUCATION_COMMUNITY_CONTRACT_SOURCE_REL,
+  EDUCATION_COMMUNITY_CONTRACT_TARGETS_REL,
   renderGeneratedContract,
   syncApiContracts,
 } from "./gen-api-contracts.ts";
@@ -101,14 +103,27 @@ Deno.test("gen-api-contracts: CONTRACT_MAPPINGS 支持多文件映射与精确�
     const after = await syncApiContracts(tmp, { checkOnly: true });
     assertEquals(after.changed, []);
 
-    // 人为篡改 core-domain-contracts 目标，--check 应精确报告漂移项
-    const driftedRel = CORE_DOMAIN_CONTRACT_TARGETS_REL[0];
-    await Deno.writeTextFile(join(tmp, driftedRel), "// drifted\n");
+    assertEquals(
+      CONTRACT_MAPPINGS.some((m) =>
+        m.source === EDUCATION_COMMUNITY_CONTRACT_SOURCE_REL &&
+        m.targets.includes(EDUCATION_COMMUNITY_CONTRACT_TARGETS_REL[0])
+      ),
+      true,
+    );
+
+    // 人为篡改 core-domain-contracts 与 education-community-contracts 目标，--check 应精确报告漂移项
+    const driftedRels = [
+      CORE_DOMAIN_CONTRACT_TARGETS_REL[0],
+      EDUCATION_COMMUNITY_CONTRACT_TARGETS_REL[0],
+    ];
+    for (const driftedRel of driftedRels) {
+      await Deno.writeTextFile(join(tmp, driftedRel), "// drifted\n");
+    }
     const drifted = await syncApiContracts(tmp, { checkOnly: true });
-    assertEquals(drifted.changed, [driftedRel]);
+    assertEquals(drifted.changed, driftedRels);
 
     const resynced = await syncApiContracts(tmp, { checkOnly: false });
-    assertEquals(resynced.changed, [driftedRel]);
+    assertEquals(resynced.changed, driftedRels);
     assertEquals(
       (await syncApiContracts(tmp, { checkOnly: true })).changed,
       [],

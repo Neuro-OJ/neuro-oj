@@ -6,7 +6,7 @@ import {
   educationCacheKey,
   teachingCellLabel,
 } from '~/utils/domain/education/education';
-import type { TeachingCapability, TeachingCell } from '~/utils/domain/education/education';
+import type { ProgressScope, TeachingCapability, TeachingCell } from '~/utils/domain/education/education';
 import { workspacePath, workspaceProblemPath } from '~/utils/domain/workspace/workspace';
 import { extractApiError } from '~/utils/server/apiError';
 import AssignmentNotices from '~/components/education/AssignmentNotices.vue';
@@ -18,7 +18,7 @@ definePageMeta({ layout: 'workspace', middleware: ['auth', 'workspace-context'] 
 const route = useRoute(), { slug, domain } = useWorkspace(), education = useEducationApi();
 const actor = useState<{ id: string } | null>('auth:user', () => null);
 const id = computed(() => String(route.params.assignmentId));
-const scope = ref<'on_time' | 'current'>('on_time');
+const scope = ref<ProgressScope>('on_time');
 const page = ref(1), recipients = ref('current'), statusFilter = ref('all'), search = ref('');
 const searchDraft = ref(''), itemFilter = ref('all'), verdictFilter = ref('all');
 const filtersOpen = ref(false);

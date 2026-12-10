@@ -6,17 +6,10 @@ import { assertClassroomRevision } from "./access.ts";
 import { loadAssignment } from "./assignment-access.ts";
 import { insertAssignmentDraft } from "./assignments.ts";
 import { educationOperation } from "./operations.ts";
+import type { AssignmentCopyInput } from "../../../shared/api-contracts/education-community.ts";
 
 /** 任务复制仍属于原班级；部分题目和学生可生成独立补题草稿。 */
-export interface AssignmentCopyInput {
-  title?: string;
-  description?: string;
-  item_ids?: string[];
-  target_student_ids?: string[] | null;
-  deadline_at?: string | null;
-  include_previous_submissions?: boolean;
-  submission_source?: "assignment_only" | "domain_any";
-}
+export type { AssignmentCopyInput };
 
 /** 原任务、提交与成绩不修改；复制重新校验当前题库授权和目标学生。 */
 export async function copyAssignment(

@@ -1,21 +1,11 @@
+import type {
+  EducationNoticeType as TeachingNoticeType,
+  TeachingNotice,
+} from '../../generated/education-community-contracts.ts';
 import { workspacePath } from '../workspace/workspace.ts';
-export type TeachingNoticeType =
-  | 'assignment'
-  | 'assignment_changed'
-  | 'resource_unavailable'
-  | 'feedback'
-  | 'help'
-  | 'help_reply';
-export interface TeachingNotice {
-  id: string;
-  type: TeachingNoticeType;
-  assignment_id: string;
-  feedback_id: string | null;
-  help_id: string | null;
-  reply_id: string | null;
-  created_at: string;
-  read_at: string | null;
-}
+
+export type { TeachingNotice, TeachingNoticeType };
+
 export const TEACHING_NOTICE_LABELS: Record<TeachingNoticeType, string> = {
   assignment: '收到作业',
   assignment_changed: '作业或题库口径发生变化',

@@ -25,9 +25,10 @@ import { loadAssignment } from "./assignment-access.ts";
 import { recomputeAssignmentProgress } from "./progress-materializer.ts";
 import { loadEducationCellRevisions } from "./progress-revisions.ts";
 import { type MatrixFilters, matrixStudentFilter } from "./matrix-filters.ts";
+import type { ProgressScope } from "../../../shared/api-contracts/education-community.ts";
 
 /** 学情读取范围沿用两种正式统计，不接受任意范围字符串。 */
-export type ProgressScope = "on_time" | "current";
+export type { ProgressScope };
 
 /** 学生分页与单元筛选使用同一契约，CSV 与 JSON 读取共享权限和结果口径。 */
 export interface AssignmentMatrixOptions extends MatrixFilters {

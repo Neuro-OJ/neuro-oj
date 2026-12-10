@@ -15,15 +15,10 @@ import {
 } from "./interaction-access.ts";
 import { educationOperation } from "./operations.ts";
 import { loadTeachingTextSource, readTeachingText } from "./submission-text.ts";
+import type { SubmissionAnnotationInput } from "../../../shared/api-contracts/education-community.ts";
 
 /** 行批注输入中的哈希由预览接口提供，防止把旧文件的行号写入其他内容。 */
-export interface SubmissionAnnotationInput {
-  file_name: string;
-  source_hash: string;
-  start_line: number;
-  end_line: number;
-  body: string;
-}
+export type { SubmissionAnnotationInput };
 
 /** 写批注需同时有源码读取和反馈能力，原提交锁与删除流程协调。 */
 export async function createSubmissionAnnotation(

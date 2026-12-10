@@ -25,13 +25,10 @@ import {
   loadInteractionAccess,
 } from "./interaction-access.ts";
 import { educationOperation } from "./operations.ts";
+import type { AssignmentHelpInput } from "../../../shared/api-contracts/education-community.ts";
 
 /** 求助只可关联本人同域提交及当前任务题目。 */
-export interface AssignmentHelpInput {
-  body: string;
-  item_id?: string | null;
-  submission?: { id: string; kind: "submission" | "objective" } | null;
-}
+export type { AssignmentHelpInput };
 
 /** 学生从实际目标名单发起求助，题目与原提交在同一事务校验。 */
 export async function createAssignmentHelp(

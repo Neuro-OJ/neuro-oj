@@ -1,0 +1,160 @@
+/* Neuro OJ 富文本与题面排版（.prose-neuro，由 main.css 引入）。 */
+
+/* ---- @tailwindcss/typography 插件（Tailwind v4 通过 @plugin 加载） ---- */
+@plugin "@tailwindcss/typography";
+
+/* ---- prose-neuro 自定义排版主题（原 tailwind.config.ts theme.extend.typography.neuro 移植） ---- */
+.prose-neuro {
+  overflow-wrap: break-word;
+  /* 正文与标题跟随应用主题色（亮色深字 / 暗色浅字），避免暗色模式下侧栏白底浅字 */
+  --tw-prose-body: var(--c-text);
+  --tw-prose-headings: var(--c-text);
+  --tw-prose-links: var(--c-primary);
+  --tw-prose-bold: var(--c-text);
+  --tw-prose-code: var(--c-primary);
+  --tw-prose-quotes: var(--c-text-secondary);
+  --tw-prose-quote-borders: var(--c-primary);
+  --tw-prose-th-borders: var(--c-border);
+  --tw-prose-td-borders: var(--c-border);
+  --tw-prose-pre-bg: #0d1117;
+  --tw-prose-pre-code: #e6edf3;
+}
+
+.prose-neuro code::before,
+.prose-neuro code::after {
+  content: "";
+}
+
+.prose-neuro code:not(pre code) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+  line-height: 1.35;
+  background: var(--c-bg-sunken);
+  border: 1px solid var(--c-border);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--c-primary);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.prose-neuro strong {
+  font-weight: 600;
+  color: var(--c-text);
+}
+
+.prose-neuro pre {
+  background: #0d1117;
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 0.4em 0 0.8em 0;
+}
+
+.prose-neuro pre code {
+  font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 0;
+  background: transparent;
+  color: #e6edf3;
+}
+
+.prose-neuro blockquote {
+  padding: 0.5em 1em;
+  margin: 0.8em 0;
+  background: var(--c-primary-bg);
+  color: var(--c-text-secondary);
+  border-radius: 0 6px 6px 0;
+  font-weight: 400;
+}
+
+.prose-neuro blockquote p:first-of-type {
+  margin-top: 0;
+}
+
+.prose-neuro blockquote p:last-of-type {
+  margin-bottom: 0;
+}
+
+.prose-neuro table {
+  border-collapse: collapse;
+  margin: 0.8em 0;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.6;
+  /* 窄屏下表格可横向滚动，而不是撑破/截断容器 */
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.prose-neuro thead th {
+  background: var(--c-bg-sunken);
+  color: var(--c-text);
+  font-weight: 600;
+  padding: 8px 12px;
+  border: 1px solid var(--c-border);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.prose-neuro tbody td {
+  padding: 8px 12px;
+  border: 1px solid var(--c-border);
+  color: var(--c-text);
+  vertical-align: top;
+  min-width: 8em;
+}
+
+.prose-neuro tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--c-bg-sunken) 40%, transparent);
+}
+
+/* 单元格内的行内代码：允许换行，避免一个签名撑出整行 */
+.prose-neuro td code:not(pre code),
+.prose-neuro th code:not(pre code) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: inline;
+  font-size: 0.85em;
+}
+
+.prose-neuro td p,
+.prose-neuro th p {
+  margin: 0;
+}
+
+.prose-neuro a {
+  color: var(--c-primary);
+  text-decoration: none;
+}
+
+.prose-neuro a:hover {
+  text-decoration: underline;
+}
+
+.prose-neuro ul > li::marker,
+.prose-neuro ol > li::marker {
+  color: var(--c-text-muted);
+}
+
+.prose-neuro h1,
+.prose-neuro h2 {
+  font-weight: 700;
+}
+
+.prose-neuro h3,
+.prose-neuro h4 {
+  font-weight: 600;
+}
+
+/* KaTeX 公式防溢出 */
+.prose-neuro .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}

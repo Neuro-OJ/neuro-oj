@@ -1,0 +1,265 @@
+{
+  "description": "noj-core ↔ noj-llm-gateway eval_token v3 跨模块确定性契约测试向量（AES-256-GCM + SHA-256 KDF + 标准 base64）。",
+  "service_token": "noj-contract-test-service-token-32ch",
+  "wire_constraints": {
+    "cipher": "aes-256-gcm",
+    "kdf": "sha256",
+    "key_bytes": 32,
+    "iv_bytes": 12,
+    "tag_bytes": 16,
+    "min_decoded_bytes": 28,
+    "encoding": "base64",
+    "wire_layout": "base64(iv || ciphertext || tag)",
+    "plaintext_encoding": "utf-8-json",
+    "core_min_secret_chars": 16,
+    "gateway_min_secret_chars": 32
+  },
+  "valid_vectors": [
+    {
+      "name": "default-domain-standard-eval",
+      "description": "默认域普通评测（default-only 场景：真实模型名写入 allowed_models，省略 model_map）",
+      "iv_hex": "fbffbf030405060708090a0b",
+      "payload": {
+        "domain_id": "00000000-0000-4000-8000-000000000001",
+        "jti": "10000000-0000-4000-8000-000000000001",
+        "attempt_id": "20000000-0000-4000-8000-000000000001",
+        "problem_version_id": "30000000-0000-4000-8000-000000000001",
+        "protocol_version": 3,
+        "submission_id": "40000000-0000-4000-8000-000000000001",
+        "problem_id": "50000000-0000-4000-8000-000000000001",
+        "user_id": "60000000-0000-4000-8000-000000000001",
+        "provider_id": "70000000-0000-4000-8000-000000000001",
+        "allowed_models": [
+          "qwen-plus"
+        ],
+        "iat": 1796827800,
+        "exp": 4102444800,
+        "max_calls": 100,
+        "max_tokens": 50000
+      },
+      "canonical_json": "{\"domain_id\":\"00000000-0000-4000-8000-000000000001\",\"jti\":\"10000000-0000-4000-8000-000000000001\",\"attempt_id\":\"20000000-0000-4000-8000-000000000001\",\"problem_version_id\":\"30000000-0000-4000-8000-000000000001\",\"protocol_version\":3,\"submission_id\":\"40000000-0000-4000-8000-000000000001\",\"problem_id\":\"50000000-0000-4000-8000-000000000001\",\"user_id\":\"60000000-0000-4000-8000-000000000001\",\"provider_id\":\"70000000-0000-4000-8000-000000000001\",\"allowed_models\":[\"qwen-plus\"],\"iat\":1796827800,\"exp\":4102444800,\"max_calls\":100,\"max_tokens\":50000}",
+      "decoded_byte_length": 567,
+      "token": "+/+/AwQFBgcICQoLieOpYreu+GTBBABfausHgqp9Hh+OfgsyrkHkXOpl1Iw8SKttoksBE9c4Oj6DqVzk+SNKKBxPdAd4XeuK8EJsWNPEXaH3ZVLzFlOryaA/eBtbBhVN56vPdDbuFAAHwDdhQlPYlGcuzJ+2t5cN3P4lwOuqfzqbCTbL7fq+yUD43Opyh9Gnvf+ItBSLNy/y/EQ0DpRpAz4uNHoQjGJbR3azuj6VqF8sNpmme97K/NsVF13JPallKH5YUHfkeDK4kPPagUWxdSeODTjTHhjg6OChSxUnV4ieZXSDBS6Rj91z3HW6I/in4UcJC3AKTCiPpX/RBpFqeRUgaYompT772cbDJDpGx3jx+1CeT8Jl5fQTq5VKqCAu1eoNkbBSZXxBm95au4bb6ZW6vzJMZOdEmGXByPEDnjv0dyfKbNfTICnY87qEA/lxYxiIxnNYH7gut+dhJZ047j5iUxcndZ2w/VixC6hFSvMw3zjQwUxSqXU2qLQG9mh3PLW9zpkeRqoM9Fs+UfDm9jWVCaHUu6bOgFftQJW/wLWK9b7xtZ19R3+cl4zT13keMYXog8DyzkZQF2d+8bwEydnBQMzeytxsVKCPcuOdTTz0n1BYxZJoFdFBK8QhxD/vB6owitHAa4aZuxRLi46fiixrH4WEU9Zro/OW55tqiWwEeVl7T9ztfAvUQhENSGURdlqoJL0YaZ+73uSUQ4EMl6E3tbE/L71Qnc0wnQqvfFZEsGc/DfID"
+    },
+    {
+      "name": "custom-domain-model-aliases",
+      "description": "多租户自定义域 + 题目模型别名映射（allowed_models 为别名列表，携带 model_map）",
+      "iv_hex": "101112131415161718191a1b",
+      "payload": {
+        "domain_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "jti": "10000000-0000-4000-8000-000000000002",
+        "attempt_id": "20000000-0000-4000-8000-000000000002",
+        "problem_version_id": "30000000-0000-4000-8000-000000000002",
+        "protocol_version": 3,
+        "submission_id": "40000000-0000-4000-8000-000000000002",
+        "problem_id": "50000000-0000-4000-8000-000000000002",
+        "user_id": "60000000-0000-4000-8000-000000000002",
+        "provider_id": "70000000-0000-4000-8000-000000000002",
+        "allowed_models": [
+          "default",
+          "fast",
+          "reasoning"
+        ],
+        "model_map": {
+          "default": "qwen-plus",
+          "fast": "qwen-turbo",
+          "reasoning": "deepseek-r1"
+        },
+        "iat": 1796827800,
+        "exp": 4102444800,
+        "max_calls": 12,
+        "max_tokens": 8000
+      },
+      "canonical_json": "{\"domain_id\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"jti\":\"10000000-0000-4000-8000-000000000002\",\"attempt_id\":\"20000000-0000-4000-8000-000000000002\",\"problem_version_id\":\"30000000-0000-4000-8000-000000000002\",\"protocol_version\":3,\"submission_id\":\"40000000-0000-4000-8000-000000000002\",\"problem_id\":\"50000000-0000-4000-8000-000000000002\",\"user_id\":\"60000000-0000-4000-8000-000000000002\",\"provider_id\":\"70000000-0000-4000-8000-000000000002\",\"allowed_models\":[\"default\",\"fast\",\"reasoning\"],\"model_map\":{\"default\":\"qwen-plus\",\"fast\":\"qwen-turbo\",\"reasoning\":\"deepseek-r1\"},\"iat\":1796827800,\"exp\":4102444800,\"max_calls\":12,\"max_tokens\":8000}",
+      "decoded_byte_length": 664,
+      "token": "EBESExQVFhcYGRob9+SQDyMjMD90yMjqjMLA2DqSefjLbiZaYH0mAA4iUX9Pg4JE4VZB2q0PRxjgNyCgYj3hJARjKlQBlcO6fHxswdZ2aoLOJJ7xt2255+Nh+7UKHtocCudLfWwZncOhtH8f7hQU8BBuxEdpDgMek1QZfkmHGkgs+yDREtnmsu1ZRAIcvkcmmo0zQvx2zCVnwH9Ep/qv/Fn8x9OS9/KzzWCnCUN9K3O4tGCcTXn1ZwWwIS6J3Ec0fIcXqvtQK00gA2075OqlAz7yQbIRDFAEnCXRiUTEgpvtsKlFU2HEtOHjPCDglitBkTmaxNEY7zgmTejCm8VZ1jPQLp1W82ReD3+cIJAO9c60J82x9F88uJI8qmeJN8CBfXSUnMtCtpQaFT0uNG0ZHFUBZDLUH+k3YveNRm9swOyvp/xqJtPzreoUxluGJ+1R10AeF5z2xvsp0/fhRWiDEpUFfDVaza753JfZL4JB2Uk733VCBYs6i1JuAxh0czHXPorpWDApWSg9Frv9v6os07KNn/CpVL9q9UNqLKN7DZS7hiZycrR1FqXmoBUFWBx9BzAWW4WCJLfNWyqrLN1LQ1zsfYW5+lv3irU+QDHzmYLDYk7gt5IlYYLzO9xh7jECDjGHSssETkYEPUcN0LPeNlIZs1iLsfAjTsvfRcBrb47DNYyxPU7itq98XE308A7WQvbEpoHREQwwCPy3VdJ0vl70GVuIWVi1ztmJvrefcS4+TtLWL6ns8nI1K6soMHnuHQZx0zmLJuhwIjzx2CrwW8goH4LMl2T48XS9eKOqHcC+SzdaJWkGoovS5KuW9pqOj4u8UxRF7v7Pkqgn/ZlDFotDY4iCapUAFCk4nfFxaulhzD8oh3tyKA=="
+    },
+    {
+      "name": "byok-practice-null-problem-version",
+      "description": "BYOK 自带模型练习评测（provider_id 为 byok:<user_id>，problem_version_id 为 null）",
+      "iv_hex": "202122232425262728292a2b",
+      "payload": {
+        "domain_id": "00000000-0000-4000-8000-000000000001",
+        "jti": "10000000-0000-4000-8000-000000000003",
+        "attempt_id": "20000000-0000-4000-8000-000000000003",
+        "problem_version_id": null,
+        "protocol_version": 3,
+        "submission_id": "40000000-0000-4000-8000-000000000003",
+        "problem_id": "50000000-0000-4000-8000-000000000003",
+        "user_id": "60000000-0000-4000-8000-000000000003",
+        "provider_id": "byok:60000000-0000-4000-8000-000000000003",
+        "allowed_models": [
+          "default",
+          "fast"
+        ],
+        "model_map": {
+          "default": "gpt-4o-mini",
+          "fast": "gpt-4o-mini"
+        },
+        "iat": 1796827800,
+        "exp": 4102444800,
+        "max_calls": 20,
+        "max_tokens": 16000
+      },
+      "canonical_json": "{\"domain_id\":\"00000000-0000-4000-8000-000000000001\",\"jti\":\"10000000-0000-4000-8000-000000000003\",\"attempt_id\":\"20000000-0000-4000-8000-000000000003\",\"problem_version_id\":null,\"protocol_version\":3,\"submission_id\":\"40000000-0000-4000-8000-000000000003\",\"problem_id\":\"50000000-0000-4000-8000-000000000003\",\"user_id\":\"60000000-0000-4000-8000-000000000003\",\"provider_id\":\"byok:60000000-0000-4000-8000-000000000003\",\"allowed_models\":[\"default\",\"fast\"],\"model_map\":{\"default\":\"gpt-4o-mini\",\"fast\":\"gpt-4o-mini\"},\"iat\":1796827800,\"exp\":4102444800,\"max_calls\":20,\"max_tokens\":16000}",
+      "decoded_byte_length": 601,
+      "token": "ICEiIyQlJicoKSorTB8Bk8L9muROw4NkjyfMpxbR4ckE7f7iUI1HeZdaVYQPZ/woOGo+S5Zql7SJlbGUZY+1NmG2IarvwLMUzlY8qwkVyBgoCEaq6Wjo6SBDHlP9KjM9SJC0bJmKd2bca3/kT2vQQnk31Lp/7TCyFvG9Ab06xYKCrHAZJyt0E/LcchzM3w2ilxvVBHpQIpHwl23xt54OBl0HCl9CbLOzjnJGIxPtiTSSbRrLuY2MqG0Yfl4iBjJSk9Yl1gpQmNDjNMDyXTam8aYg+23VHSq8H/hkn9S8/yxOJiuHCY0wjm7CqpXhhQAMWrNH3FstQUcDr2IG1ykNy7B3iFnkdiCwitdI3VfQ6Nib+BWuGfC4xn2sKvS/3yinJIbJu9Jhyeqfzf1igrApBglNZd6QaUUv67kwHVJ3pJa+aemDep4UX4MhfSfrAFY8fhsJe6ks4ZLVq5UJR3NJnTU56IPHl4ZLR2O7BvbX4TJKRr3vLmy5J2WCl/IrbkHQ+txlZeJBALtBuda4vzm57bpFBfekWmVCmA88ky+R/9yTzStQOUTnhYUWax4mWReZFu4uNH1xrU7cL8T/7D+Lz4rr9AcrLedAJZDA37Ki59o0J+tzLgyQ8jCzTh/dApdOLtaWjHwSzUuII2oUbT7mkYik1yoPWOMTgM1F4uorzk2f3UO8F32jsatvTZpr9Tb1f5GuqAF7fnw8ZY9l1A4JXjGD8fRCFtUjYewvvVsxA9eu40TQ1VdZzN7RdckBegjWdsZyu20HLFRT2JHePFMlUjQzql2iWoKojg=="
+    },
+    {
+      "name": "self-test-minimum-budget",
+      "description": "自测最小限额边界（submission_id 带 self-test- 前缀，max_calls=1, max_tokens=1）",
+      "iv_hex": "303132333435363738393a3b",
+      "payload": {
+        "domain_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "jti": "10000000-0000-4000-8000-000000000004",
+        "attempt_id": "20000000-0000-4000-8000-000000000004",
+        "problem_version_id": "30000000-0000-4000-8000-000000000004",
+        "protocol_version": 3,
+        "submission_id": "self-test-40000000-0000-4000-8000-000000000004",
+        "problem_id": "50000000-0000-4000-8000-000000000004",
+        "user_id": "60000000-0000-4000-8000-000000000004",
+        "provider_id": "70000000-0000-4000-8000-000000000004",
+        "allowed_models": [
+          "deepseek-chat"
+        ],
+        "iat": 1796827800,
+        "exp": 4102444800,
+        "max_calls": 1,
+        "max_tokens": 1
+      },
+      "canonical_json": "{\"domain_id\":\"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\",\"jti\":\"10000000-0000-4000-8000-000000000004\",\"attempt_id\":\"20000000-0000-4000-8000-000000000004\",\"problem_version_id\":\"30000000-0000-4000-8000-000000000004\",\"protocol_version\":3,\"submission_id\":\"self-test-40000000-0000-4000-8000-000000000004\",\"problem_id\":\"50000000-0000-4000-8000-000000000004\",\"user_id\":\"60000000-0000-4000-8000-000000000004\",\"provider_id\":\"70000000-0000-4000-8000-000000000004\",\"allowed_models\":[\"deepseek-chat\"],\"iat\":1796827800,\"exp\":4102444800,\"max_calls\":1,\"max_tokens\":1}",
+      "decoded_byte_length": 575,
+      "token": "MDEyMzQ1Njc4OTo7nl8ClaDzoTTtjHuv6BZ2iEnQVo0Npv0hTGtW3vnqkbB2LcXOojHILQxGeegG5kxEVHT+F1ZGBnIibyvOLj7HGVAGCmfZoOwpnmfonHIy4ZlC36dDpI4JWuz6wLXuGv1VWTddwiWZAcvYaT0wyrhjT8O/uBFy2BQahxSZCiuyhc1wlVnC4PUf9o1K4iGjW8mELHNU4HS1xHwH8jTe0FWALzwGrAtwZnbFfI26dHMev07zOa+1H78wW2Dahzj/Ut7Fmb5CEHe1R2p2URXww3GeEiVfaDCmtvAtFmEA3VDf/aoj8mpaqGC2tWWC3tFfAJFnBtDImpT75vyaTCUrr+9KeD4R52SUzp7EVKl6qC7KnXXMTd99r/MOntP/XInP18LnDwYqFOVzru+BjiNM5qKyF7tdop2HpRsrJiiI5xMm94u3IQw9vuAXN1Es1hSxTeSPWt+7FmhBspcvtsAt2866seu0pjIo8QMlWnzETKaan5DCt0mCt3PfcptXAhRxUzCMJnej3Kj6IcWQziGOOU0B6mIk8e7WF1Lg40yeOU7SoXlm5Ddew22y/rLBBWVv5hDgVvx4b9kHMVX1ONR1h4oWcbaThuWBJa+KwVvabiKHgQyJlCFn8oQZiSZYDMIq2Z0gXakAl2nmD1r/APNeU0kEZNtqlIDOXD5tJOl/e5he/A7UA2PBoD6hmJJvN9EoY6eyrzgehDbHsOrcn0ObSTsLMIEfehBZBDlc9qk3vvXFh+fdmTI="
+    }
+  ],
+  "negative_vectors": [
+    {
+      "name": "expired-token",
+      "description": "密文有效但已过期（exp < now）",
+      "expected_failure": "expired",
+      "iv_hex": "404142434445464748494a4b",
+      "payload": {
+        "domain_id": "00000000-0000-4000-8000-000000000001",
+        "jti": "10000000-0000-4000-8000-000000000001",
+        "attempt_id": "20000000-0000-4000-8000-000000000001",
+        "problem_version_id": "30000000-0000-4000-8000-000000000001",
+        "protocol_version": 3,
+        "submission_id": "40000000-0000-4000-8000-000000000001",
+        "problem_id": "50000000-0000-4000-8000-000000000001",
+        "user_id": "60000000-0000-4000-8000-000000000001",
+        "provider_id": "70000000-0000-4000-8000-000000000001",
+        "allowed_models": [
+          "qwen-plus"
+        ],
+        "iat": 1700000000,
+        "exp": 1700000060,
+        "max_calls": 100,
+        "max_tokens": 50000
+      },
+      "token": "QEFCQ0RFRkdISUpLqoB8fN8jHrZHGsM9a/n+9hcjoywhmpoLYTjJIt1Vfx4dbMmpnMhhjw7pkre6p4lqphh6XHLdYP+P22hYgxm+hRLXLg5/TfIFaKyL+QEyeuPazuLsob3GgVAu+wxDh+XahBXWDKhkFLcLCF1oZyhM6+x31u/XrYS7yLOWTgB+Mz4C1/60rq47oYFN0NH1MXKjbdibPqe3kJ/qA5S9uojt3CghHUVZmMGkYjC5h0H8ZKRUs68zgUujM+Mae4vXwWrp0l+9IgdQnO5+THbV1wJ46uCpT++CvfmvnlcaWxbsfqpqPJxvJjw2YjIGgZMT98TVIJ1HOxpZkAD/ozWrLPJTh6qgSn5ZJ6aiEulxhTiaqaEWZR6hCKEUKYKigLuuFMfQf4Pe7buMfpNBRVRyDSwOJ2G208cMsJNd+Dr/SQJspSHH8htXriUWDBGBHVwcxqKSR8xRTY3PcuNbKknIVfcmtpmKN7OqaTfCXxQQKv0g/bdcWwXIg0ppIterQH+G3+4s25anWNgQmAvcHKgQ0lZZH+rA7WCPso2gkRzVT2XcuqWeWVuV/utlUZHgh3jAeUkRL13XFw9cthD3XirRuHT0Eam3OLZUkGBx0QSJNylHfsP++6pDJ+gqxN1LtCHXMWZB+pYTo9pK1P0ms5BkEUSSjGlwGN5HRC68bD/pezrh1/PTMkVZ/sr5fDvpK+jZ0AcQl0r77vMZNYKOpBJC5qe5XA+slQx80sl9+mj2"
+    },
+    {
+      "name": "legacy-protocol-v2",
+      "description": "旧协议版本（protocol_version=2），Schema 与网关均须拒绝",
+      "expected_failure": "protocol_mismatch",
+      "iv_hex": "505152535455565758595a5b",
+      "payload": {
+        "domain_id": "00000000-0000-4000-8000-000000000001",
+        "jti": "10000000-0000-4000-8000-000000000001",
+        "attempt_id": "20000000-0000-4000-8000-000000000001",
+        "problem_version_id": "30000000-0000-4000-8000-000000000001",
+        "protocol_version": 2,
+        "submission_id": "40000000-0000-4000-8000-000000000001",
+        "problem_id": "50000000-0000-4000-8000-000000000001",
+        "user_id": "60000000-0000-4000-8000-000000000001",
+        "provider_id": "70000000-0000-4000-8000-000000000001",
+        "allowed_models": [
+          "qwen-plus"
+        ],
+        "iat": 1796827800,
+        "exp": 4102444800,
+        "max_calls": 100,
+        "max_tokens": 50000
+      },
+      "token": "UFFSU1RVVldYWVpbGQvhUOVO2PCrozj/ND2Z+t1EaJbo/0TeHYRe5+IvmdBdC1QbZ/eKNvejddl3LAQJEExdznSqn00QoZ4jqm6yxeha2NbsXJKy9EMypd5Xtz+oRPRemUAKzrcTCcDgIw6ZR9Y7nELouIKZY6AbGFfAuNnae7d9F8ZQdEKhk4dD5Ix8fI9vkvitj+9JazotHcWZqAf70ZyjqBJa8TrywUbaZMowgtyXLsFC2bUtY3nmjdqecJRRxEPS5lm9KDMteas1NdL7eFQEkUiKbszUCsqNXdLlGdfRl+DOnJ3ipcdSyLwcxULDc2gBw7UPuN2HBkzfeqzKf3jty47uxTL376FCoBYy485ym3R9bLIVEsIL/wiXfn/5igs3LVpbJrh8CaMrAKcwEEZU9VzC707tWCVJ6Tmo2DxEzj9oB1xnah7xCRbqDTBKPWoOrM/wNTyYnnJwK6QiowOa0BJGwrW0ILLATM7Ik0PVB9/omqsmA9xnNkBro7SNeRabQj5DlqKyjuqK8biy2f2/DUtwcsTIVpCxM/7Jlfyl8TiKEZFvzPdtiT7FwE58ufwBGEHhN9h5x5fmHfQ+R1WLW/ozNyIHEMZI8zA5POpuWeGbTN1GrBSMSOCO9FrEozjCg0rmiCDmu/LmC419X9SLMcYSLhVMgsZf3hQNlyzTgXJhNe80mXtDGYu6/sws0W7Z8TUlVs77AxuuP0Kbb4YgBGaPf+xp8+vXQZwEXX7y9tr0wSPs"
+    },
+    {
+      "name": "missing-domain-id",
+      "description": "缺少必填 domain_id 字段，Schema 与网关均须拒绝",
+      "expected_failure": "protocol_mismatch",
+      "iv_hex": "606162636465666768696a6b",
+      "payload": {
+        "jti": "10000000-0000-4000-8000-000000000001",
+        "attempt_id": "20000000-0000-4000-8000-000000000001",
+        "problem_version_id": "30000000-0000-4000-8000-000000000001",
+        "protocol_version": 3,
+        "submission_id": "40000000-0000-4000-8000-000000000001",
+        "problem_id": "50000000-0000-4000-8000-000000000001",
+        "user_id": "60000000-0000-4000-8000-000000000001",
+        "provider_id": "70000000-0000-4000-8000-000000000001",
+        "allowed_models": [
+          "qwen-plus"
+        ],
+        "iat": 1796827800,
+        "exp": 4102444800,
+        "max_calls": 100,
+        "max_tokens": 50000
+      },
+      "token": "YGFiY2RlZmdoaWprBoF5bg22eYa5Y5oNWlXfXKBQ9fWnQ6+twbn8RA95FN5YOhwCEsDF/UQbKKlkLg09qsa1hW0Ol2t8+DFQYIOQW/pCT7DQrt925sFqTui06gxN90ou5MFnPJhRarGP/3/esvJ6sEn+rbX4mZ2zbNu1eGXeyuugDgk6/kddkAJyqC+/u7Y96gS+bGEnW4mROUX5Kmf5inYSqEKDVprt3+ufP1zUixD5Xl1a7oLOr7J3GTbHjiwhEMuy5wf0Dr9vlYMFYkjgW0AXIfgdgATqKg+wp6d0vHq1sMaZH20c3zygYCBeTlr5kJOnEjeFZVI6CWo78eg3RZKle4T4mDG8tny/ms1REOUZGOqJeYltcIPpVyPvib+/AAfiYbcv1PeWyqMJ4QLaqo38Blw1WGAnmTI6ZH/hpSdEH2LGLU1puQsujoJz6Xu7fGH2d+4dUzOYPSKPRjGfs0uSPvjUXQEWl53b7tvJ3SL63QjBOQaydC/BzHhiakJtHLcokWuR6unzJdNdnvDxZdWq3xTcUlXivUhK/bsQPXlvkYJG8LtdENksukKN4dT4SuXY4iEjzVA0z+N/EfdEB8y5hM+SJxmfTimFL2xfIiz1mOkPNnXnHvrFmDeRa2P10DVLuC32/UJqVKEff6A7+EiD60rho6LJAy45P468sZKKBiXr"
+    },
+    {
+      "name": "missing-attempt-id",
+      "description": "缺少必填 attempt_id 字段，Schema 与网关均须拒绝",
+      "expected_failure": "protocol_mismatch",
+      "iv_hex": "707172737475767778797a7b",
+      "payload": {
+        "domain_id": "00000000-0000-4000-8000-000000000001",
+        "jti": "10000000-0000-4000-8000-000000000001",
+        "problem_version_id": "30000000-0000-4000-8000-000000000001",
+        "protocol_version": 3,
+        "submission_id": "40000000-0000-4000-8000-000000000001",
+        "problem_id": "50000000-0000-4000-8000-000000000001",
+        "user_id": "60000000-0000-4000-8000-000000000001",
+        "provider_id": "70000000-0000-4000-8000-000000000001",
+        "allowed_models": [
+          "qwen-plus"
+        ],
+        "iat": 1796827800,
+        "exp": 4102444800,
+        "max_calls": 100,
+        "max_tokens": 50000
+      },
+      "token": "cHFyc3R1dnd4eXp7DEbWEb6KIeguo5/4hSh3uLUHL099VC8N8KtfSaRd1Xbo8M21n0j/WN1wDBCP6R//+RJWaALG1lZRJj+WY9Afuf5XASU1I5wCcuWqwjdgMpvRIVuOqQ2Fey7CnYyAUTeVwyXA0L8GZJIdsw6uC+wQg7SFqECD6bzX+NYt8MdADAqh7e0fUge1M3fxaiNnydVxTi4YvxySaAsBUs5zi/WP5PlRdt08EMVrRlZZRgLvqWExe9AAGl6K2BYa93ooin1by74PjHhRZKl0GyoGIObTgSsdWd+xB6iPKP8+Y/nDqXrL5YeFX0xyBRmKFATf5q0TFa1AFBT26cCjyrO+CtTYKligkQefnICRAEmSlyTRYnXNCrsgYd/+5tX4OYpGwy+64uqEF2UZxswd+os3VTYk6tOF+Qw0coBl0b1PWVOyQRTGHDIXCgBuR8y7ZPlP7KTMdxFrvwCMbvrzp4MNE51ghukd5mYePtht5ODfUwY8k+lQnQVMQjB3NvHp3G0Ec+GZmQkGwAG68znUqJ/XyDSP/DrPu4fpfuEt1YJoWSDgKUlsnQyEVlwdNdy+RPMzlENGIPy1h8f+33T7FhtAre44hZ4JdBaxHbjoXdi6ng7U6SVLsAkxyhucDXmZgQzdrMaTTyGeyt1+7ScMAwSRzWx7mEQYsu208r0="
+    },
+    {
+      "name": "tampered-ciphertext",
+      "description": "密文字节被篡改，AES-GCM 认证标签校验必须失败",
+      "expected_failure": "auth_failed",
+      "token": "+/+/AwQFBgcICQoLieOpYreu+GTBBABflesHgqp9Hh+OfgsyrkHkXOpl1Iw8SKttoksBE9c4Oj6DqVzk+SNKKBxPdAd4XeuK8EJsWNPEXaH3ZVLzFlOryaA/eBtbBhVN56vPdDbuFAAHwDdhQlPYlGcuzJ+2t5cN3P4lwOuqfzqbCTbL7fq+yUD43Opyh9Gnvf+ItBSLNy/y/EQ0DpRpAz4uNHoQjGJbR3azuj6VqF8sNpmme97K/NsVF13JPallKH5YUHfkeDK4kPPagUWxdSeODTjTHhjg6OChSxUnV4ieZXSDBS6Rj91z3HW6I/in4UcJC3AKTCiPpX/RBpFqeRUgaYompT772cbDJDpGx3jx+1CeT8Jl5fQTq5VKqCAu1eoNkbBSZXxBm95au4bb6ZW6vzJMZOdEmGXByPEDnjv0dyfKbNfTICnY87qEA/lxYxiIxnNYH7gut+dhJZ047j5iUxcndZ2w/VixC6hFSvMw3zjQwUxSqXU2qLQG9mh3PLW9zpkeRqoM9Fs+UfDm9jWVCaHUu6bOgFftQJW/wLWK9b7xtZ19R3+cl4zT13keMYXog8DyzkZQF2d+8bwEydnBQMzeytxsVKCPcuOdTTz0n1BYxZJoFdFBK8QhxD/vB6owitHAa4aZuxRLi46fiixrH4WEU9Zro/OW55tqiWwEeVl7T9ztfAvUQhENSGURdlqoJL0YaZ+73uSUQ4EMl6E3tbE/L71Qnc0wnQqvfFZEsGc/DfID"
+    },
+    {
+      "name": "wrong-secret-token",
+      "description": "使用错误密钥签发的密文，AES-GCM 解密必须失败",
+      "expected_failure": "auth_failed",
+      "token": "+/+/AwQFBgcICQoLpL11/LgzlD+UekvrFpyaKjC7c+nf4DKui+P3UcsxIn1dMUqwtDCGgkO8kTEgXPWA1wBc3X1pPF5ibvAtrtVeA7sKCVbjZ2dB/YOKG/ugrTOKWRZHttinF+4fwjiFCSyCJ6vTc7sXCi7Xo0juANNUyqLGIRH0p6+5tF60Awy8NS3T4eR/PFtUkjpXLCowFz+Yb5wW3HN1fk37+lcIln7slL21r8XYngI97kwui+I7OwVGQX+Ni/FXxU9nd4J2rTGgQsVS205loJp4CJgLQ1RpylJiEMAdFLDxRILbN1dQGer+vUsqQ+68Z6LydfEruDZBZMHmQN5cMTI4et0Cur8Coa8+cT6wqsrdLi8/dYdA+MB9/joV7f9GKvkCDDpRB0BTf0q4VmOJQlBHzifLki92dhsIzEdpR50sBKRLPR+Xo4cF2Sb3XaUWDk7aCpkzp4YdG0wRlA5sltFdLEHE8pq8Iar3CHg6lu6hObtEnioymIAwqEePxPeMflgxoifPWa9qn3lj2pUWT7aFT4/HqoR1VkXfo7VukQsrdIL9M8AvLnF0beo5YdxBUBmxhi7b206n6JfMZoBkCK8+kRx4Nig2Of2s+w4cHakwqjQ6Ml4vxxhv/9lusoJqU31aN8i5RcQPJSCpWMi9l+CcTw6HqMfP98+hoJ8wt0TEwMJzz05Ue4L7yAMHK95Y0+MkyMT33JSUXHbSyNHMli6jFZSfQbBEtWNWB/pc/Sx7tFM+"
+    },
+    {
+      "name": "truncated-below-iv",
+      "description": "解码后不足 12 字节 IV（11 字节），格式校验必须失败",
+      "expected_failure": "malformed_format",
+      "token": "AAAAAAAAAAAAAAA="
+    },
+    {
+      "name": "iv-without-tag",
+      "description": "仅含 12 字节 IV、缺少 16 字节 GCM 标签（< 28 字节最小封装），必须拒绝",
+      "expected_failure": "auth_failed",
+      "token": "AAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "base64url-rejected",
+      "description": "使用 URL-safe base64（含 -/_、去填充）而非生产标准 base64，decodeBase64 必须拒绝",
+      "expected_failure": "invalid_encoding",
+      "token": "-_-_AwQFBgcICQoLieOpYreu-GTBBABfausHgqp9Hh-OfgsyrkHkXOpl1Iw8SKttoksBE9c4Oj6DqVzk-SNKKBxPdAd4XeuK8EJsWNPEXaH3ZVLzFlOryaA_eBtbBhVN56vPdDbuFAAHwDdhQlPYlGcuzJ-2t5cN3P4lwOuqfzqbCTbL7fq-yUD43Opyh9Gnvf-ItBSLNy_y_EQ0DpRpAz4uNHoQjGJbR3azuj6VqF8sNpmme97K_NsVF13JPallKH5YUHfkeDK4kPPagUWxdSeODTjTHhjg6OChSxUnV4ieZXSDBS6Rj91z3HW6I_in4UcJC3AKTCiPpX_RBpFqeRUgaYompT772cbDJDpGx3jx-1CeT8Jl5fQTq5VKqCAu1eoNkbBSZXxBm95au4bb6ZW6vzJMZOdEmGXByPEDnjv0dyfKbNfTICnY87qEA_lxYxiIxnNYH7gut-dhJZ047j5iUxcndZ2w_VixC6hFSvMw3zjQwUxSqXU2qLQG9mh3PLW9zpkeRqoM9Fs-UfDm9jWVCaHUu6bOgFftQJW_wLWK9b7xtZ19R3-cl4zT13keMYXog8DyzkZQF2d-8bwEydnBQMzeytxsVKCPcuOdTTz0n1BYxZJoFdFBK8QhxD_vB6owitHAa4aZuxRLi46fiixrH4WEU9Zro_OW55tqiWwEeVl7T9ztfAvUQhENSGURdlqoJL0YaZ-73uSUQ4EMl6E3tbE_L71Qnc0wnQqvfFZEsGc_DfID"
+    }
+  ]
+}
