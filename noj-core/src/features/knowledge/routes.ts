@@ -50,7 +50,7 @@ import {
 } from "../../shared/base/errors.ts";
 import type { AuthEnv } from "../../shared/http/hono-env.ts";
 import { parsePagination } from "../../shared/http/pagination.ts";
-import { parseJsonBody } from "../../shared/http/request.ts";
+import { assertObjectBody, parseJsonBody } from "../../shared/http/request.ts";
 import { readKnowledgeGraph, readKnowledgeNode } from "./graph.ts";
 import {
   loadNodeProblemCounts,
@@ -66,7 +66,7 @@ import {
   readClassMastery,
   readKnowledgePick,
 } from "./coach.ts";
-import { setPassRatioOverride } from "./pass-ratio.ts";
+import { parsePassRatioOverride, setPassRatioOverride } from "./pass-ratio.ts";
 import { type CoverageView, readCoverage } from "./coverage.ts";
 import {
   diagnoseNode,
@@ -186,7 +186,10 @@ knowledgeRouter.get(
     const problemId = parseProblemId(c.req.param("problemId"));
     const userId = c.get("userId") ?? null;
     const viewer = userId ? userActorFromAuthenticatedId(userId) : null;
-    const next = await readNextForProblem(problemId, viewer);
+    const isAdminViewer = await isViewerAdmin(userId);
+    const next = await readNextForProblem(problemId, viewer, {
+      is_admin: isAdminViewer,
+    });
     return c.json({ data: next });
   },
 );
@@ -255,12 +258,12 @@ knowledgeRouter.put(
     >(
       c,
     );
+    assertObjectBody(body);
     const actor = userActorFromAuthenticatedId(c.get("userId")!);
-    // 出题人按题覆盖及格线：与挂载分开校验/落库，缺省不改动。
-    if ("pass_ratio_override" in body) {
-      await setPassRatioOverride(actor, problemId, body.pass_ratio_override, {
-        ipAddress: getClientIp(c),
-      });
+    const hasPassRatioOverride = "pass_ratio_override" in body;
+    // 先校验及格线覆盖取值，再执行挂载落库，避免任一校验失败导致部分写入。
+    if (hasPassRatioOverride) {
+      parsePassRatioOverride(body.pass_ratio_override);
     }
     const view = await setProblemKnowledgeManually(
       actor,
@@ -268,6 +271,11 @@ knowledgeRouter.put(
       body,
       { ipAddress: getClientIp(c) },
     );
+    if (hasPassRatioOverride) {
+      await setPassRatioOverride(actor, problemId, body.pass_ratio_override, {
+        ipAddress: getClientIp(c),
+      });
+    }
     return c.json({
       data: {
         ...view,
@@ -304,6 +312,7 @@ knowledgeRouter.post(
     );
     const problemId = parseProblemId(c.req.param("problemId"));
     const body = await parseJsonBody<Record<string, unknown>>(c);
+    assertObjectBody(body);
     const decision: MappingDecision = body.decision === "accept" ||
         body.decision === "reject"
       ? body.decision as "accept" | "reject"
@@ -359,6 +368,7 @@ knowledgeRouter.post(
       max: 3,
     });
     const body = await parseJsonBody<Record<string, unknown>>(c);
+    assertObjectBody(body);
     return c.json({
       data: await backfillKnowledgeTags(
         userActorFromAuthenticatedId(userId),
@@ -472,6 +482,7 @@ knowledgeRouter.post(
       max: 30,
     });
     const body = await parseJsonBody<Record<string, unknown>>(c);
+    assertObjectBody(body);
     return c.json({
       data: await saveSelfAssessedPlacements(userId, body),
     });

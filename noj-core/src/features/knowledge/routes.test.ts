@@ -20,6 +20,7 @@ import {
   knowledgeNodes,
   problemKnowledge,
   problems,
+  problemVersions,
   users,
 } from "../../shared/db/schema.ts";
 import { userActorFromAuthenticatedId } from "../../shared/access/actor.ts";
@@ -252,7 +253,7 @@ async function mappingFixture() {
   const school = await createDomain({
     slug: "kg-api",
     name: "知识图谱 API",
-    preset: "education",
+    preset: "community",
   }, owner);
   await addDomainMember(getDb(), school.id, author);
   await addDomainMember(getDb(), school.id, member);
@@ -265,6 +266,7 @@ async function mappingFixture() {
   const nodeIds = (await getDb().select({ id: knowledgeNodes.id })
     .from(knowledgeNodes).limit(5)).map((row) => row.id);
   const problemId = crypto.randomUUID();
+  const versionId = crypto.randomUUID();
   await getDb().insert(problems).values({
     id: problemId,
     domain_id: school.id,
@@ -275,6 +277,26 @@ async function mappingFixture() {
     created_at: now,
     updated_at: now,
   });
+  await getDb().insert(problemVersions).values({
+    id: versionId,
+    problem_id: problemId,
+    version: 1,
+    content: {
+      kind: "ai",
+      title: "挂载题",
+      description: "题面",
+      samples: [],
+      submission_mode: "code",
+      template_content: "print(1)",
+      runtime_config: null,
+      artifact_max_size_mb: null,
+      llm_config: null,
+    },
+    published_at: now,
+  });
+  await getDb().update(problems).set({ latest_version_id: versionId }).where(
+    eq(problems.id, problemId),
+  );
   return { owner, author, member, problemId, nodeIds, school };
 }
 

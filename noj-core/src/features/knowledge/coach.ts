@@ -18,7 +18,7 @@ import {
   users,
 } from "../../shared/db/schema.ts";
 import { readKnowledgeGraph } from "./graph.ts";
-import { loadNodeProblems } from "./mastery.ts";
+import { filterVisibleNodeProblems, loadNodeProblems } from "./mastery.ts";
 import { type LadderItem, loadLadderItems } from "./difficulty.ts";
 
 /** 班级掌握矩阵（`GET /domains/:slug/classrooms/:id/knowledge-mastery`）。 */
@@ -78,10 +78,13 @@ export async function readClassMastery(
   ]);
   const studentIds = students.map((s) => s.user_id);
 
-  // 本域可访问题目数（与 P2/P3 同口径：已发布、绑定未禁用、源域未停用）。
+  // 本域可访问题目数（已发布、绑定未禁用、源域未停用，且排除进行中保密赛保护题）。
+  const visibleRows = await filterVisibleNodeProblems(domainProblemRows, {
+    domainId: domain.id,
+    db,
+  });
   const problemCounts = new Map<string, number>();
-  for (const row of domainProblemRows) {
-    if (row.domain_id !== domain.id) continue;
+  for (const row of visibleRows) {
     problemCounts.set(row.node_id, (problemCounts.get(row.node_id) ?? 0) + 1);
   }
 

@@ -169,6 +169,48 @@ export async function loadNodeProblems(
 }
 
 /**
+ * 过滤对当前查看者可见的节点题目（排除进行中保密赛保护题；未指定域时仅纳入公开域或用户已加入的域）。
+ */
+export async function filterVisibleNodeProblems(
+  rows: readonly NodeProblemRow[],
+  options: {
+    domainId?: string | null;
+    viewerUserId?: string | null;
+    db?: DbRoot;
+  } = {},
+): Promise<NodeProblemRow[]> {
+  const db = options.db ?? getDb();
+  let scoped = options.domainId
+    ? rows.filter((row) => row.domain_id === options.domainId)
+    : [...rows];
+  if (!options.domainId && scoped.length > 0) {
+    const domainIds = [...new Set(scoped.map((r) => r.domain_id))];
+    const accessibleRows = await db.execute<{ id: string }>(sql`
+      SELECT d.id FROM domains d
+      WHERE d.id IN (${sql.join(domainIds.map((id) => sql`${id}`), sql`, `)})
+        AND (
+          (d.configuration->>'access') = 'public'
+          ${
+      options.viewerUserId
+        ? sql`OR EXISTS (
+            SELECT 1 FROM domain_memberships m
+            WHERE m.domain_id = d.id AND m.user_id = ${options.viewerUserId} AND m.status = 'active'
+          )`
+        : sql``
+    }
+        )
+    `);
+    const accessibleSet = new Set(
+      unwrapRows<{ id: string }>(accessibleRows as never).map((r) => r.id),
+    );
+    scoped = scoped.filter((row) => accessibleSet.has(row.domain_id));
+  }
+  if (scoped.length === 0) return [];
+  const protectedIds = await loadProtectedProblems(scoped);
+  return scoped.filter((row) => !protectedIds.has(row.problem_id));
+}
+
+/**
  * 节点题目行（含主/次知识点，供掌握度 Elo 能力分与协同证据累计使用）。
  */
 async function loadNodeProblemMappings(
@@ -760,9 +802,13 @@ export async function readMyMastery(
       siteDistribution,
     ),
   };
+  const visibleRows = await filterVisibleNodeProblems(rows, {
+    domainId: domain?.id ?? null,
+    viewerUserId: userId,
+    db: resolvedDb,
+  });
   const counts = new Map<string, number>();
-  for (const row of rows) {
-    if (domain && row.domain_id !== domain.id) continue;
+  for (const row of visibleRows) {
     counts.set(row.node_id, (counts.get(row.node_id) ?? 0) + 1);
   }
   const items: MasteryItem[] = [];
@@ -1119,9 +1165,13 @@ export async function readMyRecommendations(
     loadUserPlacementIds(userId, db),
     loadNodeProblems(db),
   ]);
+  const visibleRows = await filterVisibleNodeProblems(rows, {
+    domainId: domain.id,
+    viewerUserId: userId,
+    db,
+  });
   const counts = new Map<string, number>();
-  for (const row of rows) {
-    if (row.domain_id !== domain.id) continue;
+  for (const row of visibleRows) {
     counts.set(row.node_id, (counts.get(row.node_id) ?? 0) + 1);
   }
   const decayByNode = new Map<

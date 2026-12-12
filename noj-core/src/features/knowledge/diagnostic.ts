@@ -15,6 +15,7 @@ import { userKnowledgePlacements } from "../../shared/db/schema.ts";
 import { type LadderItem, readNodeLadder } from "./difficulty.ts";
 import { type KnowledgeGraphView, readKnowledgeGraph } from "./graph.ts";
 import {
+  filterVisibleNodeProblems,
   loadNodeProblems,
   loadUserMastery,
   loadUserPlacementIds,
@@ -248,9 +249,13 @@ export async function readDiagnosticPlan(
     loadNodeProblems(db),
   ]);
 
+  const visibleRows = await filterVisibleNodeProblems(rows, {
+    domainId: domain?.id ?? null,
+    viewerUserId: userId,
+    db,
+  });
   const counts = new Map<string, number>();
-  for (const row of rows) {
-    if (domain && row.domain_id !== domain.id) continue;
+  for (const row of visibleRows) {
     counts.set(row.node_id, (counts.get(row.node_id) ?? 0) + 1);
   }
 

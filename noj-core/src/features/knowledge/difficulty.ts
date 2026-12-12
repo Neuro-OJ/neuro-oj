@@ -37,6 +37,7 @@ import {
 import type { ManagedTask } from "../../shared/runtime/managed-task.ts";
 import { startPeriodicTask } from "../../shared/runtime/managed-task.ts";
 import { objectiveFullScore } from "./objective-full-score.ts";
+import { readProblemKnowledge } from "./mappings.ts";
 
 /** 难度三档（与 `problems.difficulty` 口径一致）。 */
 export type DifficultyTier = "easy" | "medium" | "hard";
@@ -823,6 +824,18 @@ export async function readNextForProblem(
   viewer: UserActor | null,
   options: { is_admin?: boolean } = {},
 ): Promise<LadderItem | null> {
+  // 复用题目知识点读门禁：私有域无权访问、未发布、已禁用或比赛保密保护期题目均不得借 /next 泄露主知识点或阶梯
+  let accessible: Awaited<ReturnType<typeof readProblemKnowledge>>;
+  try {
+    accessible = await readProblemKnowledge(problemId, {
+      userId: viewer?.userId ?? null,
+      is_admin: options.is_admin,
+    });
+  } catch {
+    return null;
+  }
+  if (!accessible) return null;
+
   const [row] = await getDb().select({
     node_id: problemKnowledge.node_id,
     domain_id: problems.domain_id,

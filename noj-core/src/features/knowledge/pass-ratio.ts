@@ -16,6 +16,18 @@ import { problemDifficulty, problems } from "../../shared/db/schema.ts";
 import { assertProblemEditPermissionForActor } from "../../modules/problems/index.ts";
 import { tierToPrior } from "./difficulty.ts";
 
+/** 校验并规范化及格线覆盖值（0–100 整数或 null），非法时抛 ValidationError。 */
+export function parsePassRatioOverride(value: unknown): number | null {
+  if (value === null) return null;
+  if (
+    typeof value === "number" && Number.isInteger(value) && value >= 0 &&
+    value <= 100
+  ) {
+    return value;
+  }
+  throw new ValidationError("pass_ratio_override 必须是 0–100 的整数或 null");
+}
+
 /**
  * 设置/清除题目及格线覆盖。
  *
@@ -29,17 +41,7 @@ export async function setPassRatioOverride(
   value: unknown,
   meta: { ipAddress: string; requestId?: string },
 ): Promise<number | null> {
-  let ratio: number | null;
-  if (value === null) {
-    ratio = null;
-  } else if (
-    typeof value === "number" && Number.isInteger(value) && value >= 0 &&
-    value <= 100
-  ) {
-    ratio = value;
-  } else {
-    throw new ValidationError("pass_ratio_override 必须是 0–100 的整数或 null");
-  }
+  const ratio = parsePassRatioOverride(value);
   const [problem] = await getDb().select({
     id: problems.id,
     difficulty: problems.difficulty,
