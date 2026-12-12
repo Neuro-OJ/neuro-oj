@@ -12,7 +12,8 @@ import {
   submitDomainCodeCommand,
   submitDomainSelfTestCommand,
 } from "../../application/evaluations.ts";
-import { BadRequestError } from "../../../shared/base/errors.ts";
+import { BadRequestError, NotFoundError } from "../../../shared/base/errors.ts";
+import { resolveContestId } from "../../contests/index.ts";
 import { parseAssignmentOrigin } from "../../../shared/http/assignment-origin.ts";
 import {
   assertObjectBody,
@@ -70,6 +71,22 @@ domainSubmissionsRouter.get(
   authMiddleware,
   async (c) => {
     const { page, perPage } = parsePagination(c, { maxPerPage: 100 });
+    const rawContestId = c.req.query("contest_id")?.trim();
+    let contestId: string | undefined;
+    if (rawContestId) {
+      try {
+        contestId = await resolveContestId(rawContestId);
+      } catch (err) {
+        if (err instanceof NotFoundError) {
+          c.header("Cache-Control", "no-store");
+          return c.json({
+            data: [],
+            pagination: buildPaginationMeta(page, perPage, 0),
+          });
+        }
+        throw err;
+      }
+    }
     const result = await listDomainSubmissions(
       c.req.param("slug")!,
       c.var.userId,
@@ -77,7 +94,7 @@ domainSubmissionsRouter.get(
         page,
         perPage,
         problemId: c.req.query("problem_id"),
-        contestId: c.req.query("contest_id"),
+        contestId,
         username: c.req.query("username"),
         kind: c.req.query("kind"),
       },

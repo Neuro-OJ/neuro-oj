@@ -16,10 +16,13 @@ export async function startFakeRedis(): Promise<
 
   const connections = new Set<Deno.Conn>();
   const queueLengths = new Map<string, number>();
+  const reservations = new Set<string>();
   const acceptTask = (async () => {
     for await (const conn of listener) {
       connections.add(conn);
-      handleConnection(conn, queueLengths).catch(() => {/* ignore */});
+      handleConnection(conn, queueLengths, reservations).catch(
+        () => {/* ignore */},
+      );
     }
   })();
 
@@ -42,6 +45,7 @@ export async function startFakeRedis(): Promise<
 async function handleConnection(
   conn: Deno.Conn,
   queueLengths: Map<string, number>,
+  reservations: Set<string>,
 ): Promise<void> {
   const buf = new Uint8Array(4096);
   let pending: Uint8Array = new Uint8Array(0);
@@ -108,16 +112,37 @@ async function handleConnection(
           reply = renderRespInteger(parsed.args.length);
           break;
         case "EVAL": {
-          // ioredis 参数顺序：script、numkeys、key、max、message。
-          const queue = parsed.args[2] ?? "";
-          const maxLength = Number(parsed.args[3]);
-          const current = queueLengths.get(queue) ?? 0;
-          if (current >= maxLength) {
-            reply = renderRespInteger(-1);
+          // ioredis 参数顺序：script、numkeys、keys...、argv...
+          const numKeys = Number(parsed.args[1]);
+          if (numKeys === 2) {
+            // 竞赛提交限额双键预占脚本：KEYS[1]=countKey, KEYS[2]=reservationKey, ARGV[1]=limit
+            const countKey = parsed.args[2] ?? "";
+            const reservationKey = parsed.args[3] ?? "";
+            const limit = Number(parsed.args[4]);
+            if (reservations.has(reservationKey)) {
+              reply = renderRespInteger(1);
+            } else {
+              const current = queueLengths.get(countKey) ?? 0;
+              if (current >= limit) {
+                reply = renderRespInteger(0);
+              } else {
+                queueLengths.set(countKey, current + 1);
+                reservations.add(reservationKey);
+                reply = renderRespInteger(1);
+              }
+            }
           } else {
-            const length = current + 1;
-            queueLengths.set(queue, length);
-            reply = renderRespInteger(length);
+            // 单键队列入队脚本：KEYS[1]=queue, ARGV[1]=max, ARGV[2]=message
+            const queue = parsed.args[2] ?? "";
+            const maxLength = Number(parsed.args[3]);
+            const current = queueLengths.get(queue) ?? 0;
+            if (current >= maxLength) {
+              reply = renderRespInteger(-1);
+            } else {
+              const length = current + 1;
+              queueLengths.set(queue, length);
+              reply = renderRespInteger(length);
+            }
           }
           break;
         }

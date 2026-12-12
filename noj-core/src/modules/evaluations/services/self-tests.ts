@@ -45,6 +45,10 @@ import {
 } from "../types/ui-solution.ts";
 import { LANGUAGE_EXT_MAP } from "../types/index.ts";
 import type { JudgeResult } from "../types/index.ts";
+import {
+  isValidGradedScore,
+  sanitizeJudgeResult,
+} from "./submissions/sanitize-judge-result.ts";
 import { prepareJudgeTask } from "./prepare-judge-task.ts";
 import {
   registerAttemptTerminalRevocation,
@@ -521,12 +525,14 @@ export async function saveSelfTestResult(
     !["graded", "platform_error"].includes(result.result_kind ?? "")
   ) return false;
 
+  const { result: safe } = sanitizeJudgeResult(result);
   const now = new Date().toISOString();
-  const status: SelfTestStatus = result.status === "cancelled"
+  const status: SelfTestStatus = safe.status === "cancelled"
     ? "cancelled"
-    : result.status === "error" || result.status === "SystemError"
+    : safe.status === "error" || safe.status === "SystemError"
     ? "error"
     : "finished";
+  const safeScore = isValidGradedScore(safe.score) ? safe.score : 0;
 
   const outcome = await db.transaction(async (tx) => {
     if (options?.beforePersistTx) {
@@ -573,12 +579,12 @@ export async function saveSelfTestResult(
       .update(selfTests)
       .set({
         status,
-        result_status: result.status,
-        score: result.score,
-        output: result.output,
-        details: JSON.stringify(result.details),
-        time_ms: result.time_ms ?? null,
-        memory_kb: result.memory_kb ?? null,
+        result_status: safe.status,
+        score: safeScore,
+        output: safe.output,
+        details: JSON.stringify(safe.details),
+        time_ms: safe.time_ms ?? null,
+        memory_kb: safe.memory_kb ?? null,
         judge_started_at: existing.judge_started_at ?? now,
         judge_finished_at: now,
       })

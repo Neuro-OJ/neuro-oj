@@ -168,9 +168,11 @@ export function parseSnapshotFile(file: string | undefined): {
   const format = matched[2] as "json" | "csv";
   if (matched[1] === "latest") return { version: undefined, format };
   const version = Number(matched[1]);
-  if (!Number.isSafeInteger(version) || version < 1) {
+  if (
+    !Number.isSafeInteger(version) || version < 1 || version > 2_147_483_647
+  ) {
     throw new BadRequestError(
-      "版本号必须是不小于 1 的整数",
+      "版本号必须是不小于 1 且不超过 2147483647 的整数",
       "VALIDATION_ERROR",
     );
   }

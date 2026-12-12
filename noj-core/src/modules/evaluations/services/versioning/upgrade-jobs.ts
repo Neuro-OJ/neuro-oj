@@ -525,7 +525,11 @@ export async function getUpgradeJobForActor(
 > {
   const db = getDb();
   const [job] = await db.select().from(submissionJobs).where(
-    eq(submissionJobs.id, jobId),
+    and(
+      eq(submissionJobs.id, jobId),
+      eq(submissionJobs.kind, "upgrade"),
+      sql`(${submissionJobs.domain_id} IS NULL OR ${submissionJobs.domain_id} = ${DEFAULT_DOMAIN_ID})`,
+    ),
   ).limit(1);
   if (!job) return null;
   if (!isAdmin && job.actor_id !== actorId) {

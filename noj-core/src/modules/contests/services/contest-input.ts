@@ -113,6 +113,8 @@ export function normalizeTimes(
   };
 }
 
+const PG_INT4_MAX = 2_147_483_647;
+
 export function normalizeRankingPolicy(input: {
   start_time: string;
   end_time: string;
@@ -131,17 +133,24 @@ export function normalizeRankingPolicy(input: {
     );
   }
   const duration = input.freeze_duration_seconds ?? 0;
-  if (!Number.isInteger(duration) || duration < 0) {
+  if (!Number.isInteger(duration) || duration < 0 || duration > PG_INT4_MAX) {
     throw new BadRequestError("封榜时长必须为非负整数秒");
   }
   const start = Date.parse(input.start_time);
   const end = Date.parse(input.end_time);
   const rawExplicit = input.freeze_start_time ?? null;
-  // 规范化封榜时间：迁移 0083 的形态 CHECK 也约束 freeze_start_time，
-  // 原样落库会因非规范形态（如 +08:00）被约束拒绝（2026-09-14 评审 C1）
-  const explicit = rawExplicit === null
-    ? null
-    : normalizeContestTime(rawExplicit);
+  if (rawExplicit !== null && typeof rawExplicit !== "string") {
+    throw new BadRequestError("freeze_start_time 必须为有效时间字符串");
+  }
+  // 规范化封榜时间前先校验合法性，避免非法字符串触发 RangeError → 500
+  let explicit: string | null = null;
+  if (rawExplicit !== null) {
+    const parsedExplicit = Date.parse(rawExplicit);
+    if (Number.isNaN(parsedExplicit)) {
+      throw new BadRequestError("freeze_start_time 必须位于竞赛开始与结束之间");
+    }
+    explicit = normalizeContestTime(rawExplicit);
+  }
   if (explicit !== null) {
     const freezeStart = Date.parse(explicit);
     if (
@@ -177,7 +186,7 @@ export function normalizeProblems(
   _type: ContestType,
   values: ContestProblemInput[],
 ): ContestProblemInput[] {
-  if (values.length === 0) {
+  if (!Array.isArray(values) || values.length === 0) {
     throw new BadRequestError("竞赛至少需要一道题目");
   }
 
@@ -186,17 +195,27 @@ export function normalizeProblems(
   const sortOrders = new Set<number>();
 
   return values.map((value) => {
+    if (
+      !value || typeof value !== "object" ||
+      typeof value.problem_id !== "string" || typeof value.label !== "string"
+    ) {
+      throw new BadRequestError("竞赛题目 ID 和标签不能为空");
+    }
     const problemId = value.problem_id.trim();
     const label = value.label.trim();
     if (!problemId || !label) {
       throw new BadRequestError("竞赛题目 ID 和标签不能为空");
     }
-    if (!Number.isInteger(value.sort_order) || value.sort_order < 0) {
+    if (
+      !Number.isInteger(value.sort_order) || value.sort_order < 0 ||
+      value.sort_order > PG_INT4_MAX
+    ) {
       throw new BadRequestError("竞赛题目 sort_order 必须为非负整数");
     }
     if (
       value.score === undefined || value.score === null ||
-      !Number.isInteger(value.score) || value.score < 0
+      !Number.isInteger(value.score) || value.score < 0 ||
+      value.score > PG_INT4_MAX
     ) {
       throw new BadRequestError("竞赛题目 score 必须为非负整数");
     }

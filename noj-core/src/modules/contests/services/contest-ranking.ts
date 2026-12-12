@@ -33,6 +33,9 @@ export async function publishContestRankingSnapshot(
 ): Promise<
   { id: string; version: number; rows: KaggleRankingRow[]; created_at: string }
 > {
+  if (typeof note !== "string") {
+    throw new BadRequestError("发布备注必须是字符串");
+  }
   const db = options.executor ?? getDb();
   const created_at = new Date().toISOString();
   const id = crypto.randomUUID();
@@ -508,7 +511,7 @@ export async function getKaggleRanking(
       SELECT
         ps.user_id,
         ps.registered_at,
-        SUM(ps.best_score)::int AS total_score,
+        SUM(ps.best_score)::bigint AS total_score,
         CASE
           WHEN SUM(ps.best_score) > 0 THEN
             MAX(ps.last_best_at) FILTER (WHERE ps.best_score > 0)
@@ -650,12 +653,19 @@ export async function getContestRankingView(
   isAdmin = false,
   viewerId?: string,
   executor: Executor = getDb(),
+  options: { registeredOverride?: boolean } = {},
 ): Promise<ContestRankingResult> {
   const contest = await getContest(contestId, viewerId, executor);
   if (contest.type !== type) {
     throw new BadRequestError("排名类型与竞赛赛制不一致");
   }
+  const isRegistered = options.registeredOverride !== undefined
+    ? options.registeredOverride
+    : contest.is_registered === true;
   const window = getContestFreezeWindow(contest);
+  if (!isAdmin && contest.status === "pending") {
+    throw new ForbiddenError("竞赛尚未开始，榜单暂不可见");
+  }
   if (!isAdmin && contest.type === "oi" && contest.status === "running") {
     throw new NotFoundError("OI 赛时成绩榜不可见");
   }
@@ -665,7 +675,7 @@ export async function getContestRankingView(
     contest.ranking_visibility,
     isAdmin,
     viewerId,
-    contest.is_registered === true,
+    isRegistered,
   );
 
   if (isAdmin) {
@@ -706,7 +716,7 @@ export async function getContestRankingView(
   if (contest.status === "running" && !viewerId) {
     throw new UnauthorizedError("竞赛进行期间需登录查看排名");
   }
-  if (contest.status === "running" && contest.is_registered !== true) {
+  if (contest.status === "running" && !isRegistered) {
     throw new ForbiddenError("仅参赛者可查看进行中的排名");
   }
 

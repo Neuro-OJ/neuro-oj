@@ -81,7 +81,7 @@ export async function resolveDomainJobContexts(
   if (sources.length) {
     await executor.select({ id: problems.id }).from(problems).where(
       inArray(problems.id, sources.map((source) => source.id)),
-    ).orderBy(asc(problems.id)).for("share");
+    ).orderBy(asc(problems.id)).for(policyWrite ? "update" : "share");
   }
   const bindings = problemIds.length
     ? await executor.select({ id: domainProblemBindings.id }).from(
@@ -92,7 +92,9 @@ export async function resolveDomainJobContexts(
           eq(domainProblemBindings.domain_id, access.domain.id),
           inArray(domainProblemBindings.problem_id, problemIds),
         ),
-      ).orderBy(asc(domainProblemBindings.id)).for("share")
+      ).orderBy(asc(domainProblemBindings.id)).for(
+        policyWrite ? "update" : "share",
+      )
     : [];
   const contexts = new Map<string, DomainJobContext>();
   for (const source of sources) {

@@ -6,8 +6,10 @@ import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../../../shared/db/connection.ts";
 import {
   contestParticipants,
+  contestProblems,
   contests,
   domainMemberships,
+  problems,
   users,
 } from "../../../shared/db/schema.ts";
 import {
@@ -150,8 +152,13 @@ export async function createDomainContest(
       lock: "share",
     });
     assertWorkspacePermission(workspace.context, "contest:create");
-    if (!Array.isArray(input.problems) || !input.problems.length) {
-      throw new BadRequestError("比赛至少需要一道题目");
+    if (
+      !Array.isArray(input.problems) || !input.problems.length ||
+      input.problems.some((item) =>
+        !item || typeof item !== "object" || typeof item.problem_id !== "string"
+      )
+    ) {
+      throw new BadRequestError("比赛至少需要一道合法题目");
     }
     const selected = await resolveDomainContestProblems(
       tx,
@@ -213,6 +220,16 @@ export async function updateDomainContest(
       );
     }
     const type = input.type ?? access.contest.type as ContestType;
+    if (input.problems !== undefined) {
+      if (
+        !Array.isArray(input.problems) ||
+        input.problems.some((p) =>
+          !p || typeof p !== "object" || typeof p.problem_id !== "string"
+        )
+      ) {
+        throw new BadRequestError("竞赛题目列表格式非法");
+      }
+    }
     const selected = input.problems
       ? await resolveDomainContestProblems(
         tx,
@@ -221,6 +238,25 @@ export async function updateDomainContest(
         type,
       )
       : null;
+    // 遵循 Handbook §5.1 锁序：domains → problems（升序）→ contests。
+    // 必须在锁定 contests FOR UPDATE 之前先按 ID 升序锁定既有与新增题目，
+    // 避免与 updateContest 内部的 problems FOR SHARE 或策略变更事务产生 AB-BA 死锁（40P01）。
+    const previousProblems = await tx.select({
+      problem_id: contestProblems.problem_id,
+    }).from(contestProblems).where(
+      eq(contestProblems.contest_id, access.contest.id),
+    );
+    const hostProblemIds = [
+      ...new Set([
+        ...previousProblems.map((row) => row.problem_id),
+        ...(input.problems ?? []).map((row) => row.problem_id.trim()),
+      ]),
+    ].filter(Boolean).sort();
+    if (hostProblemIds.length) {
+      await tx.select({ id: problems.id }).from(problems).where(
+        inArray(problems.id, hostProblemIds),
+      ).orderBy(problems.id).for("share");
+    }
     const [current] = await tx.select().from(contests).where(
       eq(contests.id, access.contest.id),
     ).for("update");

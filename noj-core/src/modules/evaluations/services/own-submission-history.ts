@@ -260,8 +260,9 @@ async function readHistory(
     .platformAdmin} OR ${!!options
     .canManageContests} OR (${!!options
     .canManageOwnContests} AND contest.created_by=${actorId}))`;
-  const viewerIsContestParticipant =
-    sql`EXISTS(SELECT 1 FROM contest_participants cp
+  const viewerIsContestParticipant = options.isDomainMember === false
+    ? sql`FALSE`
+    : sql`EXISTS(SELECT 1 FROM contest_participants cp
    WHERE cp.contest_id=contest.id AND cp.user_id=${actorId})`;
   // 未结束竞赛中，他人提交不得对非参赛者/非组织者暴露（防保密赛题标题、题号与作答动态泄露）。
   const contestRowVisible =

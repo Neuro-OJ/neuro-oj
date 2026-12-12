@@ -31,20 +31,30 @@ export async function projectContestSubmissionReads<
     inArray(contests.id, ids),
   );
   const now = Date.now();
-  const runningContests = contestRows.filter((c) =>
-    Date.parse(c.start_time) <= now && now < Date.parse(c.end_time)
-  );
-  // 全部关联比赛均已结束或未开始：无需再查参赛关系、域和工作空间权限。
-  if (runningContests.length === 0) return [...rows];
+  const isRunning = (c: typeof contestRows[number]) =>
+    Date.parse(c.start_time) <= now && now < Date.parse(c.end_time);
+  const runningContests = contestRows.filter(isRunning);
+  const hasEndedOwnerRow = viewerId !== null &&
+    rows.some((row) =>
+      row.contest_id !== null && row.user_id === viewerId &&
+      contestRows.some((c) => c.id === row.contest_id && !isRunning(c))
+    );
+  // 若既无进行中比赛，也无查看者本人已结束比赛提交，则无需查询参赛关系与域权限。
+  if (runningContests.length === 0 && !hasEndedOwnerRow) return [...rows];
 
+  const relevantContests = contestRows.filter((c) =>
+    isRunning(c) ||
+    (viewerId !== null &&
+      rows.some((r) => r.contest_id === c.id && r.user_id === viewerId))
+  );
   const runningIds = runningContests.map((c) => c.id);
   const domainIds = [
     ...new Set(
-      runningContests.flatMap((c) => c.domain_id ? [c.domain_id] : []),
+      relevantContests.flatMap((c) => c.domain_id ? [c.domain_id] : []),
     ),
   ];
   const [memberships, domainRows] = await Promise.all([
-    viewerId
+    viewerId && runningIds.length
       ? db.select({ id: contestParticipants.contest_id })
         .from(contestParticipants).where(
           and(
@@ -59,7 +69,7 @@ export async function projectContestSubmissionReads<
       : Promise.resolve([]),
   ]);
   const joined = new Set(memberships.map((r) => r.id));
-  const byId = new Map(runningContests.map((c) => [c.id, c]));
+  const byId = new Map(relevantContests.map((c) => [c.id, c]));
   const workspaces = new Map(
     await Promise.all(
       domainRows.map(async (domain) =>
@@ -70,8 +80,22 @@ export async function projectContestSubmissionReads<
   return rows.map((row) => {
     const contest = row.contest_id ? byId.get(row.contest_id) : null;
     if (!contest) return row;
-    const running = true;
-    if (contest.type === "kaggle" && row.user_id === viewerId) {
+    const running = isRunning(contest);
+    const organizer = contest.domain_id
+      ? (() => {
+        const workspace = workspaces.get(contest.domain_id!);
+        return !!workspace &&
+          (workspace.platformAdmin ||
+            workspace.context.domainPermissions.has("contest:manage") ||
+            viewerId === contest.created_by &&
+              workspace.context.domainPermissions.has(
+                "contest:manage_own",
+              ));
+      })()
+      : viewerId !== null && contest.created_by === viewerId;
+    // 已结束比赛只对提交者本人（非组织者）做竞赛投影，剥离隐藏用例与原始评测输出；
+    // 赛后列表等非提交者读路径维持公开元信息。
+    if (!running && (organizer || row.user_id !== viewerId)) {
       return row;
     }
     return applySubmissionProjection(
@@ -82,19 +106,8 @@ export async function projectContestSubmissionReads<
         isOwner: row.user_id === viewerId,
         contest: {
           running,
-          participant: joined.has(contest.id),
-          organizer: contest.domain_id
-            ? (() => {
-              const workspace = workspaces.get(contest.domain_id!);
-              return !!workspace &&
-                (workspace.platformAdmin ||
-                  workspace.context.domainPermissions.has("contest:manage") ||
-                  viewerId === contest.created_by &&
-                    workspace.context.domainPermissions.has(
-                      "contest:manage_own",
-                    ));
-            })()
-            : viewerId !== null && contest.created_by === viewerId,
+          participant: running ? joined.has(contest.id) : true,
+          organizer,
           type: contest.type as ContestType,
         },
       },

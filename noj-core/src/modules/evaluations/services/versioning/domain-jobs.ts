@@ -181,6 +181,35 @@ export async function acceptDomainSubmissionJob(
           "POLICY_REASON_REQUIRED",
         );
       }
+      if (typeof change.problem_id !== "string" || !change.problem_id.trim()) {
+        throw new AppError("策略变更缺少题目 ID", 400, "INVALID_POLICY_CHANGE");
+      }
+      if (
+        change.contest_id !== undefined && change.contest_id !== null &&
+        typeof change.contest_id !== "string"
+      ) {
+        throw new AppError(
+          "策略变更竞赛 ID 非法",
+          400,
+          "INVALID_POLICY_CHANGE",
+        );
+      }
+      if (!Number.isInteger(change.expected_revision)) {
+        throw new AppError(
+          "策略变更必须给出预期 revision",
+          400,
+          "POLICY_CHANGE_REVISION_REQUIRED",
+        );
+      }
+      if (
+        !change.policy || typeof change.policy !== "object" ||
+        !["any", "exact"].includes(change.policy.mode) ||
+        (change.policy.mode === "exact" &&
+          (typeof change.policy.version_id !== "string" ||
+            !change.policy.version_id.trim()))
+      ) {
+        throw new AppError("策略配置非法", 400, "INVALID_POLICY");
+      }
     }
   } else {
     if (
@@ -388,31 +417,65 @@ export async function acceptDomainSubmissionJob(
             skipped_reason: reason,
           });
         }}
-      for (const change of changes) {
-        const ref = current.contexts.get(change.problem_id)!.reference;
-        if (change.contest_id) {
-          const { setContestProblemEffectiveVersionPolicy } = await import(
-            "./effective-policy.ts"
-          );
-          await setContestProblemEffectiveVersionPolicy(
-            change.contest_id,
-            change.problem_id,
-            {
-              policy: change.policy,
-              expectedRevision: change.expected_revision,
+      if (changes.length > 0) {
+        const {
+          lockEffectivePolicyHosts,
+          setContestProblemEffectiveVersionPolicy,
+        } = await import("./effective-policy.ts");
+        const orderedChanges = [...changes].sort((a, b) =>
+          a.problem_id.localeCompare(b.problem_id) ||
+          (a.contest_id ?? "").localeCompare(b.contest_id ?? "")
+        );
+        const contestIds = [
+          ...new Set(
+            orderedChanges.flatMap((change) =>
+              change.contest_id ? [change.contest_id] : []
+            ),
+          ),
+        ].sort();
+        for (const contestId of contestIds) {
+          await loadDomainContest(slug, contestId, actorId, {
+            executor: tx,
+            write: true,
+            manage: true,
+          });
+        }
+        await lockEffectivePolicyHosts(tx, {
+          problemIds: orderedChanges.map((change) => change.problem_id),
+          contestIds,
+        });
+        for (const change of orderedChanges) {
+          const ref = current.contexts.get(change.problem_id)?.reference;
+          if (!ref) {
+            throw new AppError(
+              `策略变更作用于任务范围之外的题目：${change.problem_id}`,
+              400,
+              "POLICY_CHANGE_OUT_OF_SCOPE",
+            );
+          }
+          if (change.contest_id) {
+            await setContestProblemEffectiveVersionPolicy(
+              change.contest_id,
+              change.problem_id,
+              {
+                policy: change.policy,
+                expectedRevision: change.expected_revision,
+                actorId,
+              },
+              tx,
+            );
+          } else {
+            await setDomainProblemBindingPolicy(
+              slug,
+              ref,
               actorId,
-            },
-            tx,
-          );
-        } else {await setDomainProblemBindingPolicy(
-            slug,
-            ref,
-            actorId,
-            change.expected_revision,
-            change.policy,
-            change.reason,
-            tx,
-          );}
+              change.expected_revision,
+              change.policy,
+              change.reason,
+              tx,
+            );
+          }
+        }
       }
       const id = crypto.randomUUID(),
         now = new Date().toISOString(),
