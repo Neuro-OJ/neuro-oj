@@ -416,7 +416,11 @@ function checkLimitResult(result: string, counters: CounterSpec[]): void {
     if (counter && detail.code === "limit_exceeded") {
       const parts = counter.key.split(":");
       throw new QuotaLimitError({
-        scope: ["attempt", "sub"].includes(parts[3]) ? "evaluation" : parts[3],
+        scope: parts[1] === "global"
+          ? "global"
+          : ["attempt", "sub"].includes(parts[3])
+          ? "evaluation"
+          : parts[3],
         window: parts.includes("day")
           ? "day"
           : parts.includes("month")

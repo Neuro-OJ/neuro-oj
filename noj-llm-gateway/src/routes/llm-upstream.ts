@@ -188,7 +188,6 @@ export async function handleNonStreamingResponse(
       () => undefined,
     );
   } else if (!upstreamRes.ok) {
-    inc("noj_llm_provider_errors_total");
     await call.providerSlot.release().catch(() => undefined);
   }
   const actualCost = estimateCost(
