@@ -1,5 +1,5 @@
 /** access 的域邀请事实与兑换流程。 */
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbRoot, DbTx } from "../../shared/db/executor.ts";
 import { getDb } from "../../shared/db/connection.ts";
 import {
@@ -197,7 +197,12 @@ function validateInvitationInput(input: string | DomainInvitationInput) {
   if (!["email", "general"].includes(mode)) {
     throw new BadRequestError("邀请类型非法");
   }
-  const email = mode === "email" ? config.email?.trim().toLowerCase() : null;
+  if (mode === "email" && typeof config.email !== "string") {
+    throw new BadRequestError("邀请邮箱非法");
+  }
+  const email = mode === "email"
+    ? (config.email as string).trim().toLowerCase()
+    : null;
   if (
     mode === "email" &&
     (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
@@ -214,6 +219,11 @@ function validateInvitationInput(input: string | DomainInvitationInput) {
     throw new BadRequestError(
       "指定邮箱邀请仅限一人使用；一次性链接请用通用邀请 + 1 次",
     );
+  }
+  if (
+    config.expires_at !== undefined && typeof config.expires_at !== "string"
+  ) {
+    throw new BadRequestError("邀请到期时间须晚于当前时间");
   }
   const expiry = config.expires_at === undefined
     ? Date.now() + 7 * 86400000
@@ -274,7 +284,7 @@ export async function createDomainInvitationTx(
             and(
               eq(domainMemberships.domain_id, domain.id),
               eq(domainMemberships.status, "active"),
-              eq(users.email, config.email),
+              sql`lower(${users.email}) = ${config.email}`,
             ),
           )
         : [];
@@ -350,16 +360,24 @@ export async function loadInvitationAccountAuthorityTx(
   | null
 > {
   const credential = await credentialWhere(token);
+  // 与 consumeDomainInvitationTx 保持一致的锁顺序：先无锁取 domain_id，
+  // 再按 domains FOR UPDATE → domain_invitations FOR UPDATE 加锁，杜绝 AB/BA 死锁。
+  const [found] = await tx.select({ domain_id: domainInvitations.domain_id })
+    .from(domainInvitations).where(and(
+      credential,
+      isNull(domainInvitations.revoked_at),
+    ));
+  if (!found) return null;
+  const [domain] = await tx.select().from(domains).where(and(
+    eq(domains.id, found.domain_id),
+    eq(domains.status, "active"),
+  )).for("update");
+  if (!domain) return null;
   const [invite] = await tx.select().from(domainInvitations).where(and(
     credential,
     isNull(domainInvitations.revoked_at),
   )).for("update");
   if (!invite) return null;
-  const [domain] = await tx.select().from(domains).where(and(
-    eq(domains.id, invite.domain_id),
-    eq(domains.status, "active"),
-  )).for("update");
-  if (!domain) return null;
   if (
     Date.parse(invite.expires_at) <= Date.now() ||
     invite.max_uses !== null && invite.used_count >= invite.max_uses

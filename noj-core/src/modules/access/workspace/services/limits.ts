@@ -87,10 +87,11 @@ export async function updateDomainLimits(
         current.caps[key] !== null && input[key] !== null &&
         input[key]! > current.caps[key]!
       ) throw new ForbiddenError(`${key} 超过实例上限`, "DOMAIN_LIMIT_CAP");
-      if (
-        !platformAdmin && current.effective[key] !== null &&
-        (desired[key] === null || desired[key]! > current.effective[key]!)
-      ) {
+      const raisesConfigured = current.configured[key] !== null &&
+        (input[key] === null || input[key]! > current.configured[key]!);
+      const raisesEffective = current.effective[key] !== null &&
+        (desired[key] === null || desired[key]! > current.effective[key]!);
+      if (!platformAdmin && (raisesConfigured || raisesEffective)) {
         throw new ForbiddenError(
           "提高域额度需要平台管理员",
           "DOMAIN_LIMIT_INCREASE_RESTRICTED",
