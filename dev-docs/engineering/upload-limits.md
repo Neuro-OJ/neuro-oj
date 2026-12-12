@@ -11,7 +11,7 @@
 | --- | --- | --- | --- | --- |
 | `POST /api/v1/domains/:slug/problems/import-bundle` | 128m | `MAX_SUPPORT_PACKAGE_SIZE` = 128 MiB | `parseBody()` 整包内存解析（fflate 不落盘） | ✅ 读体前 `problem:import` + `Content-Length` 预检 |
 | `POST /api/v1/domains/:slug/problems/:reference/import-bundle` | 128m | 同上 | 同上 | ✅ 同上 |
-| `POST /api/v1/domains/:slug/problems/:reference/files/save` | 128m | 同上 | `parseBody({all:true})` | ✅ 读体前草稿授权 |
+| `POST /api/v1/domains/:slug/problems/:reference/oi/save` | 128m | 同上 | `parseBody({all:true})` | ✅ 读体前草稿授权 |
 | `POST /api/v1/domains/:slug/problems/:reference/support-package` | 128m | 同上 | 同上 | ✅ 读体前草稿授权 |
 | `POST /api/v1/domains/:slug/submissions`（multipart artifact） | 2048m | `getArtifactHardLimit()`，默认 2 GiB（`NOJ_ARTIFACT_MAX_SIZE_MB`） | **流式**（busboy → 分片写对象存储） | ⚠️ 参考需从 multipart 读取，限流/受理在读流之后 |
 | `POST /api/v1/domains/:slug/contests/:id/problems/:label/submissions`（multipart） | 2048m | 同上 | 流式 | ✅ 参考来自路径，可在读流前解析 |

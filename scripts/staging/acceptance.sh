@@ -206,7 +206,7 @@ build_images() {
         "$IMAGE_REGISTRY/$image:latest"
     fi
   done <<'EOF'
-noj-core|noj-core|noj-core/Dockerfile
+noj-server|noj-core|noj-core/Dockerfile
 noj-ui|noj-ui|noj-ui/Dockerfile
 noj-judge|noj-judge|noj-judge/Dockerfile
 noj-llm-gateway|noj-llm-gateway|noj-llm-gateway/Dockerfile
@@ -246,11 +246,13 @@ verify_edge() {
   admin_password="$(resolve_admin_password)"
   [[ -n "$admin_email" && -n "$admin_password" ]] || die "缺少 staging 管理员凭据（STAGING_ADMIN_EMAIL/STAGING_ADMIN_PASSWORD）"
 
+  local login_payload
+  login_payload="$(deno eval 'console.log(JSON.stringify({ login: Deno.args[0], password: Deno.args[1] }))' "$admin_email" "$admin_password")"
   headers="$(mktemp)"
   login_status="$(curl --fail --silent --show-error \
     --dump-header "$headers" --output /dev/null --write-out '%{http_code}' \
     --header 'Content-Type: application/json' \
-    --data "$(printf '{\"login\":\"%s\",\"password\":\"%s\"}' "$admin_email" "$admin_password")" \
+    --data "$login_payload" \
     "$BASE_URL/api/v1/auth/login")" || die "管理员登录请求失败"
   [[ "$login_status" == "200" ]] || die "管理员登录返回 HTTP $login_status"
   grep -qi 'Set-Cookie:.*noj:token=' "$headers" || die "登录响应缺少 noj:token Cookie"
