@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import {
   AppError,
   BadRequestError,
@@ -6,7 +6,11 @@ import {
   NotFoundError,
 } from "../../shared/base/errors.ts";
 import { getDb } from "../../shared/db/connection.ts";
-import { trainingProblems, trainings } from "../../shared/db/schema.ts";
+import {
+  assignments,
+  trainingProblems,
+  trainings,
+} from "../../shared/db/schema.ts";
 import { generatePublicId } from "../../shared/security/public-id.ts";
 import {
   assertWorkspacePermission,
@@ -151,7 +155,27 @@ export async function deleteDomainTraining(
     )).for("update");
     if (!training) throw new NotFoundError("题单不在此域");
     assertWorkspacePermission(workspace.context, "training:delete_any");
-    // 题单按 trainings.domain_id 归属，不再有跨域引用需要保护。
+    // 仍处于草稿态的作业在发布时依赖 source_training_id 展开题目，需先解除或删除草稿作业；
+    // 已发布/已归档作业已固化 assignment_items，删除题单时将其来源引用置空，避免触发外键 500。
+    const [draftRef] = await tx.select({ id: assignments.id })
+      .from(assignments)
+      .where(and(
+        eq(assignments.source_training_id, trainingId),
+        eq(assignments.state, "draft"),
+      ))
+      .limit(1);
+    if (draftRef) {
+      throw new ConflictError(
+        "存在引用此题单的草稿作业，请先修改或删除相关作业后再删除题单",
+        "TRAINING_IN_USE",
+      );
+    }
+    await tx.update(assignments)
+      .set({ source_training_id: null })
+      .where(and(
+        eq(assignments.source_training_id, trainingId),
+        ne(assignments.state, "draft"),
+      ));
     await tx.delete(trainingProblems).where(
       eq(trainingProblems.training_id, trainingId),
     );

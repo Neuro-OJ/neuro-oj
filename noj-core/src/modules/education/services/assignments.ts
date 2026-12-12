@@ -196,6 +196,24 @@ export async function assignmentProblem(
   return await resolveDomainProblemInWorkspace(access, ref, { executor });
 }
 
+async function resolveTrainingSourceId(
+  executor: Executor,
+  access: Awaited<ReturnType<typeof loadClassroom>>,
+  input: AssignmentDraftInput,
+): Promise<string | null> {
+  if (!input.training) return null;
+  const preview = await readDomainTraining(
+    access.domain.slug,
+    input.training.id,
+    access.context.actorId,
+    executor,
+  );
+  if (!preview.items.length || preview.items.length > 200) {
+    throw new BadRequestError("作业题单需要 1–200 道题");
+  }
+  return preview.id;
+}
+
 async function replaceItems(
   executor: Executor,
   assignment: typeof assignments.$inferSelect,
@@ -203,17 +221,6 @@ async function replaceItems(
   input: AssignmentDraftInput,
 ) {
   const rows: Array<typeof assignmentItems.$inferInsert> = [];
-  if (input.training) {
-    const preview = await readDomainTraining(
-      access.domain.slug,
-      input.training.id,
-      access.context.actorId,
-      executor,
-    );
-    if (!preview.items.length || preview.items.length > 200) {
-      throw new BadRequestError("作业题单需要 1–200 道题");
-    }
-  }
   for (const [sort_order, item] of (input.items ?? []).entries()) {
     const resource = await assignmentProblem(
       executor,
@@ -274,12 +281,14 @@ export async function insertAssignmentDraft(
     access.classroom.id,
     values.target_student_ids,
   );
+  const resolvedTrainingId = await resolveTrainingSourceId(tx, access, input);
   const now = new Date().toISOString();
   const [assignment] = await tx.insert(assignments).values({
     id: crypto.randomUUID(),
     domain_id: access.domain.id,
     classroom_id: access.classroom.id,
     ...values,
+    source_training_id: resolvedTrainingId,
     source_assignment_id: sourceAssignmentId,
     source_contest_id: sourceContestId,
     created_by: actorId,
@@ -328,9 +337,11 @@ export async function updateAssignment(
       access.classroom.id,
       values.target_student_ids,
     );
+    const resolvedTrainingId = await resolveTrainingSourceId(tx, access, input);
     await replaceItems(tx, access.assignment, access, input);
     const [updated] = await tx.update(assignments).set({
       ...values,
+      source_training_id: resolvedTrainingId,
       revision: access.assignment.revision + 1,
       updated_at: new Date().toISOString(),
     }).where(eq(assignments.id, id)).returning();
