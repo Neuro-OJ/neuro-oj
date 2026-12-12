@@ -164,3 +164,20 @@ Deno.test("赛制配置：允许题型和 ACM 可配置罚时", () => {
   assertEquals(isValidContestConfig("acm", { penalty_minutes: -1 }), false);
   assertEquals(isValidContestConfig("oi", { penalty_minutes: 20 }), false);
 });
+
+Deno.test("Kaggle 排名：同分时按 last_improvement_at 升序且无记录（null）排在后（NULLS LAST）", () => {
+  const rows = scoreContest({
+    type: "kaggle",
+    start_time: start,
+    end_time: end,
+    participants: ["a-nosub", "b-zero"],
+    problems: [{ id: "p", kind: "ai", max_score: 10000 }],
+    submissions: [
+      submission(1, 0, { user_id: "b-zero" }),
+    ],
+  });
+  assertEquals(
+    rows.map((r) => [r.user_id, r.total_score, r.rank]),
+    [["b-zero", 0, 1], ["a-nosub", 0, 2]],
+  );
+});

@@ -267,15 +267,6 @@ export async function createUploadedSubmission(
     throw new NotFoundError("域题目引用与内部身份不一致");
   }
 
-  // 比赛内每道题提交次数上限（含 error 计数）
-  if (resolvedContestId) {
-    await assertContestSubmissionLimit(
-      resolvedContestId,
-      userId,
-      input.problem_id,
-    );
-  }
-
   // 读取最新题目配置（快照读，避免无事务包裹导致单语句 FOR UPDATE 锁即刻释放的伪锁缺陷）
   const lockedRows = domainExecution ? [domainExecution.problem] : await db
     .select()
@@ -394,6 +385,14 @@ export async function createUploadedSubmission(
   const uploadDomainId = domainExecution?.domain.id ??
     (await resolveDefaultExecutionContext(input.problem_id, userId, db))
       .domain_id;
+  if (resolvedContestId) {
+    await assertContestSubmissionLimit(
+      resolvedContestId,
+      userId,
+      input.problem_id,
+      id,
+    );
+  }
   await consumeDomainSubmissionQuota(uploadDomainId, userId, id);
   const reservation = await reserveDomainStorageUpload({
     domainId: uploadDomainId,

@@ -183,12 +183,13 @@ export function parseMarkdownFrontmatter(text: string): {
 
 /** 判断相对路径是否属于禁止进入题目包的参考解答条目（`submission*` / `submissions/`）。 */
 export function isForbiddenSubmissionEntry(entryPath: string): boolean {
-  const normalized = entryPath.replace(/\\/g, "/").replace(/^\.\//, "");
-  const trimmed = normalized.replace(/\/+$/, "");
-  if (!trimmed) return false;
-  const parts = trimmed.split("/");
-  const first = parts[0] ?? "";
-  const base = parts[parts.length - 1] ?? "";
+  const normalized = entryPath.replace(/\\/g, "/");
+  const parts = normalized
+    .split("/")
+    .filter((seg) => seg !== "" && seg !== ".");
+  if (parts.length === 0) return false;
+  const first = parts[0]!.toLowerCase();
+  const base = parts[parts.length - 1]!.toLowerCase();
   return first.startsWith("submission") || base.startsWith("submission");
 }
 
@@ -328,9 +329,12 @@ function parseJudgeConfig(
     const cols: Record<string, string> = {};
     for (const field of ["id_col", "label_col", "value_col"] as const) {
       const v = raw[field] ?? DEFAULT_PREDICTION_JUDGE[field];
-      if (typeof v !== "string" || !v.trim() || v.length > 64) {
+      if (
+        typeof v !== "string" || !v.trim() || v.length > 64 ||
+        /[\r\n\0]/.test(v)
+      ) {
         throw new BadRequestError(
-          `judge.${field} 必须是 1-64 字符的非空字符串`,
+          `judge.${field} 必须是 1-64 字符且不含换行/空字节的非空字符串`,
         );
       }
       cols[field] = v;
@@ -494,17 +498,31 @@ export function synthesizePredictionEvaluator(
     "configure_logging()",
     "",
     `LABELS_PATH = Path(__file__).resolve().parent / ${labels}`,
+    `ID_COL = ${idCol}`,
+    `LABEL_COL = ${labelCol}`,
+    `VALUE_COL = ${valueCol}`,
     "",
     "",
     "def main() -> None:",
     '    with LABELS_PATH.open(encoding="utf-8", newline="") as fh:',
-    `        gold = {row[${idCol}]: row[${labelCol}] for row in csv.DictReader(fh)}`,
+    "        gold = {row[ID_COL]: row[LABEL_COL] for row in csv.DictReader(fh)}",
     "    if not gold:",
     `        raise RuntimeError(f"{LABELS_PATH.name} 为空，无法评分")`,
     "    try:",
     "        preds = load_predictions()",
-    `        if ${valueCol} not in preds.columns:`,
-    `            raise ValueError(f"缺少 ${spec.value_col} 列（实际列：{preds.columns}）")`,
+    "        if VALUE_COL not in preds.columns:",
+    '            raise ValueError(f"缺少 {VALUE_COL!r} 列（实际列：{preds.columns}）")',
+    '        if ID_COL != "id" and ID_COL not in preds.columns:',
+    '            raise ValueError(f"缺少 {ID_COL!r} 列（实际列：{preds.columns}）")',
+    '        if ID_COL != "id" or VALUE_COL != "value":',
+    "            preds.rows = [",
+    "                {",
+    "                    **row,",
+    '                    **({"id": row[ID_COL]} if ID_COL != "id" else {}),',
+    '                    **({"value": row[VALUE_COL]} if VALUE_COL != "value" else {}),',
+    "                }",
+    "                for row in preds.rows",
+    "            ]",
     "        assert_id_alignment(preds, list(gold.keys()))",
     "    except (ValueError, UnicodeDecodeError) as exc:",
     '        print(f"预测文件不合法: {exc}", file=sys.stderr)',

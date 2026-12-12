@@ -195,13 +195,8 @@ export async function assertContestSubmissionLimit(
     return;
   }
   const used = await redis.incr(key);
-  if (used === 1) {
-    const ttl = Math.max(
-      1,
-      Math.floor((Date.parse(contest.end_time) - Date.now()) / 1000),
-    );
-    await redis.expire(key, ttl);
-  }
+  // 每次递增均刷新至当前竞赛截止时间，防止延长 end_time 后旧 TTL 提前失效导致额度重置
+  await redis.expire(key, ttl);
   if (used > limit) {
     throw new RateLimitedError("提交次数已达上限");
   }

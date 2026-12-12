@@ -626,4 +626,10 @@ Deno.test("contest-replay: 正式成绩多版本切换解析、门控与路由",
     "/api/v1/domains/main/contests/contest-1/final-ranking?version=0",
   );
   assertEquals(badRes.status, 400);
+
+  // 超出 PostgreSQL INT4 上限的版本号必须返回 400 而非数据库 500
+  const overflowRes = await app.request(
+    "/api/v1/domains/main/contests/contest-1/final-ranking?version=2147483648",
+  );
+  assertEquals(overflowRes.status, 400);
 });

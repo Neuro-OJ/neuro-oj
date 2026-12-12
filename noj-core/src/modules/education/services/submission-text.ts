@@ -79,12 +79,20 @@ async function archiveFiles(source: TextSource) {
     );
   }
   const bytes = await storage.get(source.artifact_storage_url!);
-  return readEvaluationEntries(
+  const entries = readEvaluationEntries(
     bytes,
     true,
     undefined,
     (name, size) => size <= TEXT_BYTES && textExtension.test(name),
   );
+  // 解压后按实际字节复验 TEXT_BYTES，防止伪造 ZIP originalSize 造成单文件超大内存解码
+  const filtered: Record<string, Uint8Array> = {};
+  for (const [name, content] of Object.entries(entries)) {
+    if (content.length <= TEXT_BYTES) {
+      filtered[name] = content;
+    }
+  }
+  return filtered;
 }
 
 /** 哈希覆盖原始 UTF-8 字节，行号按编辑器换行方式计算，不迁移到新提交。 */

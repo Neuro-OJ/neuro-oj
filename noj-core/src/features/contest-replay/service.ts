@@ -49,10 +49,12 @@ export interface ContestReplayServiceDeps {
     contestId: string,
     startTime: string,
     endTime: string,
+    limit?: number,
   ) => Promise<{
     problems: ContestTimelineProblem[];
     participants: ContestTimelineParticipant[];
     submissions: RawContestTimelineSubmission[];
+    totalEvents?: number;
   }>;
 }
 
@@ -70,10 +72,12 @@ async function defaultLoadDataset(
   contestId: string,
   startTime: string,
   endTime: string,
+  limit = 2000,
 ): Promise<{
   problems: ContestTimelineProblem[];
   participants: ContestTimelineParticipant[];
   submissions: RawContestTimelineSubmission[];
+  totalEvents: number;
 }> {
   const db = getDb();
   const [participantRows, problemRows, rawSubmissions] = await Promise.all([
@@ -100,41 +104,62 @@ async function defaultLoadDataset(
       .where(eq(contestProblems.contest_id, contestId))
       .orderBy(contestProblems.sort_order),
     db.execute(sql`
-      SELECT s.id, s.user_id, s.problem_id, s.created_at AS received_at,
-        s.receipt_sequence::text AS receipt_sequence,
-        CASE WHEN formal.id IS NOT NULL THEN 'graded'
-          WHEN latest.result_kind = 'platform_error' OR latest.state = 'error' THEN 'platform_error'
-          ELSE 'pending' END AS state,
-        formal.score AS raw_score,
-        coalesce(formal.accepted, false) AS accepted,
-        coalesce(formal.details->'oi'->>'verdict', formal.result_status) AS verdict
-      FROM submissions s
-      LEFT JOIN evaluation_attempts formal ON formal.id = s.contest_effective_attempt_id
-      LEFT JOIN evaluation_attempts latest ON latest.id = coalesce(s.active_attempt_id, s.latest_attempt_id)
-      WHERE s.contest_id = ${contestId}
-        AND s.created_at >= ${startTime}
-        AND s.created_at <= ${endTime}
-      UNION ALL
-      SELECT s.id, s.user_id, s.paper_id AS problem_id, s.created_at AS received_at,
-        s.receipt_sequence::text AS receipt_sequence,
-        CASE WHEN formal.id IS NOT NULL THEN 'graded'
-          WHEN latest.result_kind = 'platform_error' OR latest.state = 'error' THEN 'platform_error'
-          ELSE 'pending' END AS state,
-        formal.score AS raw_score,
-        coalesce(formal.accepted, false) AS accepted,
-        formal.result_status AS verdict
-      FROM objective_submissions s
-      LEFT JOIN evaluation_attempts formal ON formal.id = s.contest_effective_attempt_id
-      LEFT JOIN evaluation_attempts latest ON latest.id = coalesce(s.active_attempt_id, s.latest_attempt_id)
-      WHERE s.contest_id = ${contestId}
-        AND s.created_at >= ${startTime}
-        AND s.created_at <= ${endTime}
+      WITH combined AS (
+        SELECT s.id, s.user_id, s.problem_id, s.created_at AS received_at,
+          s.receipt_sequence,
+          CASE WHEN formal.id IS NOT NULL THEN 'graded'
+            WHEN latest.result_kind = 'platform_error' OR latest.state = 'error' THEN 'platform_error'
+            ELSE 'pending' END AS state,
+          formal.score AS raw_score,
+          coalesce(formal.accepted, false) AS accepted,
+          coalesce(formal.details->'oi'->>'verdict', formal.result_status) AS verdict
+        FROM submissions s
+        INNER JOIN contest_participants cp
+          ON cp.contest_id = s.contest_id AND cp.user_id = s.user_id
+        INNER JOIN contest_problems cpr
+          ON cpr.contest_id = s.contest_id AND cpr.problem_id = s.problem_id
+        LEFT JOIN evaluation_attempts formal ON formal.id = s.contest_effective_attempt_id
+        LEFT JOIN evaluation_attempts latest ON latest.id = coalesce(s.active_attempt_id, s.latest_attempt_id)
+        WHERE s.contest_id = ${contestId}
+          AND s.created_at >= ${startTime}
+          AND s.created_at <= ${endTime}
+        UNION ALL
+        SELECT s.id, s.user_id, s.paper_id AS problem_id, s.created_at AS received_at,
+          s.receipt_sequence,
+          CASE WHEN formal.id IS NOT NULL THEN 'graded'
+            WHEN latest.result_kind = 'platform_error' OR latest.state = 'error' THEN 'platform_error'
+            ELSE 'pending' END AS state,
+          formal.score AS raw_score,
+          coalesce(formal.accepted, false) AS accepted,
+          formal.result_status AS verdict
+        FROM objective_submissions s
+        INNER JOIN contest_participants cp
+          ON cp.contest_id = s.contest_id AND cp.user_id = s.user_id
+        INNER JOIN contest_problems cpr
+          ON cpr.contest_id = s.contest_id AND cpr.problem_id = s.paper_id
+        LEFT JOIN evaluation_attempts formal ON formal.id = s.contest_effective_attempt_id
+        LEFT JOIN evaluation_attempts latest ON latest.id = coalesce(s.active_attempt_id, s.latest_attempt_id)
+        WHERE s.contest_id = ${contestId}
+          AND s.created_at >= ${startTime}
+          AND s.created_at <= ${endTime}
+      )
+      SELECT id, user_id, problem_id, received_at,
+        receipt_sequence::text AS receipt_sequence,
+        state, raw_score, accepted, verdict,
+        count(*) OVER()::int AS total_events
+      FROM combined
+      ORDER BY receipt_sequence ASC, id ASC
+      LIMIT ${limit}
     `),
   ]);
 
-  const submissions = unwrapRows<Record<string, unknown>>(
+  const rawRows = unwrapRows<Record<string, unknown>>(
     rawSubmissions as never,
-  ).map((row): RawContestTimelineSubmission => ({
+  );
+  const totalEvents = rawRows.length > 0
+    ? Number(rawRows[0].total_events ?? rawRows.length)
+    : 0;
+  const submissions = rawRows.map((row): RawContestTimelineSubmission => ({
     id: String(row.id),
     user_id: String(row.user_id),
     problem_id: String(row.problem_id),
@@ -164,6 +189,7 @@ async function defaultLoadDataset(
       max_score: item.max_score,
     })),
     submissions,
+    totalEvents,
   };
 }
 
@@ -223,6 +249,7 @@ export async function getDomainContestTimeline(
     access.contest.id,
     access.contest.start_time,
     access.contest.end_time,
+    limit,
   );
 
   if (!access.organizer && dataset.problems.length > 0) {
@@ -257,5 +284,6 @@ export async function getDomainContestTimeline(
     participants: dataset.participants,
     submissions: dataset.submissions,
     limit,
+    total_events: dataset.totalEvents,
   });
 }
