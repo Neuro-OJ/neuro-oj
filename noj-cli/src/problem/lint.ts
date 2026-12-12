@@ -155,9 +155,23 @@ export function lintBundle(files: BundleFiles): LintReport {
     });
   } else {
     const manifestFile = useFrontmatter ? "README.md" : "problem.json";
+    let manifestParsed = false;
     if (!useFrontmatter && rawManifest !== undefined) {
       try {
-        manifest = JSON.parse(rawManifest) as Record<string, unknown>;
+        const parsed: unknown = JSON.parse(rawManifest);
+        if (
+          typeof parsed !== "object" || parsed === null || Array.isArray(parsed)
+        ) {
+          findings.push({
+            level: "error",
+            rule: "must/manifest-invalid",
+            message: "problem.json 顶层必须为 JSON 对象",
+            file: "problem.json",
+          });
+        } else {
+          manifest = parsed as Record<string, unknown>;
+          manifestParsed = true;
+        }
       } catch (err) {
         findings.push({
           level: "error",
@@ -168,7 +182,7 @@ export function lintBundle(files: BundleFiles): LintReport {
       }
     }
 
-    if (useFrontmatter || Object.keys(manifest).length > 0) {
+    if (useFrontmatter || manifestParsed) {
       const entryBytes: Record<string, Uint8Array> = {};
       for (const name of files.names) {
         const text = files.texts[name];

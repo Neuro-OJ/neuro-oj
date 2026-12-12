@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects } from "@std/assert";
+import { assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { join } from "@std/path";
 import {
   parseEnvFile,
@@ -218,4 +218,29 @@ Deno.test("env-file: writeEnvFileAtomic 目标是目录时报错且不残留", a
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+Deno.test("env-file: serialize 拒绝换行注入并对含 $/# /空格的值安全加引号且可无损回读", () => {
+  assertThrows(
+    () =>
+      serializeEnvFile(
+        new Map([["KEY", "ok\nNOJ_ALLOW_INSECURE_HTTP=true"]]),
+        "",
+      ),
+    Error,
+    "换行符",
+  );
+  const secrets = new Map([
+    ["S1", "ab$cd #ef"],
+    ["S2", "a'b$c\"d\\e"],
+    ["S3", "plain_value"],
+  ]);
+  const text = serializeEnvFile(secrets, "");
+  assertEquals(text.includes("S1='ab$cd #ef'\n"), true);
+  assertEquals(text.includes('S2="a\'b\\$c\\"d\\\\e"\n'), true);
+  assertEquals(text.includes("S3=plain_value\n"), true);
+  const parsed = parseEnvFile(text);
+  assertEquals(parsed.get("S1"), "ab$cd #ef");
+  assertEquals(parsed.get("S2"), "a'b$c\"d\\e");
+  assertEquals(parsed.get("S3"), "plain_value");
 });

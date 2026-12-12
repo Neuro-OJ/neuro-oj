@@ -35,17 +35,33 @@ function normalizeLine(raw: string): string {
 }
 
 /**
- * 剥掉成对的首尾引号（单或双），只剥一层；引号不配对或长度不足 2 则原样返回。
+ * 剥掉成对的首尾引号（单或双），只剥一层；双引号内反转义 `\\` / `\"` / `\$`。
+ * 引号不配对或长度不足 2 则原样返回。
  */
 function stripQuotes(value: string): string {
   const first = value[0];
-  if (
-    (first === '"' || first === "'") && value.length >= 2 &&
-    value.endsWith(first)
-  ) {
+  if (first === "'" && value.length >= 2 && value.endsWith("'")) {
     return value.slice(1, -1);
   }
+  if (first === '"' && value.length >= 2 && value.endsWith('"')) {
+    return value.slice(1, -1).replace(/\\(["\\$])/g, "$1");
+  }
   return value;
+}
+
+/** 校验键名与值不含换行符，并对含空白/特殊字符的新值安全加引号（防注入与 Docker Compose 误展开）。 */
+function formatEnvEntry(key: string, value: string): string {
+  if (!key || /[\r\n=]/.test(key)) {
+    throw new Error(`非法环境变量键名：${JSON.stringify(key)}`);
+  }
+  if (value.includes(LF) || value.includes(CR)) {
+    throw new Error(`环境变量 ${key} 的值不得包含换行符`);
+  }
+  const needsQuote = /[\s#$"'\\]/.test(value);
+  if (!needsQuote) return `${key}=${value}`;
+  if (!value.includes("'")) return `${key}='${value}'`;
+  const escaped = value.replace(/([\\"$])/g, "\\$1");
+  return `${key}="${escaped}"`;
 }
 
 /**
@@ -103,7 +119,9 @@ export function serializeEnvFile(
       if (value !== undefined) {
         // 值未变则保留原行（引号 / 空白 / CRLF 原样），实现幂等写回。
         out.push(
-          stripQuotes(line.slice(eq + 1)) === value ? raw : key + "=" + value,
+          stripQuotes(line.slice(eq + 1)) === value
+            ? raw
+            : formatEnvEntry(key, value),
         );
         written.add(key);
         continue;
@@ -114,7 +132,7 @@ export function serializeEnvFile(
   let text = out.join(LF);
   for (const [key, value] of entries) {
     if (written.has(key)) continue;
-    text = appendLine(text, key + "=" + value);
+    text = appendLine(text, formatEnvEntry(key, value));
   }
   return text;
 }

@@ -329,6 +329,9 @@ export async function upgradeWith(
     ctx.dir,
     `.upgrade-backup-${checkpoint.run_id}`,
   );
+  const envTarget = join(ctx.dir, PROD_ENV_FILE);
+  const envBackup = join(candidateBackupDir, PROD_ENV_FILE);
+  let envBackedUp = false;
   try {
     if (stagedFilesDir !== undefined) {
       await commitCandidateFiles(
@@ -339,7 +342,13 @@ export async function upgradeWith(
       );
     }
     if (stagedEnvFile !== undefined) {
-      const envTarget = join(ctx.dir, PROD_ENV_FILE);
+      await Deno.mkdir(candidateBackupDir, { recursive: true });
+      try {
+        await Deno.copyFile(envTarget, envBackup);
+        envBackedUp = true;
+      } catch (copyErr) {
+        if (!(copyErr instanceof Deno.errors.NotFound)) throw copyErr;
+      }
       await replaceFileAtomic(stagedEnvFile, envTarget);
       await Deno.chmod(envTarget, 0o600);
     }
@@ -347,6 +356,16 @@ export async function upgradeWith(
       stagedEnvFile !== undefined;
   } catch (error) {
     let note = "；已恢复旧发布文件";
+    if (envBackedUp) {
+      try {
+        await replaceFileAtomic(envBackup, envTarget);
+        await Deno.chmod(envTarget, 0o600);
+      } catch (restoreErr) {
+        note = `；恢复旧环境文件失败：${
+          (restoreErr as Error).message
+        }（旧文件备份在 ${candidateBackupDir}）`;
+      }
+    }
     if (stagedFilesDir !== undefined) {
       try {
         await restoreCandidateFiles(
@@ -367,6 +386,18 @@ export async function upgradeWith(
     );
   }
 
+  // 提交成功后切回安装目录正式文件路径，避免后续迁移与 compose up 引用将被清理的临时 staging 文件。
+  const activeTarget = filesCommitted
+    ? {
+      ...target,
+      composeOptions: {
+        ...target.composeOptions,
+        composeFile: prepared.composeFile,
+        envFile: prepared.envFile,
+      },
+    }
+    : target;
+
   // 迁移一旦开始，失败后不得自动回退旧程序：先落盘标记再执行迁移。
   // 候选文件已提交到安装目录，暂存目录不再需要保留；清空指针避免 --recover
   // 误以为还能复用一份已被消费的暂存副本。
@@ -376,7 +407,7 @@ export async function upgradeWith(
   });
   let migrationError: string | null;
   try {
-    migrationError = await runUpdateMigrations(opts, ctx, target);
+    migrationError = await runUpdateMigrations(opts, ctx, activeTarget);
   } catch (error) {
     migrationError = (error as Error).message;
   }
@@ -386,12 +417,12 @@ export async function upgradeWith(
 
   const wait = await waitForStack(
     opts.runner,
-    target.composeOptions,
+    activeTarget.composeOptions,
     (text) => emitHuman(text, ctx.io),
   );
   if (!wait.ok) {
     let error = wait.error ?? WAIT_FAILURE_HINT;
-    const drainExitError = await drainAfterUpgrade(opts, target, ctx);
+    const drainExitError = await drainAfterUpgrade(opts, activeTarget, ctx);
     if (drainExitError !== null) {
       ctx.error(drainExitError);
       error += "\n" + drainExitError;

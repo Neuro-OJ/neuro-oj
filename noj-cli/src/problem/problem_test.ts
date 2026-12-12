@@ -78,8 +78,12 @@ Deno.test("validateSlug: 合法与非法", () => {
 });
 
 Deno.test("shouldExclude: 对齐 noj.ts 的排除规则", () => {
-  // 参考实现
+  // 参考实现（含大小写与重复 ./ 前缀防绕过）
   assertEquals(shouldExclude("submission.py"), true);
+  assertEquals(shouldExclude("Submission.py"), true);
+  assertEquals(shouldExclude("SUBMISSION.py"), true);
+  assertEquals(shouldExclude("Submissions/good.py"), true);
+  assertEquals(shouldExclude("././submissions/good.py"), true);
   assertEquals(shouldExclude("submission_secret.py"), true);
   assertEquals(shouldExclude("sub/submission.py"), true);
   // 字节码
@@ -95,6 +99,26 @@ Deno.test("shouldExclude: 对齐 noj.ts 的排除规则", () => {
   // 正常文件保留
   assertEquals(shouldExclude("evaluate.py"), false);
   assertEquals(shouldExclude("problem.json"), false);
+});
+
+Deno.test("lintBundle: 拒绝 null、数组、标量与空对象 problem.json 而不崩溃或静默跳过", () => {
+  for (const bad of ["null", "[]", "123", '"str"', "true"]) {
+    const res = lintBundle({
+      names: ["problem.json", "evaluate.py"],
+      texts: { "problem.json": bad, "evaluate.py": "print(1)" },
+    });
+    assertEquals(res.hasError, true, `problem.json=${bad} 不应通过校验`);
+    assertEquals(
+      res.findings.some((f) => f.rule === "must/manifest-invalid"),
+      true,
+      `problem.json=${bad} 应报 must/manifest-invalid`,
+    );
+  }
+  const emptyObj = lintBundle({
+    names: ["problem.json", "evaluate.py"],
+    texts: { "problem.json": "{}", "evaluate.py": "print(1)" },
+  });
+  assertEquals(emptyObj.hasError, true, "空对象 {} 不得跳过 manifest 校验");
 });
 
 Deno.test("bundleSlug 在 Windows 反斜杠路径下只取目录名", () => {

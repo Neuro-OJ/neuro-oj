@@ -90,9 +90,9 @@ export interface CommandRunner {
 
 /** 真实实现：`Deno.Command` 的 run 与 spawn。 */
 export function realRunner(): CommandRunner {
-  const decoder = new TextDecoder();
   return {
     async run(cmd, args, opts) {
+      const decoder = new TextDecoder();
       const stdin = opts?.stdin;
       const timeoutMs = opts?.timeoutMs;
       if (stdin === undefined && (timeoutMs === undefined || timeoutMs <= 0)) {
@@ -248,12 +248,13 @@ export function realRunner(): CommandRunner {
         ? null
         : opts.onStderr;
       const stderrDone = (async () => {
+        const stderrDecoder = new TextDecoder();
         const reader = child.stderr.getReader();
         let sbuf = "";
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          sbuf += decoder.decode(value, { stream: true });
+          sbuf += stderrDecoder.decode(value, { stream: true });
           let idx: number;
           while ((idx = sbuf.indexOf("\n")) !== -1) {
             const line = sbuf.slice(0, idx);
@@ -263,14 +264,16 @@ export function realRunner(): CommandRunner {
             }
           }
         }
+        sbuf += stderrDecoder.decode();
         if (sbuf.length > 0 && stderrRoute !== null) stderrRoute(sbuf);
       })();
+      const stdoutDecoder = new TextDecoder();
       let buf = "";
       const reader = child.stdout.getReader();
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        buf += decoder.decode(value, { stream: true });
+        buf += stdoutDecoder.decode(value, { stream: true });
         let idx: number;
         while ((idx = buf.indexOf("\n")) !== -1) {
           const line = buf.slice(0, idx);
@@ -279,6 +282,7 @@ export function realRunner(): CommandRunner {
           else onLine(line);
         }
       }
+      buf += stdoutDecoder.decode();
       if (buf.length > 0) onLine(buf);
       const code = (await child.status).code;
       await stderrDone;
@@ -365,11 +369,12 @@ export function realRunner(): CommandRunner {
         watchEarlyExit,
       ]);
 
+      const pipeDecoder = new TextDecoder();
       return {
         firstCode: firstStatus.code,
         secondCode: secondStatus.code,
-        firstStderr: decoder.decode(firstStderrBuf),
-        secondStderr: decoder.decode(secondStderrBuf),
+        firstStderr: pipeDecoder.decode(firstStderrBuf),
+        secondStderr: pipeDecoder.decode(secondStderrBuf),
       };
     },
   };

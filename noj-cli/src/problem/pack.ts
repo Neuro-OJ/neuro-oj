@@ -36,27 +36,24 @@ export const PACK_EXCLUDES = {
 /** 是否应把该相对路径排除出题目包。 */
 export function shouldExclude(relativePath: string): boolean {
   const normalized = relativePath.replace(/\\/g, "/");
-  const base = normalized.split("/").pop() ?? normalized;
+  const segments = normalized.split("/").filter((s) => s !== "" && s !== ".");
+  const first = segments[0] ?? "";
+  const base = segments[segments.length - 1] ?? normalized;
+  const firstLower = first.toLowerCase();
+  const baseLower = base.toLowerCase();
 
-  // submission*（参考实现）：文件名，或根级目录（如 submissions/good.py，
-  // 与 noj.ts 的 `zip -x "submission*"` 对齐；`problem test` 默认从这里取参考解答）
-  if (base.startsWith(PACK_EXCLUDES.submissionPrefix)) return true;
-  if (normalized.split("/")[0]!.startsWith(PACK_EXCLUDES.submissionPrefix)) {
-    return true;
-  }
+  // submission*（参考实现）：文件名或根级目录（忽略大小写与前导 `./`）
+  if (baseLower.startsWith(PACK_EXCLUDES.submissionPrefix)) return true;
+  if (firstLower.startsWith(PACK_EXCLUDES.submissionPrefix)) return true;
   // 根级 .agents/ / .claude/（AI 编码助手的 skill 与配置，不进题目包）
   if (
-    (PACK_EXCLUDES.assistantDirs as readonly string[]).includes(
-      normalized.split("/")[0]!,
-    ) && normalized.includes("/")
+    (PACK_EXCLUDES.assistantDirs as readonly string[]).includes(first) &&
+    segments.length > 1
   ) return true;
   // __pycache__（任意层级）
-  if (normalized.split("/").includes(PACK_EXCLUDES.pycache)) return true;
+  if (segments.includes(PACK_EXCLUDES.pycache)) return true;
   // .git
-  if (
-    normalized.startsWith(PACK_EXCLUDES.gitDir) ||
-    normalized.includes("/" + PACK_EXCLUDES.gitDir)
-  ) return true;
+  if (segments.includes(".git")) return true;
   // manifest 模板文件（脚手架产物，不应进包）
   if (base === "manifest.template.json" || base === "problem.template.json") {
     return true;
