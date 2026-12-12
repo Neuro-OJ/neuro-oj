@@ -293,3 +293,48 @@ fn partial_points_and_failure_priority_ignore_arrival_order() {
     config.scoring_version = Some(99);
     assert!(score_submission(&config, &[]).is_err());
 }
+
+#[test]
+fn cancelled_cases_never_award_min_subtask_full_score() {
+    let mut cancelled_1 = case("tests/1.in", OiStatus::Ignored);
+    cancelled_1.score = Some(0.0);
+    cancelled_1.termination_reason = Some("cancelled".to_string());
+    let mut cancelled_2 = case("tests/2.in", OiStatus::Ignored);
+    cancelled_2.score = Some(0.0);
+    cancelled_2.termination_reason = Some("cancelled".to_string());
+    let mut cancelled_3 = case("tests/3.in", OiStatus::Ignored);
+    cancelled_3.score = Some(0.0);
+    cancelled_3.termination_reason = Some("cancelled".to_string());
+
+    // 全部用例被取消：Min 子任务绝不能给满分，也不得解封依赖子任务
+    let all_cancelled = score_submission(
+        &config(),
+        &[
+            cancelled_1.clone(),
+            cancelled_2.clone(),
+            cancelled_3.clone(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(all_cancelled.status, OiStatus::Ignored);
+    assert_eq!(all_cancelled.score, 0);
+    assert_eq!(all_cancelled.subtasks[0].score, 0);
+    assert_eq!(all_cancelled.subtasks[0].status, OiStatus::Ignored);
+    assert_eq!(all_cancelled.subtasks[1].score, 0);
+    assert_eq!(all_cancelled.subtasks[1].status, OiStatus::Ignored);
+
+    // 部分通过后中途取消：不能保留 Min 子任务满分
+    let partial_cancelled = score_submission(
+        &config(),
+        &[
+            case("tests/1.in", OiStatus::Accepted),
+            cancelled_2,
+            cancelled_3,
+        ],
+    )
+    .unwrap();
+    assert_eq!(partial_cancelled.status, OiStatus::Ignored);
+    assert_eq!(partial_cancelled.score, 0);
+    assert_eq!(partial_cancelled.subtasks[0].score, 0);
+    assert_eq!(partial_cancelled.subtasks[0].status, OiStatus::Ignored);
+}

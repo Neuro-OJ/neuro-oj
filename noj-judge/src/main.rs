@@ -285,9 +285,37 @@ fn main() -> Result<()> {
 
             task_metrics.task_started();
             let handle = tokio::spawn(async move {
+                struct ActiveLeaseGuard {
+                    control: noj_judge::agent::DynamicRuntimeControl,
+                    metrics: Arc<noj_judge::metrics::JudgeMetrics>,
+                    lease_id: String,
+                    armed: bool,
+                }
+                impl ActiveLeaseGuard {
+                    fn disarm_with_result(mut self, is_error: bool) {
+                        self.armed = false;
+                        self.control.unregister_lease(&self.lease_id);
+                        self.metrics.task_finished(is_error);
+                    }
+                }
+                impl Drop for ActiveLeaseGuard {
+                    fn drop(&mut self) {
+                        if self.armed {
+                            self.control.unregister_lease(&self.lease_id);
+                            self.metrics.task_finished(true);
+                        }
+                    }
+                }
+
                 let lease_id = leased.lease_id;
                 let lease_token = leased.lease_token;
                 let task = leased.task;
+                let lease_guard = ActiveLeaseGuard {
+                    control: task_control,
+                    metrics: task_metrics.clone(),
+                    lease_id: lease_id.clone(),
+                    armed: true,
+                };
 
                 let run_context = match judge::context::RunContext::new(&task, &worker_context) {
                     Ok(ctx) => ctx,
@@ -312,8 +340,7 @@ fn main() -> Result<()> {
                                 &task_fallback_dir,
                             )
                             .await;
-                        task_control.unregister_lease(&lease_id);
-                        task_metrics.task_finished(true);
+                        lease_guard.disarm_with_result(true);
                         return;
                     }
                 };
@@ -370,11 +397,10 @@ fn main() -> Result<()> {
                     }
                 };
 
-                if cancel_flag.load(std::sync::atomic::Ordering::Relaxed)
-                    && task.task_kind.as_deref() == Some("self_test")
-                {
+                if cancel_flag.load(std::sync::atomic::Ordering::Relaxed) {
                     result.status = "cancelled".to_string();
                     result.score = 0;
+                    result.result_kind = Some("platform_error".to_string());
                 }
 
                 result.apply_protocol(&task);
@@ -384,8 +410,7 @@ fn main() -> Result<()> {
                 if !push_ok {
                     task_metrics.result_push_failed();
                 }
-                task_control.unregister_lease(&lease_id);
-                task_metrics.task_finished(result.status == "error");
+                lease_guard.disarm_with_result(result.status == "error");
             });
             tasks.push(handle);
         }

@@ -8,6 +8,7 @@
 use super::pipe::forward_frame_with_timeout;
 use super::pipe::PipeWriteOutcome;
 use super::result::{build_judge_result, MSG_INVALID_SCORE};
+use super::tracker::WaitingSide;
 use super::*;
 
 /// handle_eval_chunk 测试公共状态。
@@ -396,7 +397,7 @@ async fn test_handle_eval_chunk_still_forwards_call_frames() {
     assert!(text.contains("\"type\":\"call\""));
     assert!(!text.contains("plain text"), "普通文本不应转发");
     // call 帧已被追踪：响应可命中
-    assert!(tracker.resolve_response("x", Instant::now()));
+    assert!(tracker.resolve_response(WaitingSide::Evaluator, "x", Instant::now()));
 }
 
 #[tokio::test]
@@ -525,7 +526,7 @@ async fn test_eval_call_frame_tracked_and_forwarded() {
 
     // in-flight 已登记：响应命中可转发
     assert!(
-        tracker.resolve_response("c1", Instant::now()),
+        tracker.resolve_response(WaitingSide::Evaluator, "c1", Instant::now()),
         "c1 应被追踪"
     );
 }

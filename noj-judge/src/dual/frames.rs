@@ -96,9 +96,13 @@ pub(crate) async fn handle_eval_chunk<E: LogSink, O: LogSink>(
                         debug!("cap_reg 帧已记录（不转发）: {}", v);
                     }
                     Some(FRAME_RESULT) | Some(FRAME_ERROR) => {
-                        // capability 响应帧：命中则转发给 solution，迟到/未知丢弃
+                        // capability 响应帧：仅匹配 Solution 等待中的 capability，迟到/未知丢弃
                         if let Some(id) = v.get("id").and_then(Value::as_str) {
-                            if tracker.resolve_response(id, Instant::now()) {
+                            if tracker.resolve_response(
+                                super::tracker::WaitingSide::Solution,
+                                id,
+                                Instant::now(),
+                            ) {
                                 if forward_raw_frame(sol_input, &raw).await?
                                     == PipeWriteOutcome::PeerGone
                                 {
@@ -165,16 +169,24 @@ pub(crate) async fn handle_sol_chunk(
             }
             match frame_type(&v) {
                 Some(FRAME_CAPABILITY) => {
-                    // solution 请求 capability：查注册超时登记后原样转发 evaluator
-                    tracker.on_capability_frame(&v, Instant::now());
-                    if forward_raw_frame(eval_input, &raw).await? == PipeWriteOutcome::PeerGone {
-                        return Ok(false);
+                    // solution 请求 capability：查注册超时登记后原样转发 evaluator；超限/重复 id 丢弃
+                    if tracker.on_capability_frame(&v, Instant::now()).is_some() {
+                        if forward_raw_frame(eval_input, &raw).await? == PipeWriteOutcome::PeerGone
+                        {
+                            return Ok(false);
+                        }
+                    } else {
+                        warn!("丢弃重复或超限的 solution capability 帧");
                     }
                 }
                 Some(FRAME_RESULT) | Some(FRAME_ERROR) => {
-                    // call 响应帧（evaluator 等待）：命中则转发，迟到/未知丢弃
+                    // call 响应帧（evaluator 等待）：仅匹配 Evaluator 等待中的 call，迟到/未知丢弃
                     if let Some(id) = v.get("id").and_then(Value::as_str) {
-                        if tracker.resolve_response(id, Instant::now()) {
+                        if tracker.resolve_response(
+                            super::tracker::WaitingSide::Evaluator,
+                            id,
+                            Instant::now(),
+                        ) {
                             if forward_raw_frame(eval_input, &raw).await?
                                 == PipeWriteOutcome::PeerGone
                             {

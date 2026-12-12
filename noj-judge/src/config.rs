@@ -316,9 +316,9 @@ pub const DEFAULT_EVALUATOR_NETWORK: &str = "noj-eval-net";
 
 /// VULN-20：禁止用于评测容器的 Docker 网络模式。
 ///
-/// - `bridge`：Docker 默认桥接网络，可访问同宿主其他容器（含数据库等业务容器）；
+/// - `bridge` / `default`：Docker 默认桥接网络（`default` 是 `bridge` 别名），可访问同宿主其他容器；
 /// - `host`：与宿主共享网络栈，评测代码可直接访问宿主全部服务。
-const FORBIDDEN_EVALUATOR_NETWORK_MODES: [&str; 2] = ["bridge", "host"];
+const FORBIDDEN_EVALUATOR_NETWORK_MODES: [&str; 3] = ["bridge", "host", "default"];
 
 /// 校验 evaluator 联网网络模式（生产环境禁止 `bridge`/`host`）。
 ///
@@ -818,7 +818,7 @@ mod tests {
 
     #[test]
     fn test_validate_evaluator_network_mode_rejects_bridge_and_host() {
-        for mode in ["bridge", "host", "BRIDGE", "Host"] {
+        for mode in ["bridge", "host", "default", "BRIDGE", "Host", "DEFAULT"] {
             let err = validate_evaluator_network_mode(mode).unwrap_err();
             assert!(
                 err.contains("禁止"),

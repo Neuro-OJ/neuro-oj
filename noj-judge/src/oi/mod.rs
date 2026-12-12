@@ -520,6 +520,7 @@ pub fn score_submission(
     let mut subtasks = vec![None; config.subtasks.len()];
     let mut score = 0_i32;
     let mut status = OiStatus::Accepted;
+    let mut any_cancelled = false;
     for index in order {
         let subtask = &config.subtasks[index];
         let maximums = subtask.case_max_scores();
@@ -529,6 +530,8 @@ pub fn score_submission(
             .any(|dependency| !passed.contains(dependency.as_str()));
         let mut cases = Vec::with_capacity(subtask.cases.len());
         let mut subtask_status = OiStatus::Accepted;
+        let mut has_cancelled = false;
+        let mut has_executed_case = false;
         let mut points = if subtask.scoring == OiScoring::Min {
             subtask.score
         } else {
@@ -596,7 +599,12 @@ pub fn score_submission(
                 return Err(format!("测试点 {} 返回非法分数", case.input));
             }
             result.score = Some(earned);
+            if result.termination_reason.as_deref() == Some("cancelled") {
+                has_cancelled = true;
+                any_cancelled = true;
+            }
             if result.status != OiStatus::Ignored {
+                has_executed_case = true;
                 points = match subtask.scoring {
                     OiScoring::Min => points.min(earned),
                     OiScoring::Max => points.max(earned),
@@ -611,7 +619,7 @@ pub fn score_submission(
             }
             cases.push(result);
         }
-        if blocked {
+        if blocked || has_cancelled || !has_executed_case {
             points = 0.0;
             subtask_status = OiStatus::Ignored;
         } else if subtask_status == OiStatus::Accepted {
@@ -627,10 +635,17 @@ pub fn score_submission(
             cases,
         });
     }
+    let final_subtasks: Vec<OiSubtaskResult> = subtasks.into_iter().map(Option::unwrap).collect();
+    if any_cancelled || final_subtasks.iter().all(|s| s.status == OiStatus::Ignored) {
+        status = OiStatus::Ignored;
+        if any_cancelled {
+            score = 0;
+        }
+    }
     Ok(OiEvaluation {
         status,
         score,
-        subtasks: subtasks.into_iter().map(Option::unwrap).collect(),
+        subtasks: final_subtasks,
     })
 }
 
