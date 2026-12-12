@@ -306,6 +306,11 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
     const result = fail(from, to, upgraded.drainExitError);
     result.filesSynced = upgraded.filesCommitted === true;
     await updateCheckpoint("failed", upgraded.drainExitError);
+    // 候选文件已提交至安装目录，清理已消费的暂存副本避免残留孤儿目录/文件
+    if (upgraded.filesCommitted) {
+      await discardStagedFiles();
+      await discardStaged();
+    }
     return result;
   }
 
