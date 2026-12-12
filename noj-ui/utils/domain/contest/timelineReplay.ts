@@ -153,7 +153,10 @@ export function computeReplayStandings(
     }
     const diff = b.total_score - a.total_score;
     if (diff || timeline.type !== 'kaggle') return diff;
-    return (a.last_improvement_at ?? '').localeCompare(b.last_improvement_at ?? '');
+    if (a.last_improvement_at === b.last_improvement_at) return 0;
+    if (a.last_improvement_at === null) return 1;
+    if (b.last_improvement_at === null) return -1;
+    return a.last_improvement_at.localeCompare(b.last_improvement_at);
   };
 
   rows.sort((a, b) => compare(a, b) || a.user_id.localeCompare(b.user_id));

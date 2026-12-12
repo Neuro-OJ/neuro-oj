@@ -185,6 +185,25 @@ export function buildServerOptions(opts: ServerSanitizeOptions) {
     // KaTeX 依赖内联 style 定位分式/上下标；样式在净化**之后**由占位符回填，
     // 这里不放行 style，避免引入未清洗的 CSS。
     transformTags: {
+      input: (
+        _tagName: string,
+        attribs: Record<string, string>,
+      ): {
+        tagName: string;
+        attribs: Record<string, string>;
+      } => {
+        if ((attribs.type ?? '').toLowerCase() !== 'checkbox') {
+          return { tagName: 'span', attribs: {} };
+        }
+        return {
+          tagName: 'input',
+          attribs: {
+            type: 'checkbox',
+            disabled: '',
+            ...(attribs.checked !== undefined ? { checked: '' } : {}),
+          },
+        };
+      },
       img: (
         _tagName: string,
         attribs: Record<string, string>,
@@ -241,9 +260,9 @@ export function buildClientConfig(
     config: {
       ALLOWED_TAGS: [...SAFE_TAGS],
       ALLOWED_ATTR: Object.values(allowedAttributes).flat(),
-      // 允许相对 URL；其余必须命中 SAFE_SCHEMES（大小写不敏感的 scheme 前缀）
+      // 允许相对 URL（排除协议相对 `//host`）；其余必须命中 SAFE_SCHEMES（大小写不敏感）
       ALLOWED_URI_REGEXP: new RegExp(
-        `^(?:(?:${SAFE_SCHEMES.join('|')}):|(?![a-zA-Z][a-zA-Z0-9+.-]*:))`,
+        `^(?:(?:${SAFE_SCHEMES.join('|')}):|(?!\\/\\/)(?![a-zA-Z][a-zA-Z0-9+.-]*:))`,
         'i',
       ),
       FORBID_ATTR: ['style'],

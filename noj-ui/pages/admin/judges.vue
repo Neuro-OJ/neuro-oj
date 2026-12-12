@@ -103,6 +103,7 @@ const activeNode = ref<JudgeNodeView | null>(null);
 const showDrawer = ref(false);
 const editSlug = ref('');
 const editStatus = ref<Exclude<JudgeNodeStatus, 'pending'>>('active');
+const editStatusTouched = ref(false);
 const editMaxConcurrent = ref('');
 const editDraining = ref(false);
 const editPools = ref<OfficialJudgeImagePool[]>(['oi-native', 'ai']);
@@ -112,6 +113,7 @@ function openDrawer(node: JudgeNodeView) {
   activeNode.value = node;
   editSlug.value = node.slug;
   editStatus.value = node.status === 'pending' ? 'active' : node.status;
+  editStatusTouched.value = false;
   editMaxConcurrent.value = node.runtime_overrides.max_concurrent != null
     ? String(node.runtime_overrides.max_concurrent)
     : '';
@@ -131,12 +133,18 @@ async function saveDrawer() {
   }
   saving.value = true;
   try {
-    const maxC = editMaxConcurrent.value.trim() ? Number(editMaxConcurrent.value) : undefined;
+    const maxRaw = String(editMaxConcurrent.value ?? '').trim();
+    const maxC = maxRaw ? Number(maxRaw) : null;
+    if (maxC !== null && (!Number.isInteger(maxC) || maxC < 1)) {
+      toast.error('远程并发上限须为大于等于 1 的整数');
+      return;
+    }
+    const statusChanged = editStatusTouched.value && editStatus.value !== activeNode.value.status;
     await api.patch(`/api/v1/admin/judge-nodes/${activeNode.value.id}`, {
       slug: trimmedSlug,
-      status: editStatus.value,
+      ...(statusChanged ? { status: editStatus.value } : {}),
       runtime_overrides: {
-        ...(maxC && Number.isFinite(maxC) ? { max_concurrent: maxC } : {}),
+        max_concurrent: maxC,
         enabled_pools: editPools.value,
         draining: editDraining.value,
       },
@@ -347,6 +355,7 @@ async function copyText(text: string) {
               { label: 'disabled', value: 'disabled' },
               { label: 'revoked', value: 'revoked' },
             ]"
+            @update:model-value="editStatusTouched = true"
           />
         </div>
         <div class="flex flex-col gap-1">

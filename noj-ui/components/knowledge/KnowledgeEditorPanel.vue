@@ -7,12 +7,12 @@
  */
 import { extractApiError } from '~/utils/server/apiError';
 import {
+  type KnowledgeSelection,
   mappingStateLabel,
   normalizeSelection,
   parsePassRatioOverride,
-  selectionFromView,
   type ProblemKnowledgeView,
-  type KnowledgeSelection,
+  selectionFromView,
 } from '~/utils/domain/education/knowledge';
 
 const props = defineProps<{ problemId: string; writable: boolean }>();
@@ -27,7 +27,7 @@ const message = ref('');
 const hidden = computed(() => !props.writable || knowledge.disabled.value);
 
 const selection = ref<KnowledgeSelection>({ primary: '', secondary: [] });
-/** 及格线覆盖（百分比文本；空串 = 用空间默认，提交时转为 null）。 */
+/** 及格线覆盖（百分比文本；Nuxt UI type="number" 运行期可能转成 number，消费处用 String(...) 规整）。 */
 const passRatio = ref('');
 const initialPassRatio = computed(() => {
   const value = view.value?.difficulty?.pass_ratio_override;
@@ -38,7 +38,7 @@ const dirty = computed(() => {
   const initial = selectionFromView(view.value);
   return current.primary !== initial.primary ||
     current.secondary.join(',') !== initial.secondary.join(',') ||
-    passRatio.value.trim() !== initialPassRatio.value;
+    String(passRatio.value ?? '').trim() !== initialPassRatio.value;
 });
 
 /** 及格线输入错误（越界/非整数），保存前拦截。 */
@@ -87,9 +87,7 @@ async function save() {
     if (knowledge.disabled.value) return;
     view.value = next;
     selection.value = selectionFromView(next);
-    passRatio.value = next?.difficulty?.pass_ratio_override == null
-      ? ''
-      : String(next.difficulty.pass_ratio_override);
+    passRatio.value = next?.difficulty?.pass_ratio_override == null ? '' : String(next.difficulty.pass_ratio_override);
     message.value = '知识点已保存';
   } catch (error) {
     if (knowledge.disabled.value) return;

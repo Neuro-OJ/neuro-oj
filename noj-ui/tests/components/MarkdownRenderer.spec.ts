@@ -62,4 +62,26 @@ describe('MarkdownRenderer 按需高亮、公式与净化', () => {
     expect(html).not.toContain('onerror');
     wrapper.unmount();
   });
+
+  it('属性值内含 > 与公式占位符时不会触发属性逃逸存储型 XSS', async () => {
+    // 模拟浏览器 DOMPurify 保留属性值内字面量 > 的输出场景
+    vi.stubGlobal(
+      'sanitizeHtmlAsync',
+      (raw: string) => Promise.resolve(raw),
+    );
+    const wrapper = mount(MarkdownRenderer, {
+      props: {
+        content: `<a title=">" class="$x$<img src=x onerror='alert(1)'>">click</a>`,
+      },
+    });
+    await vi.waitFor(() => expect(wrapper.element.innerHTML).not.toBe(''));
+
+    const anchor = wrapper.element.querySelector('a');
+    expect(anchor).not.toBeNull();
+    // 不得产生被逃逸解析出的 <img> 标签或 onerror 事件处理器
+    expect(wrapper.element.querySelector('img')).toBeNull();
+    expect(anchor?.getAttribute('onerror')).toBeNull();
+    expect(anchor?.getAttribute('class') ?? '').not.toContain('NOJKATEX');
+    wrapper.unmount();
+  });
 });

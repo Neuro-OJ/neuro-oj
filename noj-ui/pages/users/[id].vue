@@ -17,7 +17,7 @@ definePageMeta({ breadcrumbWidth: '900px' });
 const route = useRoute();
 const { user: currentUser } = useAuth();
 
-const userId = route.params.id as string;
+const userId = computed(() => String(route.params.id ?? ''));
 
 interface UserProfile {
   user: {
@@ -77,7 +77,7 @@ interface ProfileResponse {
 }
 
 const { data, pending, error, refresh } = useFetch<ProfileResponse>(
-  `/api/v1/users/${userId}/profile`,
+  () => `/api/v1/users/${encodeURIComponent(userId.value)}/profile`,
 );
 
 const profile = computed(() => data.value?.data ?? null);
@@ -101,7 +101,7 @@ const {
   pending: checkinPending,
   refresh: refreshCheckinStats,
 } = useFetch<{ data: CheckinStats }>(
-  `/api/v1/checkin/stats?user_id=${userId}`,
+  () => `/api/v1/checkin/stats?user_id=${encodeURIComponent(userId.value)}`,
 );
 const {
   data: checkinHistory,
@@ -109,7 +109,7 @@ const {
   pending: checkinHistoryPending,
   refresh: refreshCheckinHistory,
 } = useFetch<{ data: CheckinHistory }>(
-  `/api/v1/checkin/history?days=365&user_id=${userId}`,
+  () => `/api/v1/checkin/history?days=365&user_id=${encodeURIComponent(userId.value)}`,
 );
 
 const checkinLoading = computed(() => checkinPending.value || checkinHistoryPending.value);
@@ -161,13 +161,17 @@ interface TrainingProfile {
 // 这里读默认域 main 的题单目录，按创建者过滤（他人只见已发布题单）。
 // userId 是 URL 中的 username，先由 profile 解析出稳定用户 id 再按 id 过滤。
 const profileUserId = computed(() => profile.value?.user?.id);
-const { data: trainingsData } = useFetch<{ items: TrainingProfile[] }>(
-  '/api/v1/domains/main/trainings',
-  {
-    query: computed(() => ({ page: 1, limit: 100, created_by: profileUserId.value })),
-    immediate: false,
-    watch: [profileUserId],
+const { data: trainingsData } = useAsyncData(
+  () => `user-trainings:${profileUserId.value ?? ''}`,
+  async () => {
+    const uid = profileUserId.value;
+    if (!uid) return { items: [] as TrainingProfile[] };
+    return await useApi().api.get<{ items: TrainingProfile[] }>(
+      `/api/v1/domains/main/trainings?page=1&limit=100&created_by=${encodeURIComponent(uid)}`,
+      { silent: true },
+    );
   },
+  { watch: [profileUserId] },
 );
 const profileTrainings = computed(() => trainingsData.value?.items ?? []);
 
@@ -176,7 +180,7 @@ const profileTrainings = computed(() => trainingsData.value?.items ?? []);
 // 用 id 对比会因类型不同（UUID vs username）导致自己主页误判为他人主页，
 // 从而错误地显示关注按钮。
 const isOwnProfile = computed(
-  () => currentUser.value?.username === userId,
+  () => currentUser.value?.username === userId.value,
 );
 
 // 语言标签（统一走 utils/domain/submission/submissionFormat 的 getLanguageLabel）

@@ -23,11 +23,15 @@ const graph = ref<KnowledgeGraph | null>(null);
 const mastery = ref<MyMasteryView | null>(null);
 const hoveredKey = ref<string | null>(null);
 
+let loadSeq = 0;
+
 async function fetchAbilityProfile() {
+  const seq = ++loadSeq;
   if (!isLoggedIn.value || !props.domainSlug || knowledge.disabled.value) {
     graph.value = null;
     mastery.value = null;
     loaded.value = false;
+    loading.value = false;
     return;
   }
   loading.value = true;
@@ -36,14 +40,18 @@ async function fetchAbilityProfile() {
       knowledge.loadGraph(false, props.domainSlug),
       knowledge.loadMyMastery(props.domainSlug),
     ]);
+    if (seq !== loadSeq) return;
     graph.value = g;
     mastery.value = m;
     loaded.value = true;
   } catch {
+    if (seq !== loadSeq) return;
     // 主页能力卡为增强面板，静默降级不阻塞首页主体
     loaded.value = false;
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 

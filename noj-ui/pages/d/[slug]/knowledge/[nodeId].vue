@@ -50,7 +50,10 @@ const diagnosis = ref<NodeDiagnosisView | null>(null);
 /** 功能关闭：整块隐藏，不报错。 */
 const hidden = computed(() => knowledge.disabled.value);
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   const id = nodeId.value;
   const currentSlug = slug.value;
   if (!currentSlug) return;
@@ -71,7 +74,7 @@ async function load() {
       signedIn ? knowledge.loadMyMastery(currentSlug).catch(() => null) : Promise.resolve(null),
       knowledge.loadDiagnosis(id, currentSlug).catch(() => null),
     ]);
-    if (knowledge.disabled.value) return;
+    if (seq !== loadSeq || knowledge.disabled.value) return;
     if (!loadedNode) {
       notFound.value = true;
       return;
@@ -92,16 +95,20 @@ async function load() {
         return [item.problem_id, null] as const;
       }
     }));
+    if (seq !== loadSeq) return;
     domainProblemViews.value = Object.fromEntries(pairs);
   } catch (error) {
-    if (knowledge.disabled.value) return;
+    if (seq !== loadSeq || knowledge.disabled.value) return;
     failure.value = extractApiError(error).message;
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
 watch([() => slug.value, () => user.value?.id, nodeId], () => {
+  if (import.meta.server) return;
   void load();
 }, { immediate: true });
 

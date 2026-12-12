@@ -231,7 +231,7 @@ const stream = useDomainContestStream({
   // 正式成绩、时间轴回放与已结束的比赛不接收实时事件。
   enabled: computed(() => mode.value === 'live' && phase.value !== 'ended'),
   onRanking: (payload) => {
-    if (official.value) return;
+    if (official.value || payload.contest_id !== id.value) return;
     if (payload.view === 'official') {
       // 正式成绩已发布：交回 REST 快照，避免把实时行当成正式版本。
       liveRanking.value = null;
@@ -241,8 +241,21 @@ const stream = useDomainContestStream({
     liveRanking.value = payload;
   },
   // 降级轮询统一由下方 usePolling(5000) 管控，关闭 useEventSource 内部重复定时避免双倍轮询。
-  fetchFn: () => refresh().then(() => undefined),
+  fetchFn: () => refreshLiveSnapshot(),
   fallbackIntervalMs: 0,
+});
+
+function refreshLiveSnapshot() {
+  liveRanking.value = null;
+  return refresh().then(() => undefined);
+}
+
+watch([slug, id, () => user.value?.id, classroomId, () => mode.value], () => {
+  liveRanking.value = null;
+});
+
+watch(() => stream.connected.value, (connected) => {
+  if (!connected) liveRanking.value = null;
 });
 
 /**
@@ -256,7 +269,7 @@ usePolling({
     () => (!stream.connected.value && mode.value === 'live' && phase.value === 'running' ? 5000 : null),
   ),
   immediate: false,
-  fetcher: () => refresh().then(() => undefined),
+  fetcher: () => refreshLiveSnapshot(),
 });
 // 详情（报名状态、公告、revision）低频同步；跨越边界和操作后已有即时刷新。
 usePolling({
@@ -269,7 +282,7 @@ const onVisible = () => {
   syncClock();
   if (document.hidden) return;
   void refreshContest();
-  if (!stream.connected.value) void refresh();
+  if (!stream.connected.value) void refreshLiveSnapshot();
 };
 onMounted(() => document.addEventListener('visibilitychange', onVisible));
 onUnmounted(() => document.removeEventListener('visibilitychange', onVisible));
@@ -296,7 +309,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', onVisible));
           icon="i-lucide-refresh-cw"
           variant="ghost"
           aria-label="刷新榜单"
-          @click="timelineMode ? refreshTimeline() : refresh()"
+          @click="timelineMode ? refreshTimeline() : refreshLiveSnapshot()"
         />
       </div>
     </div>

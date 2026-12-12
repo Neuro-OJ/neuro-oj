@@ -190,21 +190,114 @@ function renderMarkdown(
 }
 
 /**
+ * 使用引号感知的状态机切分 HTML 标签与文本段（服务端 SSR 降级回退用）。
+ *
+ * 相比正则 `/<[^>]*>/`，不会在 `title=">"` 等属性值内部的 `>` 处提前截断标签，
+ * 避免属性逃逸 XSS。
+ */
+function restoreFormulasInHtmlString(html: string, formulas: string[], pattern: RegExp): string {
+  const out: string[] = [];
+  let cursor = 0;
+  let i = 0;
+  while (i < html.length) {
+    if (html[i] !== '<') {
+      i++;
+      continue;
+    }
+    if (i > cursor) {
+      out.push(
+        html.slice(cursor, i).replace(pattern, (_match, idx: string) => formulas[Number(idx)] ?? ''),
+      );
+    }
+    // 扫描完整标签，忽略单/双引号属性值内部的 '>'
+    let j = i + 1;
+    let quote: string | null = null;
+    while (j < html.length) {
+      const ch = html[j]!;
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        j++;
+        break;
+      }
+      j++;
+    }
+    // 落在标签/属性内的占位符一律丢弃，绝不把 KaTeX HTML 写入属性
+    out.push(html.slice(i, j).replace(pattern, ''));
+    cursor = j;
+    i = j;
+  }
+  if (cursor < html.length) {
+    out.push(
+      html.slice(cursor).replace(pattern, (_match, idx: string) => formulas[Number(idx)] ?? ''),
+    );
+  }
+  return out.join('');
+}
+
+/**
  * 净化后回填 KaTeX 公式。
- * 只在文本节点位置回填；落在标签内（如属性值 `<a title="$x$">`）的占位符直接丢弃，
- * 避免把 KaTeX HTML 注入属性造成属性逃逸。
+ *
+ * 客户端通过原生 `<template>` DOM 解析器仅遍历真实 Text 节点回填，同时剥离元素属性内残留的
+ * 占位符；服务端使用引号感知状态机，彻底杜绝 `title=">"` 触发正则标签切分导致的属性逃逸 XSS。
  */
 function restoreFormulas(html: string, formulas: string[], nonce: string): string {
   if (formulas.length === 0) return html;
   const pattern = new RegExp(`NOJKATEX${nonce}X(\\d+)X`, 'g');
-  return html
-    .split(/(<[^>]*>)/g)
-    .map((part) =>
-      part.startsWith('<')
-        ? part.replace(pattern, '')
-        : part.replace(pattern, (_match, idx: string) => formulas[Number(idx)] ?? '')
-    )
-    .join('');
+  const marker = `NOJKATEX${nonce}X`;
+  if (typeof document !== 'undefined') {
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    const textNodes: Text[] = [];
+    const visit = (node: Node) => {
+      for (const child of Array.from(node.childNodes)) {
+        if (child.nodeType === 3) {
+          if (child.nodeValue && child.nodeValue.includes(marker)) {
+            textNodes.push(child as Text);
+          }
+        } else if (child.nodeType === 1) {
+          const el = child as Element;
+          for (const attr of Array.from(el.attributes)) {
+            if (attr.value.includes(marker)) {
+              el.setAttribute(attr.name, attr.value.replace(pattern, ''));
+            }
+          }
+          visit(el);
+        }
+      }
+    };
+    visit(root);
+    for (const textNode of textNodes) {
+      const value = textNode.nodeValue ?? '';
+      pattern.lastIndex = 0;
+      const frag = document.createDocumentFragment();
+      let lastIndex = 0;
+      let match = pattern.exec(value);
+      while (match) {
+        if (match.index > lastIndex) {
+          frag.appendChild(document.createTextNode(value.slice(lastIndex, match.index)));
+        }
+        const formulaHtml = formulas[Number(match[1])] ?? '';
+        if (formulaHtml) {
+          const holder = document.createElement('div');
+          holder.innerHTML = formulaHtml;
+          while (holder.firstChild) {
+            frag.appendChild(holder.firstChild);
+          }
+        }
+        lastIndex = match.index + match[0].length;
+        match = pattern.exec(value);
+      }
+      if (lastIndex < value.length) {
+        frag.appendChild(document.createTextNode(value.slice(lastIndex)));
+      }
+      textNode.replaceWith(frag);
+    }
+    return root.innerHTML;
+  }
+  return restoreFormulasInHtmlString(html, formulas, pattern);
 }
 </script>
 

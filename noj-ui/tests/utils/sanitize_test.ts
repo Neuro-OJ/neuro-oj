@@ -169,3 +169,23 @@ Deno.test('sanitize(server): 净化器未注册时 fail-closed 降级为纯文�
   assert(out.includes('&lt;img'), `未降级为纯文本：${out}`);
   assertEquals(out.includes('<img'), false, `输出仍含可解析标签：${out}`);
 });
+
+Deno.test('sanitize(server): input 仅允许只读 checkbox，禁止 input type=image 绕过图片策略', () => {
+  assertEquals(
+    sanitize('<input type="image" src="https://evil.example/track.png">'),
+    '<span></span>',
+  );
+  const checkbox = sanitize('<input type="checkbox" checked onclick="alert(1)">');
+  assertStringIncludes(checkbox, 'type="checkbox"');
+  assertStringIncludes(checkbox, 'disabled');
+  assertEquals(checkbox.includes('onclick'), false);
+});
+
+Deno.test('sanitize(client config): ALLOWED_URI_REGEXP 拒绝协议相对 URL', async () => {
+  const { buildClientConfig } = await import('../../utils/sanitize-policy.ts');
+  const uriRe = buildClientConfig({ allowExternalImages: false }).config.ALLOWED_URI_REGEXP as RegExp;
+  assertEquals(uriRe.test('//evil.example/phish'), false);
+  assertEquals(uriRe.test('/local/path.png'), true);
+  assertEquals(uriRe.test('https://example.com/a'), true);
+  assertEquals(uriRe.test('javascript:alert(1)'), false);
+});
