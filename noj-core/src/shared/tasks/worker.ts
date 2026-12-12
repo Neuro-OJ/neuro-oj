@@ -125,17 +125,26 @@ export function startTaskWorker(
       logger.error("任务类型未注册", { task_id: task.id, type: task.taskType });
       return;
     }
-    const controller = new AbortController();
-    abortControllers.add(controller);
+    const handlerController = new AbortController();
+    const heartbeatController = new AbortController();
+    abortControllers.add(handlerController);
     let leaseLost = false;
     let heartbeatDone = Promise.resolve();
     let leaseDeadline: ReturnType<typeof setTimeout> | undefined;
+    const clearLeaseDeadline = () => {
+      if (leaseDeadline !== undefined) {
+        clearTimeout(leaseDeadline);
+        leaseDeadline = undefined;
+      }
+    };
     const loseLease = () => {
       leaseLost = true;
-      controller.abort(new Error("任务租约已失效"));
+      clearLeaseDeadline();
+      handlerController.abort(new Error("任务租约已失效"));
+      heartbeatController.abort(new Error("任务租约已失效"));
     };
     const armDeadline = (renewalStarted: number) => {
-      if (leaseDeadline !== undefined) clearTimeout(leaseDeadline);
+      clearLeaseDeadline();
       // 从领取/续租开始计时，保守扣除查询耗时；DB 卡住也必须及时取消副作用。
       const remaining = leaseDurationMs - (performance.now() - renewalStarted);
       if (remaining <= 0) loseLease();
@@ -145,25 +154,27 @@ export function startTaskWorker(
       new Promise<void>((resolve) => {
         const finish = () => {
           clearTimeout(timeout);
-          controller.signal.removeEventListener("abort", finish);
+          heartbeatController.signal.removeEventListener("abort", finish);
           resolve();
         };
         const timeout = setTimeout(
           finish,
           Math.max(1, Math.floor(leaseDurationMs / 3)),
         );
-        controller.signal.addEventListener("abort", finish, { once: true });
-        if (controller.signal.aborted) finish();
+        heartbeatController.signal.addEventListener("abort", finish, {
+          once: true,
+        });
+        if (heartbeatController.signal.aborted) finish();
       });
     try {
       // claimTasks 刚签发完整租约：直接基于领取起点武装截止定时器，省去每条任务启动前多余的续租往返。
-      if (controller.signal.aborted) return;
+      if (handlerController.signal.aborted) return;
       armDeadline(claimStarted);
-      if (controller.signal.aborted) return;
+      if (heartbeatController.signal.aborted) return;
       heartbeatDone = (async () => {
-        while (!controller.signal.aborted) {
+        while (!heartbeatController.signal.aborted) {
           await heartbeatSleep();
-          if (controller.signal.aborted) break;
+          if (heartbeatController.signal.aborted) break;
           const started = performance.now();
           try {
             const next = await renewTaskLease(
@@ -176,7 +187,7 @@ export function startTaskWorker(
               loseLease();
               break;
             }
-            if (!controller.signal.aborted) armDeadline(started);
+            if (!heartbeatController.signal.aborted) armDeadline(started);
           } catch (error) {
             logger.warn("任务续租失败，取消在途处理", {
               task_id: task.id,
@@ -186,9 +197,9 @@ export function startTaskWorker(
           }
         }
       })();
-      const result = await handler(task, controller.signal);
-      controller.abort();
-      await heartbeatDone;
+      const result = await handler(task, handlerController.signal);
+      // handler 已返回：立即撤销本地截止定时器，避免陈旧定时器在收尾落库前误触发 loseLease
+      clearLeaseDeadline();
       if (leaseLost) return;
       if (isTaskRescheduleResult(result)) {
         const rescheduled = await db.transaction((tx) =>
@@ -212,6 +223,9 @@ export function startTaskWorker(
         logger.warn("任务完成时租约已失效", { task_id: task.id });
       }
     } catch (error) {
+      clearLeaseDeadline();
+      // 若已因租约丢失取消 handler，不再调用 failTaskTx 误增 failure_count
+      if (leaseLost) return;
       const message = error instanceof Error ? error.message : String(error);
       const outcome = await db.transaction((tx) =>
         failTaskTx(tx, task.id, task.leaseToken, message)
@@ -228,10 +242,10 @@ export function startTaskWorker(
         });
       }
     } finally {
-      if (leaseDeadline !== undefined) clearTimeout(leaseDeadline);
-      controller.abort();
+      clearLeaseDeadline();
+      heartbeatController.abort();
       await heartbeatDone;
-      abortControllers.delete(controller);
+      abortControllers.delete(handlerController);
     }
   };
 

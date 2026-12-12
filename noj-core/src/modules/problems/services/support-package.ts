@@ -51,11 +51,32 @@ export interface ResolvedSupportPackage {
 }
 
 /**
- * 读取某版本的支持包引用。
+ * 读取某版本的支持包引用；提供 `problemId` 时强制校验版本归属同一题目。
  */
 export async function getVersionSupportPackageUrl(
   versionId: string,
+  problemId?: string,
 ): Promise<string | null> {
+  if (problemId) {
+    const [row] = await getDb().select({
+      storage_url: problemVersionObjects.storage_url,
+    })
+      .from(problemVersionObjects)
+      .innerJoin(
+        problemVersions,
+        eq(problemVersions.id, problemVersionObjects.version_id),
+      )
+      .where(
+        and(
+          eq(problemVersionObjects.version_id, versionId),
+          eq(problemVersions.problem_id, problemId),
+          eq(problemVersionObjects.role, "support_package"),
+          eq(problemVersionObjects.path, SUPPORT_PACKAGE_PATH),
+        ),
+      )
+      .limit(1);
+    return row?.storage_url ?? null;
+  }
   const [row] = await getDb().select({
     storage_url: problemVersionObjects.storage_url,
   }).from(problemVersionObjects).where(
@@ -101,7 +122,7 @@ export async function resolveSupportPackageRef(
   const db = getDb();
 
   if (options.versionId) {
-    const url = await getVersionSupportPackageUrl(options.versionId);
+    const url = await getVersionSupportPackageUrl(options.versionId, problemId);
     return url
       ? { storage_url: url, source: "version", version_id: options.versionId }
       : null;
@@ -563,15 +584,23 @@ export async function resolveProblemTemplate(
 ): Promise<{ content: string; language: string } | null> {
   const db = getDb();
 
-  // 0. 显式目标版本：模板是该版本内容的一部分，空模板即"该版本没有模板"。
+  // 0. 显式目标版本：必须校验版本属于本题且非 UI 保密模式，空模板即"该版本没有模板"。
   if (options.versionId) {
     const [version] = await db.select({ content: problemVersions.content })
-      .from(problemVersions).where(eq(problemVersions.id, options.versionId))
+      .from(problemVersions)
+      .where(
+        and(
+          eq(problemVersions.id, options.versionId),
+          eq(problemVersions.problem_id, problem.id),
+        ),
+      )
       .limit(1);
     if (!version) return null;
     const content = version.content as AiProblemContent | undefined;
     if (
-      content?.kind === "ai" && typeof content.template_content === "string" &&
+      content?.kind === "ai" &&
+      content.submission_mode !== "ui" &&
+      typeof content.template_content === "string" &&
       content.template_content !== ""
     ) {
       // TODO: 多语言时根据 problem.default_language 返回，目前固定 python3

@@ -266,7 +266,7 @@ Deno.test("isForbiddenSubmissionEntry & forbidSubmissions 拒绝参考解入包"
   const predCompiled = compileProblemBundle({
     entries: entriesOf({
       "README.md":
-        "---\ntitle: pred\nsubmission_mode: prediction\njudge:\n  id_col: sample_id\n  label_col: target\n  value_col: 'pred\"{evil}'\n---\n# pred\n",
+        "---\ntitle: pred\nsubmission_mode: prediction\njudge:\n  labels: labels.csv\n  id_col: sample_id\n  label_col: target\n  value_col: 'pred\"{evil}'\n---\n# pred\n",
       "labels.csv": "sample_id,target\n1,a\n",
     }),
   });

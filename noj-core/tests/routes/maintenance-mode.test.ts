@@ -122,6 +122,17 @@ Deno.test({
       });
       const unauthorized = await drainEnterRequest(app, "wrong-token");
       assertEquals(unauthorized.status, 401);
+
+      // 维护模式开关自身路径必须放行中间件以防管理员自锁（未携带管理员令牌返回 401 而非 503）
+      const recoveryRes = await app.request(
+        "/api/v1/admin/system/settings/maintenance_mode",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ value: false }),
+        },
+      );
+      assertEquals(recoveryRes.status, 401);
     } finally {
       await updateSetting(
         "maintenance_mode",

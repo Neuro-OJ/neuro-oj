@@ -59,6 +59,7 @@ import {
   getDomainOwnedStorageBytes,
   releaseDomainStorageObject,
   releaseDomainStorageUpload,
+  releaseUnreferencedDomainStorageObjects,
   reserveDomainStorageUpload,
   settleDomainStorageUpload,
 } from "./storage-quota.ts";
@@ -698,6 +699,7 @@ export async function deleteStorageObjectTx(
 
   const references = await collectStorageReferences(storageUrl, tx);
   if (references.total > 0) {
+    await releaseUnreferencedDomainStorageObjects(storageUrl, tx);
     return { outcome: "referenced", references } as const;
   }
 
