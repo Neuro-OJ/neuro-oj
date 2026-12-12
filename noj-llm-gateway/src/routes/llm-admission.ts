@@ -117,8 +117,17 @@ export async function admitEvalToken(
   }
 
   const ttlSeconds = Math.max(60, Math.floor(payload.exp - payload.iat));
-  const clientIp = c.req.header("x-forwarded-for") ?? "unknown";
-  await trackAttemptIpUsage(deps.redis, payload, clientIp, ttlSeconds);
+  // 评测容器在 noj-eval-net 内直连网关，绝不信任客户端可伪造的 X-Forwarded-For；
+  // 仅取 Deno.serve 透传的内核对端 TCP 地址，缺失时（如单测）回退 "unknown"（由 ipRatePrefix 按 submission 隔离）。
+  const remoteHost = (
+    c.env as { remoteAddr?: { hostname?: unknown } } | undefined
+  )?.remoteAddr?.hostname;
+  const clientIp = typeof remoteHost === "string" && remoteHost.trim()
+    ? remoteHost.trim()
+    : "unknown";
+  if (clientIp !== "unknown") {
+    await trackAttemptIpUsage(deps.redis, payload, clientIp, ttlSeconds);
+  }
   return { ok: true, payload, clientIp, ttlSeconds };
 }
 

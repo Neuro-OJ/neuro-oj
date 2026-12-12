@@ -164,6 +164,18 @@ Deno.test({
         await deleteDomainModelAlias(db, "domain-a", "fast", 1),
         false,
       );
+
+      // null/null 可明确清空域默认模型
+      const cleared = await updateDomainModelSettings(
+        db,
+        "domain-a",
+        { provider_id: null, model: null },
+        1,
+        "actor-a",
+      );
+      assertEquals(cleared.provider_id, null);
+      assertEquals(cleared.model, null);
+      assertEquals(cleared.revision, 2);
     } finally {
       await db.end();
       await admin.unsafe(`DROP SCHEMA "${schema}" CASCADE`);

@@ -44,6 +44,9 @@ export interface StreamingResponseOptions {
   deps: LlmDeps;
 }
 
+/** 单行 SSE 缓冲上限（1 MiB），防止恶意/异常上游不输出换行导致内存持续增长。 */
+const MAX_PENDING_SSE_CHARS = 1024 * 1024;
+
 /** 从跨 chunk 的 SSE 文本中提取 OpenAI stream_options.include_usage 结尾块。 */
 function extractStreamingUsage(text: string): StreamingUsageResult {
   const lines = text.split(/\r?\n/);
@@ -166,6 +169,16 @@ export async function createStreamingResponse(
 
   const recordUnknownOutcome = async (errorCode: string): Promise<void> => {
     const billed = calcBilledUsage(undefined, promptTokens, 0);
+    if (
+      errorCode === "stream_body_missing" ||
+      errorCode === "upstream_stream_error"
+    ) {
+      await options.providerSlot.release().catch(() => undefined);
+    } else {
+      await options.providerSlot.settle(billed.totalTokens).catch(
+        () => undefined,
+      );
+    }
     const entry = await buildSettledUsageEntry(options, {
       status: "error",
       errorCode,
@@ -212,7 +225,8 @@ export async function createStreamingResponse(
   const onAbort = () => {
     clientCancelled = true;
     void reader.cancel("client_closed_stream").catch(() => undefined);
-    void finalize(undefined, "client_closed_stream").then(detachAbort);
+    // 若客户端在收到最终 usage / [DONE] 后立即关闭连接，已解析的 streamUsage 不应被丢弃。
+    void finalize(streamUsage, "client_closed_stream").then(detachAbort);
   };
   const detachAbort = (): void => {
     requestSignal.removeEventListener("abort", onAbort);
@@ -231,7 +245,7 @@ export async function createStreamingResponse(
           const parsed = extractStreamingUsage(pendingText + "\n");
           if (parsed.usage) streamUsage = parsed.usage;
           await finalize(
-            clientCancelled || requestSignal.aborted ? undefined : streamUsage,
+            streamUsage,
             clientCancelled || requestSignal.aborted
               ? "client_closed_stream"
               : "stream_usage_unknown",
@@ -242,13 +256,16 @@ export async function createStreamingResponse(
         }
         pendingText += decoder.decode(result.value, { stream: true });
         const parsed = extractStreamingUsage(pendingText);
-        pendingText = parsed.remainder;
+        // 超长单行不可能包含合法 OpenAI usage JSON，截断清空以防 OOM。
+        pendingText = parsed.remainder.length > MAX_PENDING_SSE_CHARS
+          ? ""
+          : parsed.remainder;
         if (parsed.usage) streamUsage = parsed.usage;
         controller.enqueue(result.value);
       } catch (error) {
         closed = true;
         await finalize(
-          undefined,
+          streamUsage,
           requestSignal.aborted
             ? "client_closed_stream"
             : "upstream_stream_error",
@@ -261,7 +278,7 @@ export async function createStreamingResponse(
       closed = true;
       clientCancelled = true;
       await reader.cancel(reason).catch(() => undefined);
-      await finalize(undefined, "client_closed_stream");
+      await finalize(streamUsage, "client_closed_stream");
       detachAbort();
     },
   });

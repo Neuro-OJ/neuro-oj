@@ -210,6 +210,20 @@ Deno.test("upstream guard: 存量 Provider 指向内网时调用被拦截且不�
   }
 });
 
+Deno.test("upstream guard: 末尾带点 FQDN 不能绕过登记时主机名黑名单", () => {
+  for (
+    const url of [
+      "https://noj-core/v1",
+      "https://noj-core./v1",
+      "https://localhost./v1",
+      "https://metadata.google.internal./v1",
+      "https://redis.local./v1",
+    ]
+  ) {
+    assertThrows(() => assertSafeBaseUrl(url, none), Error, UPSTREAM_BLOCKED);
+  }
+});
+
 Deno.test("upstream guard: 连通性测试对内网目标拒绝且不发起请求", async () => {
   const provider = {
     ...(await makeProvider(testConfig.storeKey)),

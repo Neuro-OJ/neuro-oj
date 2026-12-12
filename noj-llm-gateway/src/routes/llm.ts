@@ -49,7 +49,7 @@ export function createLlmRouter(deps: LlmDeps): Hono {
     );
     if (!forwarded.ok) return forwarded.response;
 
-    if (call.body.stream === true) {
+    if (call.body.stream === true && forwarded.response.ok) {
       return createStreamingResponse({
         response: forwarded.response,
         payload: call.payload,

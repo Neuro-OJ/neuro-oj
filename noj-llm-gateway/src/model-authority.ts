@@ -149,6 +149,9 @@ function validateSettingsInput(input: {
   provider_id: string | null;
   model: string | null;
 }): { providerId: string | null; model: string | null } {
+  if (input.provider_id === null && input.model === null) {
+    return { providerId: null, model: null };
+  }
   const providerId = input.provider_id === null
     ? null
     : String(input.provider_id ?? "").trim();
@@ -156,7 +159,7 @@ function validateSettingsInput(input: {
   if ((providerId === null) !== (model === null) || !providerId || !model) {
     throw new ModelAuthorityError(400, "invalid_default_selection");
   }
-  if (model !== null && model.length > 128) {
+  if (model.length > 128) {
     throw new ModelAuthorityError(400, "model_too_long");
   }
   return { providerId, model };
@@ -360,9 +363,11 @@ export async function updateDomainModelSettings(
         INSERT INTO llm_gateway_domain_settings
           (domain_id, provider_id, model, revision, updated_at, updated_by)
         VALUES (${domainId}, ${providerId}, ${model}, 1, ${updatedAt}, ${actorId})
+        ON CONFLICT (domain_id) DO NOTHING
         RETURNING domain_id, provider_id, model, revision, updated_at, updated_by
       `;
-      return toSettingsView(rows[0]!);
+      if (!rows[0]) throw new ModelAuthorityError(409, "revision_conflict");
+      return toSettingsView(rows[0]);
     }
     if (existing.length === 0) {
       throw new ModelAuthorityError(409, "revision_conflict");

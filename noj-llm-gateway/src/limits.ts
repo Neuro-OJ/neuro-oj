@@ -490,11 +490,13 @@ local incs = meta.incs
 local ttls = meta.ttls
 
 for i = 1, #KEYS do
-  local new = redis.call('INCRBY', KEYS[i], tonumber(incs[i]))
+  local inc = tonumber(incs[i])
+  local ttl = tonumber(ttls[i])
+  local new = redis.call('INCRBY', KEYS[i], inc)
   if new < 0 then
-    redis.call('SET', KEYS[i], '0')
-  elseif new == tonumber(incs[i]) then
-    redis.call('EXPIRE', KEYS[i], tonumber(ttls[i]))
+    redis.call('SET', KEYS[i], '0', 'EX', ttl)
+  elseif new == inc or redis.call('TTL', KEYS[i]) == -1 then
+    redis.call('EXPIRE', KEYS[i], ttl)
   end
 end
 

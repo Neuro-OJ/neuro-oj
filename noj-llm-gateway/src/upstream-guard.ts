@@ -34,9 +34,17 @@ export function parseAllowedHosts(value: string | undefined): Set<string> {
   );
 }
 
-/** 去掉 IPv6 字面量的方括号。 */
+/** 去掉 IPv6 字面量的方括号与末尾 DNS 根点，并统一小写。 */
 function bareHost(hostname: string): string {
-  return hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase();
+}
+
+/** 根据 Provider base_url 拼接 OpenAI 兼容 Chat Completions 地址。 */
+export function buildChatUrl(baseUrl: string): string {
+  const base = baseUrl.replace(/\/+$/, "");
+  if (base.endsWith("/chat/completions")) return base;
+  if (base.endsWith("/v1")) return `${base}/chat/completions`;
+  return `${base}/v1/chat/completions`;
 }
 
 function parseIpv4(host: string): number[] | null {

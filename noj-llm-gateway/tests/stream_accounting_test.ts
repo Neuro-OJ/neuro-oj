@@ -235,3 +235,86 @@ Deno.test("stream accounting: 上游中断记录错误审计且不自动重发",
     restore();
   }
 });
+
+Deno.test("stream: 客户端在读取最终 usage 与 [DONE] 后立即取消连接仍保留真实结算", async () => {
+  const provider = await makeProvider(testConfig.storeKey);
+  const { db, usageInserts } = createFakeDb(provider);
+  const encoder = new TextEncoder();
+  const restore = stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":8,"total_tokens":20}}\n\ndata: [DONE]\n\n',
+              ),
+            );
+            // 故意保持流未 EOF，模拟 OpenAI SDK 读到 [DONE] 后直接 cancel
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      ),
+    )
+  );
+  try {
+    const app = createLlmRouter({
+      config: testConfig,
+      db,
+      redis: new FakeRedis(),
+      resolveDns: publicDns,
+    });
+    const token = await makeToken(testConfig);
+    const response = await requestChat(app, token, {
+      model: "deepseek-chat",
+      messages: [{ role: "user", content: "hello" }],
+      stream: true,
+    });
+    const reader = response.body!.getReader();
+    await reader.read();
+    await reader.cancel("done_seen");
+    await waitUntil(
+      () => usageInserts.length === 1,
+      "取消后应按已解析 usage 结算",
+    );
+
+    assertEquals(usageInserts[0]?.status, "ok");
+    assertEquals(usageInserts[0]?.error_code, null);
+    assertEquals(usageInserts[0]?.total_tokens, 20);
+  } finally {
+    restore();
+  }
+});
+
+Deno.test("stream: 上游返回非 2xx 错误时走非流式结算并释放预占", async () => {
+  const provider = await makeProvider(testConfig.storeKey);
+  const { db, usageInserts } = createFakeDb(provider);
+  const restore = stubFetch(() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ error: "rate_limited" }), {
+        status: 429,
+        headers: { "content-type": "application/json" },
+      }),
+    )
+  );
+  try {
+    const app = createLlmRouter({
+      config: testConfig,
+      db,
+      redis: new FakeRedis(),
+      resolveDns: publicDns,
+    });
+    const token = await makeToken(testConfig);
+    const response = await requestChat(app, token, {
+      model: "deepseek-chat",
+      messages: [{ role: "user", content: "hello" }],
+      stream: true,
+    });
+    assertEquals(response.status, 429);
+    assertEquals(usageInserts.length, 1);
+    assertEquals(usageInserts[0]?.status, "error");
+    assertEquals(usageInserts[0]?.error_code, "429");
+  } finally {
+    restore();
+  }
+});
