@@ -267,9 +267,9 @@ pub async fn start_exec(
     .context("创建 exec 超时")?
     .context("创建 exec 失败")?;
 
-    let started = docker
-        .start_exec(&exec.id, None)
+    let started = timeout(Duration::from_secs(10), docker.start_exec(&exec.id, None))
         .await
+        .context("启动 exec 超时")?
         .context("启动 exec 失败")?;
 
     match started {

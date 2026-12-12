@@ -196,10 +196,21 @@ pub(super) async fn exec_with_stdin(
         Ok::<(), anyhow::Error>(())
     };
     let combined = timeout(limit, async {
-        let (write_res, output_res) = tokio::join!(write_future, &mut output_task);
-        write_res?;
-        let captured = output_res.context("读取 OI 程序输出任务失败")??;
-        Ok::<CapturedOutput, anyhow::Error>(captured)
+        tokio::pin!(write_future);
+        tokio::select! {
+            output_res = &mut output_task => {
+                // 输出达到上限（OLE）或进程已退出关闭输出流时立即返回，不等待大输入 stdin 写阻塞直至超时误判 TLE
+                let captured = output_res.context("读取 OI 程序输出任务失败")??;
+                Ok::<CapturedOutput, anyhow::Error>(captured)
+            }
+            write_res = &mut write_future => {
+                write_res?;
+                let captured = (&mut output_task)
+                    .await
+                    .context("读取 OI 程序输出任务失败")??;
+                Ok::<CapturedOutput, anyhow::Error>(captured)
+            }
+        }
     })
     .await;
     let captured = match combined {

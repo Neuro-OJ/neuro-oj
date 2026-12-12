@@ -823,7 +823,11 @@ async fn run_case_in_container(
     let mut file_output_limited = false;
     let mut file_output_error = false;
     let actual_output = if let Some((_, output_name)) = &file_io {
-        if execution.output.output_limited || execution.timed_out || execution.oom_killed {
+        if execution.output.output_limited
+            || execution.timed_out
+            || execution.oom_killed
+            || execution.exit_code != 0
+        {
             Vec::new()
         } else {
             let output = exec_without_stdin(
@@ -846,12 +850,12 @@ async fn run_case_in_container(
         OiStatus::TimeLimitExceeded
     } else if execution.oom_killed {
         OiStatus::MemoryLimitExceeded
-    } else if file_output_error {
-        // 文件输入题未生成约定的 `<filename>.out`，属于传统 OI 的格式错误；
-        // 用户程序本身以非零码退出才归为运行时错误。
-        OiStatus::FormatError
     } else if execution.exit_code != 0 {
         OiStatus::RuntimeError
+    } else if file_output_error {
+        // 仅当用户程序正常退出（exit_code == 0）却未生成约定的 `<filename>.out` 时，
+        // 归为传统 OI 的格式错误；非零退出（崩溃/异常）优先判定为运行时错误。
+        OiStatus::FormatError
     } else if if let Some(mode) = config.self_test.as_ref() {
         !mode.no_compare_inputs.contains(&case.input)
             && !check_self_test_output(expected, &actual_output)

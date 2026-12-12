@@ -273,16 +273,19 @@ async fn fetch_and_cache_support_package(
     // 尝试从缓存获取（只拿路径，不读整包到内存）
     let cache = SupportPackageCache::new(cache_dir, cache_max_items, cache_max_mb).await?;
 
-    // 先解析 URL 获取 checksum（用于缓存查找）
+    // 先解析 URL 获取 checksum（用于缓存查找）；命中时硬链接/复制到任务 work_dir，避免并发淘汰竞态 ENOENT
     let checksum = download::extract_checksum(download_url)?;
     if let Some(ref cs) = checksum {
-        if let Some(cached_path) = cache.get_path(cs).await? {
-            download::verify_checksum_file(&cached_path, Some(cs)).await?;
+        if let Some(checked_out_path) = cache.checkout_to_dir(cs, work_dir).await? {
+            if let Err(err) = download::verify_checksum_file(&checked_out_path, Some(cs)).await {
+                let _ = tokio::fs::remove_file(&checked_out_path).await;
+                return Err(err);
+            }
             return Ok(DownloadedPackage {
-                path: cached_path,
+                path: checked_out_path,
                 checksum: Some(cs.clone()),
                 computed_sha256: Some(cs.clone()),
-                cleanup: false,
+                cleanup: true,
             });
         }
     }
