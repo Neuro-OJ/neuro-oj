@@ -106,7 +106,7 @@ export async function getSubmission(
     ? await checkPermission(c, "submission:read_all")
     : viewerRole === "admin";
   const canSeeDetails = isOwner || isAdmin;
-  if (canSeeDetails && !domainAccess) {
+  if (!domainAccess) {
     const [problem] = await db.select().from(problems).where(
       eq(problems.id, row.problem_id),
     );

@@ -1519,11 +1519,21 @@ Deno.test("read model: 详情返回全部尝试历史与最近/有效/通过指�
   // 提交时版本 V1 不是最新版（最新为 V2）
   assertEquals(detail.is_latest, false);
 
-  // 权限：非 owner 看不到源码/详情，但执行历史（无 output/details）仍在
-  const asOther = await getSubmission(row.id, "other-user", undefined);
+  // 权限：非 owner（含游客）看不到源码/详情，但公开题执行历史（无 output/details）仍在
+  const asOther = await getSubmission(row.id, undefined, undefined);
   assertEquals(asOther.code, null);
   assertEquals(asOther.result?.details, null);
   assertEquals(asOther.attempts.length, 2);
+
+  // 未发布题目对游客与非 owner 必须经 evaluateProblemAccess 拦截并返回 404
+  await db.update(problems).set({ latest_version_id: null }).where(
+    eq(problems.id, "ec-p7"),
+  );
+  await assertRejects(
+    () => getSubmission(row.id, undefined, undefined),
+    Error,
+    "题目不存在",
+  );
 });
 
 Deno.test("projection revision: 新增与删除提交递增题目与 global revision（#48）", async () => {

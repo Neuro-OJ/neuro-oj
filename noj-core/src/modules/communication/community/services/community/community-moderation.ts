@@ -23,8 +23,11 @@ import {
   REPORT_CATEGORIES,
   type ReportCategory,
 } from "../../types/community.ts";
-import { reloadSingleKey } from "../../../../../shared/config/system-settings.ts";
-import { updateSetting } from "../../../../../shared/config/system-settings.ts";
+import {
+  notifySettingsChanged,
+  reloadSingleKey,
+  updateSetting,
+} from "../../../../../shared/config/system-settings.ts";
 import { nowIso } from "../../../../../shared/base/dates.ts";
 import { createNotification } from "../notifications.ts";
 import { invalidateBanCache } from "../../../../access/index.ts";
@@ -822,9 +825,10 @@ export async function applyCommunityPreset(
     { action: "community.preset_applied", preset },
     { type: "community_preset", id: preset },
   );
-  // 事务提交后统一刷新内存缓存（事务模式下 updateSetting 跳过缓存刷新）
+  // 事务提交后统一刷新内存缓存并通知其他副本失效（事务模式下 updateSetting 跳过缓存刷新与广播）
   for (const key of Object.keys(PRESETS[preset])) {
     await reloadSingleKey(key);
   }
+  notifySettingsChanged();
   return getCommunityConfig();
 }

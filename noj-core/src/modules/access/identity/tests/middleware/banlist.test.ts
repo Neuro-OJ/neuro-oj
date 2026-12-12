@@ -136,6 +136,44 @@ Deno.test({
 });
 
 Deno.test({
+  name: "getUserBanState: 后发的 social 封禁不能掩盖未过期的 platform 封禁",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    await freshSetup();
+    await seedUser();
+    const db = getDb();
+    const t1 = new Date(Date.now() - 60_000).toISOString();
+    const t2 = new Date().toISOString();
+    await db.insert(userBans).values([
+      {
+        id: crypto.randomUUID(),
+        user_id: TARGET_ID,
+        scope: "platform",
+        reason: "permanent platform ban",
+        banned_until: null,
+        banned_at: t1,
+        updated_at: t1,
+      },
+      {
+        id: crypto.randomUUID(),
+        user_id: TARGET_ID,
+        scope: "social",
+        reason: "later social ban",
+        banned_until: null,
+        banned_at: t2,
+        updated_at: t2,
+      },
+    ]);
+
+    const state = await getUserBanState(TARGET_ID);
+    assertEquals(state.banned, true);
+    assertEquals(state.scope, "platform");
+    assertEquals(state.reason, "permanent platform ban");
+  },
+});
+
+Deno.test({
   name: "banCache: invalidateBanCache userId 立即失效",
   sanitizeResources: false,
   sanitizeOps: false,

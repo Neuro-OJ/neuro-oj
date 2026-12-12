@@ -23,8 +23,8 @@ export interface ActiveUserBan {
 }
 
 /**
- * 查询用户最近一条活跃封禁记录；无活跃封禁返回 null。
- * 密码登录与 OAuth 登录共用同一口径（取 banned_at 最新的一条）。
+ * 查询用户当前生效的封禁记录；优先返回未过期的 platform 封禁，避免后发的 social 封禁掩盖平台封禁。
+ * 密码登录与 OAuth 登录共用同一口径。
  */
 export async function getActiveUserBan(
   userId: string,
@@ -37,8 +37,21 @@ export async function getActiveUserBan(
     .from(userBans)
     .where(and(eq(userBans.user_id, userId), isNull(userBans.unbanned_at)))
     .orderBy(desc(userBans.banned_at))
-    .limit(1);
-  return rows[0] ?? null;
+    .limit(10);
+  if (rows.length === 0) return null;
+  const now = Date.now();
+  const activePlatform = rows.find(
+    (r) =>
+      r.scope !== "social" &&
+      (!r.banned_until || Date.parse(r.banned_until) > now),
+  );
+  if (activePlatform) return activePlatform;
+  const activeSocial = rows.find(
+    (r) =>
+      r.scope === "social" &&
+      (!r.banned_until || Date.parse(r.banned_until) > now),
+  );
+  return activeSocial ?? rows[0] ?? null;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { assertContentWriteAccount } from "../../../access/index.ts";
 import { resolveDomainExecution } from "../workspace-execution.ts";
 import type { SubmitObjectiveInput } from "../../../problems/types/objective.ts";
 import { submitObjectivePaper } from "./objective-submissions.ts";
@@ -13,6 +14,7 @@ export async function submitDomainObjectivePaper(
   },
   contestId?: string,
 ) {
+  await assertContentWriteAccount(userId);
   const request = { slug, reference, contestId, assignment: input.assignment };
   const resolved = await resolveDomainExecution(
     request,
