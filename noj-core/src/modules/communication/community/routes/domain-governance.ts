@@ -68,14 +68,15 @@ function scope<T>(
 }
 domainCommunityGovernanceRouter.post(`${prefix}/reports`, async (c) => {
   const body = await input<Parameters<typeof createReport>[1]>(c);
-  return c.json({
-    data: await scope(
-      c,
-      true,
-      (s) => createReport(s.actorId!, body, s.moderator, s),
-      "community:read",
-    ),
-  }, 201);
+  const report = await scope(
+    c,
+    true,
+    (s) => createReport(s.actorId!, body, s.moderator, s),
+    "community:read",
+  );
+  // 严禁在举报创建响应中回显被举报内容快照（与默认域路由口径一致）
+  const { content_snapshot: _stripped, ...safeReport } = report;
+  return c.json({ data: safeReport }, 201);
 });
 domainCommunityGovernanceRouter.get(
   `${prefix}/reports/:id`,
@@ -265,8 +266,9 @@ domainCommunityGovernanceRouter.post(
       { user_id: string; reason: string; expires_at?: string }
     >(c);
     if (
+      typeof body.user_id !== "string" || !body.user_id.trim() ||
       typeof body.reason !== "string" || !body.reason.trim()
-    ) throw new BadRequestError("禁言理由必填");
+    ) throw new BadRequestError("被禁言用户与禁言理由必填");
     return c.json({
       data: await scope(c, true, async (s) => {
         const user = await loadWorkspace(s.slug, body.user_id, {

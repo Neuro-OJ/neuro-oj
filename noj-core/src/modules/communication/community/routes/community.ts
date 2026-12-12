@@ -1,5 +1,8 @@
 import { type Context, Hono } from "hono";
-import { parseJsonBody } from "../../../../shared/http/request.ts";
+import {
+  assertObjectBody,
+  parseJsonBody,
+} from "../../../../shared/http/request.ts";
 import { enforceReportRateLimit } from "../../../platform/index.ts";
 import {
   BadRequestError,
@@ -87,6 +90,9 @@ router.use("*", optionalAuthMiddleware, async (c, next) => {
       if (c.error) throw c.error;
     });
     return;
+  }
+  if (c.var.userId) {
+    c.set("communityModerator", await isModerator(c));
   }
   await next();
 });
@@ -376,8 +382,15 @@ router.get("/posts/:postId", optionalAuthMiddleware, async (c) => {
 router.post("/posts", authMiddleware, async (c) => {
   const actorId = userId(c);
   const input = await parseJsonBody<CommunityPostInput>(c);
-  if (!input || !["solution", "discussion"].includes(input.type)) {
-    throw new BadRequestError("仅支持讨论与题解");
+  assertObjectBody(input);
+  if (
+    !["solution", "discussion"].includes(input.type) ||
+    typeof input.content !== "string"
+  ) {
+    throw new BadRequestError("仅支持讨论与题解，且正文必须为字符串");
+  }
+  if (input.title !== undefined && typeof input.title !== "string") {
+    throw new BadRequestError("标题必须为字符串");
   }
   await requirePostPermission(c);
   await assertCommunityWritable(actorId, moderatorFlag(c), {
@@ -406,6 +419,13 @@ router.patch("/posts/:postId", authMiddleware, async (c) => {
   const input = await parseJsonBody<
     Partial<Pick<CommunityPostInput, "title" | "content">>
   >(c);
+  assertObjectBody(input);
+  if (input.title !== undefined && typeof input.title !== "string") {
+    throw new BadRequestError("标题必须为字符串");
+  }
+  if (input.content !== undefined && typeof input.content !== "string") {
+    throw new BadRequestError("正文必须为字符串");
+  }
   return c.json({
     data: await updatePost(
       postId,
@@ -516,7 +536,10 @@ router.post("/posts/:postId/comments", authMiddleware, async (c) => {
     scope: c.var.communityScope,
   });
   const body = await parseJsonBody<{ content?: string; parent_id?: string }>(c);
-  if (!body.content) throw new BadRequestError("缺少评论内容");
+  assertObjectBody(body);
+  if (typeof body.content !== "string" || !body.content) {
+    throw new BadRequestError("缺少评论内容");
+  }
   return c.json({
     data: await createComment(
       actorId,
@@ -540,7 +563,10 @@ router.patch("/comments/:commentId", authMiddleware, async (c) => {
     scope: c.var.communityScope,
   });
   const body = await parseJsonBody<{ content?: string }>(c);
-  if (!body.content) throw new BadRequestError("缺少评论内容");
+  assertObjectBody(body);
+  if (typeof body.content !== "string" || !body.content) {
+    throw new BadRequestError("缺少评论内容");
+  }
   return c.json({
     data: await updateComment(
       c.req.param("commentId") as string,
@@ -591,7 +617,10 @@ router.post("/reports", authMiddleware, async (c) => {
       category?: string;
     }
   >(c);
-  if (!body.reason?.trim()) throw new BadRequestError("缺少举报原因");
+  assertObjectBody(body);
+  if (typeof body.reason !== "string" || !body.reason.trim()) {
+    throw new BadRequestError("缺少举报原因");
+  }
   const report = await createReport(
     actorId,
     { ...body, reason: body.reason },
