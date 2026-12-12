@@ -10,6 +10,7 @@ import {
   judgeNodes,
 } from "../../shared/db/schema.ts";
 import {
+  BadRequestError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
@@ -40,6 +41,12 @@ export async function grantJudgeNodeToDomain(
     expectedOwnerDomainSlug?: string;
   },
 ): Promise<JudgeNodeGrantView> {
+  const normalizedTarget = typeof targetDomainSlugOrId === "string"
+    ? targetDomainSlugOrId.trim()
+    : "";
+  if (!normalizedTarget) {
+    throw new BadRequestError("target_domain 不能为空");
+  }
   const db = getDb();
   const node = await findJudgeNodeOrThrow(nodeId);
   const { isAdmin } = await assertCanManageNode(
@@ -53,8 +60,8 @@ export async function grantJudgeNodeToDomain(
     .from(domains)
     .where(
       or(
-        eq(domains.id, targetDomainSlugOrId),
-        eq(domains.slug, targetDomainSlugOrId),
+        eq(domains.id, normalizedTarget),
+        eq(domains.slug, normalizedTarget),
       ),
     )
     .limit(1);

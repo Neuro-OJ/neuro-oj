@@ -229,10 +229,20 @@ export async function listDomainJudgeNodes(
     .where(or(...conditions))
     .orderBy(desc(judgeNodes.created_at));
 
-  const [nodes, pendingInvitations] = await Promise.all([
+  const [rawNodes, pendingInvitations] = await Promise.all([
     hydrateNodeViews(rows),
     buildPendingInvitationViews(pendingGrants, access.domain),
   ]);
+
+  // 非本域自建节点（平台通用或他域共享）：脱敏他域授权关系、节点 IP 与令牌前缀
+  const nodes = rawNodes.map((n) =>
+    n.owner_domain_id === domainId ? n : {
+      ...n,
+      token_prefix: "",
+      last_ip: null,
+      grants: n.grants.filter((g) => g.domain_id === domainId),
+    }
+  );
 
   return {
     policy,

@@ -1703,3 +1703,181 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name:
+    "judge-nodes: 畸形 official_images 净化、非自有节点脱敏、提交 result_kind 校验与过期回收补齐 problem_version_id",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const env = await seedDomainsAndUsers();
+    const app = createApp();
+    const db = getDb();
+
+    // 1. Alpha 域创建节点并共享给 Beta 域；先通过心跳上报畸形 official_images
+    const createRes = await jsonRequest(
+      app,
+      "/api/v1/domains/alpha-lab/judge-nodes",
+      {
+        method: "POST",
+        token: env.ownerAToken,
+        body: { name: "Alpha Guard Node" },
+      },
+    );
+    assertEquals(createRes.status, 201);
+    const created = (await createRes.json()).data;
+
+    // 畸形 official_images（非数组与非白名单镜像）不得导致列表/合规评估 500
+    const badHbRes = await jsonRequest(app, "/api/v1/judge-agent/heartbeat", {
+      method: "POST",
+      token: created.node_token,
+      body: {
+        pools: ["oi-native"],
+        official_images: {
+          "noj-oi-cpp": "not-an-array",
+          "evil-image": ["latest"],
+        },
+      },
+    });
+    assertEquals(badHbRes.status, 200);
+
+    // 缺失 target_domain 必须返回 400（不得触发数据库 500）
+    const badGrantRes = await jsonRequest(
+      app,
+      `/api/v1/domains/alpha-lab/judge-nodes/${created.node.id}/grants`,
+      {
+        method: "POST",
+        token: env.ownerAToken,
+        body: { allowed_pools: ["oi-native"] },
+      },
+    );
+    assertEquals(badGrantRes.status, 400);
+
+    // 邀请并接受共享到 Beta 域
+    const grantRes = await jsonRequest(
+      app,
+      `/api/v1/domains/alpha-lab/judge-nodes/${created.node.id}/grants`,
+      {
+        method: "POST",
+        token: env.ownerAToken,
+        body: { target_domain: "beta-lab", allowed_pools: ["oi-native"] },
+      },
+    );
+    assertEquals(grantRes.status, 201);
+    const grantId = (await grantRes.json()).data.id;
+    const acceptRes = await jsonRequest(
+      app,
+      `/api/v1/domains/beta-lab/judge-nodes/grants/${grantId}/accept`,
+      { method: "POST", token: env.ownerBToken },
+    );
+    assertEquals(acceptRes.status, 200);
+
+    // Beta 域查看列表时，对非本域自建节点应脱敏 last_ip、token_prefix 与他域 grants
+    const betaListRes = await jsonRequest(
+      app,
+      "/api/v1/domains/beta-lab/judge-nodes",
+      { token: env.ownerBToken },
+    );
+    assertEquals(betaListRes.status, 200);
+    const betaNodes = (await betaListRes.json()).data.nodes as Array<{
+      id: string;
+      token_prefix: string;
+      last_ip: string | null;
+      grants: Array<{ domain_id: string }>;
+    }>;
+    const sharedView = betaNodes.find((n) => n.id === created.node.id);
+    assert(sharedView);
+    assertEquals(sharedView.token_prefix, "");
+    assertEquals(sharedView.last_ip, null);
+    assertEquals(sharedView.grants.length, 1);
+    assertEquals(sharedView.grants[0].domain_id, env.domainBId);
+
+    // Alpha 域作为所有者仍可见自身节点完整字段
+    const alphaListRes = await jsonRequest(
+      app,
+      "/api/v1/domains/alpha-lab/judge-nodes",
+      { token: env.ownerAToken },
+    );
+    assertEquals(alphaListRes.status, 200);
+    const alphaNodes = (await alphaListRes.json()).data.nodes as Array<{
+      id: string;
+      token_prefix: string;
+      grants: Array<{ domain_id: string }>;
+    }>;
+    const ownView = alphaNodes.find((n) => n.id === created.node.id);
+    assert(ownView);
+    assert(ownView.token_prefix.length > 0);
+    assertEquals(ownView.grants.length, 2);
+
+    // 2. 正式提交回传缺失 result_kind 必须被前置拒绝（400）且租约保持 leased
+    const requiredVer = requiredOfficialImageVersion() ?? "v1.0.0";
+    const okHbRes = await jsonRequest(app, "/api/v1/judge-agent/heartbeat", {
+      method: "POST",
+      token: created.node_token,
+      body: {
+        pools: ["oi-native"],
+        official_images: {
+          "noj-oi-cpp": [`ghcr.io/neuro-oj/noj-oi-cpp:${requiredVer}`],
+        },
+      },
+    });
+    assertEquals(okHbRes.status, 200);
+
+    const task = makeOiTask({
+      user_id: env.memberAId,
+      problem_version_id: "pv-reclaim-check",
+    });
+    await enqueueJudgeLease({
+      task,
+      domainId: env.domainAId,
+    });
+
+    const pollRes = await jsonRequest(app, "/api/v1/judge-agent/poll", {
+      method: "POST",
+      token: created.node_token,
+      body: { wait_ms: 0 },
+    });
+    assertEquals(pollRes.status, 200);
+    const leased = (await pollRes.json()).data;
+
+    const badCompleteRes = await jsonRequest(
+      app,
+      `/api/v1/judge-agent/leases/${leased.lease_id}/result`,
+      {
+        method: "POST",
+        token: created.node_token,
+        headers: { "X-Lease-Token": leased.lease_token },
+        body: {
+          submission_id: task.submission_id,
+          run_id: task.run_id,
+          status: "finished",
+          score: 10000,
+          output: "",
+          details: {},
+        },
+      },
+    );
+    assertEquals(badCompleteRes.status, 400);
+
+    // 3. 过期回收超限后必须向 handleResultMessage 透传 task_payload.problem_version_id
+    const receivedVersions: Array<string | undefined> = [];
+    registerJudgeLeaseCallbacks({
+      handleResultMessage(result) {
+        receivedVersions.push(result.problem_version_id);
+        return Promise.resolve();
+      },
+      publishQueueChange: () => Promise.resolve(),
+      saveOiProgress: () => Promise.resolve(),
+    });
+    await db
+      .update(judgeTaskLeases)
+      .set({
+        attempt_count: 99,
+        lease_expires_at: new Date(Date.now() - 60_000).toISOString(),
+      })
+      .where(eq(judgeTaskLeases.id, leased.lease_id));
+    const reclaimed = await reclaimExpiredJudgeLeases();
+    assertEquals(reclaimed.expired, 1);
+    assertEquals(receivedVersions, ["pv-reclaim-check"]);
+  },
+});

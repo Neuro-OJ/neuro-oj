@@ -97,6 +97,26 @@ interface HeartbeatBody {
   active_lease_ids?: string[];
 }
 
+const OFFICIAL_IMAGE_NAME_SET = new Set<string>(
+  OFFICIAL_JUDGE_IMAGES.map((spec) => spec.name),
+);
+
+function sanitizeOfficialImages(
+  raw: Record<string, unknown>,
+): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!OFFICIAL_IMAGE_NAME_SET.has(key)) continue;
+    if (!Array.isArray(value)) continue;
+    const tags = value
+      .filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+      .map((t) => t.trim().slice(0, 256))
+      .slice(0, 32);
+    result[key] = tags;
+  }
+  return result;
+}
+
 function sanitizeCapabilities(body: HeartbeatBody): JudgeNodeCapabilities {
   const pools = Array.isArray(body.pools)
     ? body.pools.filter((p): p is OfficialJudgeImagePool =>
@@ -140,8 +160,14 @@ function sanitizeCapabilities(body: HeartbeatBody): JudgeNodeCapabilities {
     ...(typeof body.allow_evaluator_network === "boolean"
       ? { allow_evaluator_network: body.allow_evaluator_network }
       : {}),
-    ...(body.official_images && typeof body.official_images === "object"
-      ? { official_images: body.official_images }
+    ...(body.official_images &&
+        typeof body.official_images === "object" &&
+        !Array.isArray(body.official_images)
+      ? {
+        official_images: sanitizeOfficialImages(
+          body.official_images as Record<string, unknown>,
+        ),
+      }
       : {}),
     ...(typeof body.arch === "string" ? { arch: body.arch.slice(0, 32) } : {}),
   };
@@ -283,6 +309,9 @@ judgeAgentRouter.post("/judge-agent/poll", async (c) => {
 
   const deadline = Date.now() + maxWaitMs;
   while (true) {
+    if (getSetting("maintenance_mode")?.value === true) {
+      return c.body(null, 204);
+    }
     const leased = await pollNextLeaseForNode(node);
     if (leased) {
       return c.json({ data: leased });
