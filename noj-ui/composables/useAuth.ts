@@ -139,7 +139,7 @@ export function useAuth(targetRoute?: { path: string; fullPath: string }) {
     const res = await api.post<{ data: { user: UserResponse } }>(
       '/api/v1/auth/login',
       { login, password, ...(code ? { code } : {}), ...(remember ? { remember: true } : {}) },
-      { silent: true, timeout: 5000 },
+      { silent: true, timeout: 5000, redirectOnUnauthorized: false },
     );
     // token 已由 Nitro 代理设置为 HTTP-only cookie，客户端不接收 token 字段
     const userData = res.data.user;
@@ -222,6 +222,7 @@ export function useAuth(targetRoute?: { path: string; fullPath: string }) {
   async function deleteAccount(password: string) {
     await api.post('/api/v1/users/me/delete-account', { password }, {
       silent: true,
+      redirectOnUnauthorized: false,
     });
     await logout();
   }

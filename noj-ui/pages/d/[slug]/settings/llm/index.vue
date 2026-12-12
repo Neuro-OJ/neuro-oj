@@ -94,9 +94,12 @@ async function runTest() {
   }
 }
 
+const modalError = ref('');
+
 function edit(provider?: DomainLlmProvider) {
   editing.value = provider?.id ?? null;
   providerRevision.value = provider?.revision ?? 0;
+  modalError.value = '';
   Object.assign(form, {
     name: provider?.name ?? '',
     base_url: provider?.base_url ?? '',
@@ -111,12 +114,13 @@ function edit(provider?: DomainLlmProvider) {
 
 async function saveProvider() {
   if (![form.rpm_limit, form.tpm_limit].every((val) => Number.isSafeInteger(val) && val >= 0)) {
-    failure.value = 'RPM / TPM 上限必须为非负整数，0 表示不限';
+    modalError.value = 'RPM / TPM 上限必须为非负整数，0 表示不限';
     return;
   }
   if (busy.value || !writable.value) return;
   const scope = capture();
   busy.value = true;
+  modalError.value = '';
   failure.value = '';
   try {
     if (editing.value) {
@@ -131,12 +135,13 @@ async function saveProvider() {
     }
     if (scope.isCurrent()) {
       form.api_key = '';
+      modalError.value = '';
       modal.value = false;
       const response = await api.providers(scope.slug);
       if (scope.isCurrent() && data.value) data.value = { ...data.value, providers: response.data };
     }
   } catch (err) {
-    if (scope.isCurrent()) failure.value = extractApiError(err).message;
+    if (scope.isCurrent()) modalError.value = extractApiError(err).message;
   } finally {
     if (scope.isCurrent()) busy.value = false;
   }
@@ -383,6 +388,7 @@ useSeoMeta({ title: 'LLM Provider 与别名 - 域设置' });
                 <UInput v-model.number="form.tpm_limit" type="number" min="0" aria-label="Provider TPM 上限" />
               </AdminFormField>
             </div>
+            <UAlert v-if="modalError" color="error" :title="modalError" />
             <UButton type="submit" :loading="busy">保存 Provider</UButton>
           </form>
         </template>

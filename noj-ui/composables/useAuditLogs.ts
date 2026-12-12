@@ -67,8 +67,14 @@ export function useAuditLogs(initial: Partial<AuditLogFilters> = {}) {
       params.set('per_page', String(filters.value.per_page));
       if (filters.value.admin_id) params.set('admin_id', filters.value.admin_id);
       if (filters.value.action) params.set('action', filters.value.action);
-      if (filters.value.from) params.set('from', filters.value.from);
-      if (filters.value.to) params.set('to', filters.value.to);
+      if (filters.value.from) {
+        const parsed = Date.parse(filters.value.from);
+        params.set('from', Number.isFinite(parsed) ? new Date(parsed).toISOString() : filters.value.from);
+      }
+      if (filters.value.to) {
+        const parsed = Date.parse(filters.value.to);
+        params.set('to', Number.isFinite(parsed) ? new Date(parsed).toISOString() : filters.value.to);
+      }
 
       const res = await api.get<AuditLogListResponse>(
         `/api/v1/admin/system/audit-logs?${params}`,

@@ -75,6 +75,7 @@ async function handleTfaConfirm() {
     const res = await api.post<{ data: { recovery_codes: string[] } }>(
       '/api/v1/auth/tfa/confirm',
       { code: tfaCode.value.trim() },
+      { silent: true, redirectOnUnauthorized: false },
     );
     tfaRecoveryCodes.value = res.data.recovery_codes;
     tfaEnabled.value = true;
@@ -97,7 +98,11 @@ async function handleTfaDisable() {
   tfaLoading.value = true;
   tfaError.value = '';
   try {
-    await api.post('/api/v1/auth/tfa/disable', { code: tfaCode.value.trim() });
+    await api.post(
+      '/api/v1/auth/tfa/disable',
+      { code: tfaCode.value.trim() },
+      { silent: true, redirectOnUnauthorized: false },
+    );
     tfaEnabled.value = false;
     resetTfaTransientState();
     if (user.value) user.value.tfa_enabled = false;
@@ -120,6 +125,7 @@ async function handleTfaRegenerate() {
     const res = await api.post<{ data: { recovery_codes: string[] } }>(
       '/api/v1/auth/tfa/recovery-codes/regenerate',
       { code: tfaCode.value.trim() },
+      { silent: true, redirectOnUnauthorized: false },
     );
     tfaRecoveryCodes.value = res.data.recovery_codes;
     tfaCode.value = '';

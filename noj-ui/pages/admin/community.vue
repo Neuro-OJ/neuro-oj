@@ -316,6 +316,13 @@ async function resolveReport(report: ReportRow, status: Extract<ReportStatus, "r
 let sanctionSearchTimer: ReturnType<typeof setTimeout> | undefined
 let sanctionSearchVersion = 0
 
+onUnmounted(() => {
+  if (sanctionSearchTimer !== undefined) {
+    clearTimeout(sanctionSearchTimer)
+    sanctionSearchTimer = undefined
+  }
+})
+
 async function searchSanctionUser() {
   clearTimeout(sanctionSearchTimer)
   const q = sanctionUserQuery.value.trim()
@@ -389,7 +396,9 @@ async function createSanction() {
     await api.post("/api/v1/admin/community/sanctions", {
       user_id: selectedSanctionUser.value.username,
       reason: sanctionReason.value,
-      expires_at: sanctionExpiresAt.value || null,
+      expires_at: sanctionExpiresAt.value
+        ? new Date(sanctionExpiresAt.value).toISOString()
+        : null,
     })
     toast.success("处罚已生效")
     sanctionReason.value = ""

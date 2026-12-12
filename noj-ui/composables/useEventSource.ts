@@ -165,7 +165,10 @@ export function useEventSource(options: UseEventSourceOptions) {
     stopFallback();
 
     const url = typeof urlRef.value === 'string' ? urlRef.value : '';
-    if (!url) return;
+    if (!url) {
+      state.value = 'disabled';
+      return;
+    }
 
     // 携带 afterSeq 支持服务端重放
     const sep = url.includes('?') ? '&' : '?';

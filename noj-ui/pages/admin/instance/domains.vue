@@ -31,6 +31,18 @@ const keyword = computed({
   set: (val) => router.replace({ query: { ...route.query, keyword: val || undefined, page: undefined } }),
 });
 
+function resetFilters() {
+  search.value = '';
+  router.replace({
+    query: {
+      ...route.query,
+      keyword: undefined,
+      status: undefined,
+      page: undefined,
+    },
+  });
+}
+
 const busy = ref('');
 const failure = ref('');
 
@@ -196,7 +208,7 @@ useSeoMeta({ title: '空间目录与治理 - 实例设置' });
               v-if="keyword || statusFilter !== 'all'"
               type="button"
               variant="ghost"
-              @click="search = ''; keyword = ''; statusFilter = 'all'"
+              @click="resetFilters"
             >
               重置
             </UButton>

@@ -61,7 +61,9 @@ async function handleSave() {
     await api.post("/api/v1/admin/identity/blacklist", {
       ip_or_cidr: form.ip_or_cidr.trim(),
       reason: form.reason.trim(),
-      expires_at: form.expires_at.trim() || null,
+      expires_at: form.expires_at.trim()
+        ? new Date(form.expires_at.trim()).toISOString()
+        : null,
     })
     showForm.value = false
     toast.success("已添加黑名单条目")

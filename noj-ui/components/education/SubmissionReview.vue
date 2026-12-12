@@ -43,6 +43,7 @@ watch([() => props.slug, () => props.classroomId, () => props.submissionId, () =
   operationKey.value = crypto.randomUUID();
   editing.value = null;
   editBody.value = mutationError.value = '';
+  saving.value = false;
 });
 watch([file, start, end, body], () => {
   operationKey.value = crypto.randomUUID();

@@ -82,7 +82,9 @@ async function submitProcess() {
     const body: Record<string, unknown> = { action: processAction.value }
     if (isBan) {
       // 被处罚用户由后端从举报目标派生，前端无需指定
-      body.expires_at = processExpiresAt.value || undefined
+      body.expires_at = processExpiresAt.value
+        ? new Date(processExpiresAt.value).toISOString()
+        : undefined
       body.scope = processScope.value
     }
     body.resolution = processReason.value.trim() || undefined
