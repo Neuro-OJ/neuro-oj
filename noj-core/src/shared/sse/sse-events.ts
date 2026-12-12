@@ -44,6 +44,8 @@ export async function recordSseEvent(
   return rows[0].id;
 }
 
+const PG_INT4_MAX = 2_147_483_647;
+
 /**
  * 重放指定频道在 `afterId` 之后的事件。
  * 用于 SSE 连接建立时补发缺失事件。
@@ -54,13 +56,18 @@ export async function replaySseEvents(
   limit = 200,
 ): Promise<SseEventRow[]> {
   if (channels.length === 0) return [];
+  if (!Number.isFinite(afterId) || afterId >= PG_INT4_MAX) return [];
+  const safeAfterId = Math.max(0, Math.floor(afterId));
+  const safeLimit = Number.isFinite(limit)
+    ? Math.max(1, Math.min(Math.trunc(limit), 1000))
+    : 200;
   const db = getDb();
   const rows = await db.select().from(sseEvents).where(
     and(
       inArray(sseEvents.channel, channels),
-      gt(sseEvents.id, afterId),
+      gt(sseEvents.id, safeAfterId),
     ),
-  ).orderBy(asc(sseEvents.id)).limit(limit);
+  ).orderBy(asc(sseEvents.id)).limit(safeLimit);
   return rows;
 }
 

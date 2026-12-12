@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../../../../shared/db/connection.ts";
 import { users } from "../../../../../shared/db/schema.ts";
 import { enqueueSearchIndexTask } from "../../../../application/search-tasks.ts";
@@ -81,10 +81,11 @@ export async function adminUpdateUserProfile(
 
   const db = getDb();
 
-  // 先校验 email 格式（无需查询数据库）
+  // 先校验 email/bio 类型与格式（无需查询数据库）
   if (input.email !== undefined) {
-    // 强化：local-part 不允许连续点号、不允许首尾点号；TLD 至少 2 字符
     if (
+      typeof input.email !== "string" ||
+      // 强化：local-part 不允许连续点号、不允许首尾点号；TLD 至少 2 字符
       !/^(?!\.)(?!.*\.\.)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(
         input.email,
       )
@@ -92,12 +93,15 @@ export async function adminUpdateUserProfile(
       throw new BadRequestError("邮箱格式不正确");
     }
   }
+  if (input.bio !== undefined && typeof input.bio !== "string") {
+    throw new BadRequestError("bio 必须是字符串");
+  }
 
-  // 检查用户是否存在
+  // 检查用户是否存在且未注销
   const existing = await db
     .select()
     .from(users)
-    .where(eq(users.id, targetUserId))
+    .where(and(eq(users.id, targetUserId), isNull(users.deleted_at)))
     .limit(1);
 
   if (existing.length === 0) {

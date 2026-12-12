@@ -23,6 +23,7 @@ import {
   requeueFailedTaskTx,
 } from "../../../../shared/tasks/repository.ts";
 import { appendAuditLogTx } from "../../../../shared/audit/audit-log.ts";
+import { parsePagination } from "../../../../shared/http/pagination.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
 import type { BackgroundTaskRow } from "../../../../shared/db/schema.ts";
 
@@ -49,11 +50,10 @@ function toTaskResponse(row: BackgroundTaskRow) {
 
 /** 任务列表。 */
 router.get("/", async (c) => {
-  const page = Math.max(1, Number(c.req.query("page") ?? "1") || 1);
-  const perPage = Math.min(
-    200,
-    Math.max(1, Number(c.req.query("per_page") ?? "50") || 50),
-  );
+  const { page, perPage, offset } = parsePagination(c, {
+    defaultPerPage: 50,
+    maxPerPage: 200,
+  });
   const status = c.req.query("status") as
     | BackgroundTaskRow["status"]
     | undefined;
@@ -62,7 +62,7 @@ router.get("/", async (c) => {
     status,
     taskType,
     limit: perPage,
-    offset: (page - 1) * perPage,
+    offset,
   });
   return c.json({
     data: data.map(toTaskResponse),

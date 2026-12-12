@@ -20,6 +20,8 @@ Deno.test("cidr: ipv4ToInt 非法 IP 返 null", () => {
   assertEquals(ipv4ToInt("1.2.3.999"), null);
   assertEquals(ipv4ToInt(""), null);
   assertEquals(ipv4ToInt("1.2.3"), null);
+  assertEquals(ipv4ToInt("10.0.0.1/24"), null);
+  assertEquals(ipv4ToInt("10.0.0.1/99"), null);
 });
 
 Deno.test("cidr: parseCidr 裸 IP 等价 /32", () => {

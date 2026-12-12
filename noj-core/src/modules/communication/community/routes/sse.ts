@@ -68,13 +68,17 @@ for (
         });
       }
       ctx.onUnsubscribe(onEvent(Channels.user(actorId), (_channel, message) => {
-        let payload: unknown;
+        let payload: { seq?: unknown };
         try {
-          payload = JSON.parse(message);
+          payload = JSON.parse(message) as { seq?: unknown };
         } catch {
           return;
         }
-        void ctx.run(() => push(payload));
+        const seq = typeof payload?.seq === "number" &&
+            Number.isFinite(payload.seq)
+          ? payload.seq
+          : undefined;
+        void ctx.run(() => push(payload, seq));
       }));
       for (
         const event of await replaySseEvents(

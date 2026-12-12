@@ -17,7 +17,9 @@ export interface SseRunContext {
   run(operation: () => Promise<void> | void): Promise<void>;
 }
 
-/** 从 Last-Event-ID 头或 afterSeq 查询参数解析游标。 */
+const PG_INT4_MAX = 2_147_483_647;
+
+/** 从 Last-Event-ID 头或 afterSeq 查询参数解析游标（钳制至 PG INT4 上限，避免越界 500）。 */
 export function lastEventId(
   c: {
     req: {
@@ -28,7 +30,7 @@ export function lastEventId(
 ): number {
   const raw = c.req.header("last-event-id") ?? c.req.query("afterSeq") ?? "0";
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), PG_INT4_MAX) : 0;
 }
 
 /**

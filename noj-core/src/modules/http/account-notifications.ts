@@ -77,7 +77,16 @@ accountNotificationRouter.get("/notifications/events", async (c) => {
       });
     }
     ctx.onUnsubscribe(onEvent(Channels.user(actorId), (_channel, message) => {
-      void ctx.run(() => push(JSON.parse(message)));
+      let parsed: { seq?: unknown };
+      try {
+        parsed = JSON.parse(message) as { seq?: unknown };
+      } catch {
+        return;
+      }
+      const seq = typeof parsed?.seq === "number" && Number.isFinite(parsed.seq)
+        ? parsed.seq
+        : undefined;
+      void ctx.run(() => push(parsed, seq));
     }));
     for (
       const event of await replaySseEvents(

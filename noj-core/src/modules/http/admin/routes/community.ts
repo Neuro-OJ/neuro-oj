@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import type { Context, Next } from "hono";
-import { parseJsonBody } from "../../../../shared/http/request.ts";
+import {
+  assertObjectBody,
+  parseJsonBody,
+} from "../../../../shared/http/request.ts";
 import { adminAudit } from "../services/admin-audit.ts";
 import { adminVersionMiddleware } from "../middleware/admin-version.ts";
 import { listBoards } from "../../../communication/community/services/community/community-boards.ts";
@@ -389,6 +392,34 @@ router.post(
   },
 );
 /**
+ * POST /admin/posts/:postId/lock | /pin — 锁定或置顶帖子。
+ * 必须注册在 `/posts/:postId/:status` 之前，否则会被 `:status` 通配段遮蔽。
+ * 权限：community_moderation:lock。body：{ value? }。
+ * 响应：{ data: 更新后的帖子 }。
+ */
+for (const flag of ["lock", "pin"] as const) {
+  router.post(`/posts/:postId/${flag}`, async (c) => {
+    // 锁定/置顶：community_moderation:lock
+    await assertPermission(c, "community_moderation:lock");
+    const body = await parseJsonBody<{ value?: unknown }>(c);
+    assertObjectBody(body);
+    const postId = await resolvePostId(c.req.param("postId") as string);
+    const data = await togglePostFlag(
+      postId,
+      userId(c),
+      flag === "lock" ? "is_locked" : "is_pinned",
+      body.value === true,
+      c.var.communityScope,
+    );
+    await adminAudit(
+      "community.post_flag",
+      { action: "community.post_flag", post_id: postId, flag },
+      { type: "community_post", id: postId },
+    );
+    return c.json({ data });
+  });
+}
+/**
  * POST /admin/posts/:postId/:status — 变更帖子状态（published/hidden/deleted）。
  * 权限：社区审核。body：{ reason? }。
  * 响应：{ data: 更新后的帖子 }。
@@ -398,7 +429,11 @@ router.post("/posts/:postId/:status", async (c) => {
   if (!(MODERATION_STATUSES as readonly string[]).includes(status)) {
     throw new BadRequestError("无效内容状态");
   }
-  const body = await parseJsonBody<{ reason?: string }>(c);
+  const body = await parseJsonBody<{ reason?: unknown }>(c);
+  assertObjectBody(body);
+  if (body.reason !== undefined && typeof body.reason !== "string") {
+    throw new BadRequestError("reason 必须是字符串");
+  }
   const postId = await resolvePostId(c.req.param("postId") as string);
   return c.json({
     data: await changePostStatus(
@@ -420,7 +455,11 @@ router.post("/comments/:commentId/:status", async (c) => {
   if (!(MODERATION_STATUSES as readonly string[]).includes(status)) {
     throw new BadRequestError("无效内容状态");
   }
-  const body = await parseJsonBody<{ reason?: string }>(c);
+  const body = await parseJsonBody<{ reason?: unknown }>(c);
+  assertObjectBody(body);
+  if (body.reason !== undefined && typeof body.reason !== "string") {
+    throw new BadRequestError("reason 必须是字符串");
+  }
   return c.json({
     data: await changeCommentStatus(
       c.req.param("commentId"),
@@ -430,34 +469,6 @@ router.post("/comments/:commentId/:status", async (c) => {
       c.var.communityScope,
     ),
   });
-});
-/**
- * POST /admin/posts/:postId/:flag — 锁定或置顶帖子。
- * 权限：community_moderation:lock。body：{ value? }。
- * 响应：{ data: 更新后的帖子 }。
- */
-router.post("/posts/:postId/:flag", async (c) => {
-  // 锁定/置顶：community_moderation:lock
-  await assertPermission(c, "community_moderation:lock");
-  const flag = c.req.param("flag");
-  if (flag !== "lock" && flag !== "pin") {
-    throw new BadRequestError("无效内容操作");
-  }
-  const body = await parseJsonBody<{ value?: boolean }>(c);
-  const postId = await resolvePostId(c.req.param("postId") as string);
-  const data = await togglePostFlag(
-    postId,
-    userId(c),
-    flag === "lock" ? "is_locked" : "is_pinned",
-    body.value === true,
-    c.var.communityScope,
-  );
-  await adminAudit(
-    "community.post_flag",
-    { action: "community.post_flag", post_id: postId, flag },
-    { type: "community_post", id: postId },
-  );
-  return c.json({ data });
 });
 /**
  * GET /admin/sanctions — 列出全部社区处罚。
@@ -477,10 +488,20 @@ router.post("/sanctions", async (c) => {
   // 社区处罚：community_moderation:sanction
   await assertPermission(c, "community_moderation:sanction");
   const body = await parseJsonBody<
-    { user_id?: string; reason?: string; expires_at?: string }
+    { user_id?: unknown; reason?: unknown; expires_at?: unknown }
   >(c);
-  if (!body.user_id || !body.reason) {
+  assertObjectBody(body);
+  if (
+    typeof body.user_id !== "string" || !body.user_id.trim() ||
+    typeof body.reason !== "string" || !body.reason.trim()
+  ) {
     throw new BadRequestError("缺少用户或处罚原因");
+  }
+  if (
+    body.expires_at !== undefined && body.expires_at !== null &&
+    typeof body.expires_at !== "string"
+  ) {
+    throw new BadRequestError("expires_at 必须是有效时间字符串");
   }
   const targetUserId = await resolveUserId(body.user_id);
   return c.json({
@@ -488,7 +509,7 @@ router.post("/sanctions", async (c) => {
       userId(c),
       targetUserId,
       body.reason,
-      body.expires_at,
+      body.expires_at ?? undefined,
       c.var.communityScope,
     ),
   }, 201);

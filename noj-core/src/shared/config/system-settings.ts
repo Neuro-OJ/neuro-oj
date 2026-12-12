@@ -717,13 +717,18 @@ export async function updateSetting(
   else if (changeHook) await db.transaction(persist);
   else await persist(db);
 
+  const effectiveValue = def.is_secret ? maskSecret(value) : value;
+  const rawValue = def.is_secret
+    ? JSON.stringify(effectiveValue)
+    : validation.raw;
+
   // 事务模式：缓存刷新与审计由调用方在提交后统一处理
   if (tx) {
     return {
       key: def.key,
       type: def.type,
-      effective_value: def.is_secret ? maskSecret(value) : value,
-      raw_value: validation.raw,
+      effective_value: effectiveValue,
+      raw_value: rawValue,
       source: "db",
       is_secret: def.is_secret,
       description: def.description,
@@ -759,8 +764,8 @@ export async function updateSetting(
   return {
     key: def.key,
     type: def.type,
-    effective_value: def.is_secret ? maskSecret(value) : value,
-    raw_value: validation.raw,
+    effective_value: effectiveValue,
+    raw_value: rawValue,
     source: "db",
     is_secret: def.is_secret,
     description: def.description,

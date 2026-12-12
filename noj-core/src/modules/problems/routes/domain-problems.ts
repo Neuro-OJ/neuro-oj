@@ -47,7 +47,10 @@ import { draftRevisionRequired } from "../services/versioning/draft.ts";
 import { listEditableDomainProblemDrafts } from "../services/workspace/problem-draft-list.ts";
 import { domainProblemFilesRouter } from "./domain-problem-files.ts";
 import { enforceProblemImportRateLimit } from "../../platform/index.ts";
-import { MAX_SUPPORT_PACKAGE_SIZE } from "../services/support-package.ts";
+import {
+  getSupportPackageStream,
+  MAX_SUPPORT_PACKAGE_SIZE,
+} from "../services/support-package.ts";
 import {
   readDomainModelCapabilities,
   readDomainProblemUi,
@@ -418,6 +421,39 @@ domainProblemsRouter.patch(
         allowServerDerivedFields: false,
       }),
     });
+  },
+);
+
+domainProblemsRouter.get(
+  `${prefix}/:reference/support-package`,
+  authMiddleware,
+  async (c) => {
+    const actor = userActorFromAuthenticatedId(c.var.userId);
+    const resource = await loadEditableDomainProblem(
+      c.req.param("slug")!,
+      c.req.param("reference")!,
+      actor,
+    );
+    const pkg = await getSupportPackageStream(
+      resource.problem.id,
+      c.var.userId,
+      undefined,
+      c,
+      { versionId: c.req.query("version_id") || undefined },
+    );
+    if (!pkg) {
+      return c.json({ error: "该题目尚无支持包" }, 404);
+    }
+    const headers = new Headers({
+      "Content-Type": "application/zip",
+      "Content-Disposition":
+        `attachment; filename="${resource.problem.id}.zip"`,
+      "Cache-Control": "no-store",
+    });
+    if (pkg.sizeBytes !== null) {
+      headers.set("Content-Length", String(pkg.sizeBytes));
+    }
+    return new Response(pkg.stream, { status: 200, headers });
   },
 );
 

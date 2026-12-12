@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { AuthEnv } from "../../../access/identity/middleware/auth.ts";
+import { parsePagination } from "../../../../shared/http/pagination.ts";
 import {
   BadRequestError,
   NotFoundError,
@@ -54,15 +55,17 @@ router.get("/:id/items", async (c) => {
   const jobId = c.req.param("id") as string;
   const job = await getRejudgeJob(jobId);
   if (!job) throw new NotFoundError("任务不存在");
-  const page = Number(c.req.query("page") ?? "1");
-  const perPage = Number(c.req.query("per_page") ?? "20");
+  const { page, perPage } = parsePagination(c, {
+    defaultPerPage: 20,
+    maxPerPage: 100,
+  });
   const status = c.req.query("status") as SubmissionJobItemStatus | undefined;
   const items = await listRejudgeJobItems(jobId, { page, perPage, status });
   return c.json({
     data: items.data,
     total: items.total,
-    page: Number.isFinite(page) && page > 0 ? page : 1,
-    per_page: Number.isFinite(perPage) && perPage > 0 ? perPage : 20,
+    page,
+    per_page: perPage,
   });
 });
 

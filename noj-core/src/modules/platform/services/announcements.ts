@@ -313,6 +313,25 @@ export async function listAdminAnnouncements(
   };
 }
 
+/** 按主键读取单条公告的 updated_at（供管理路由乐观锁校验，避免拉取分页列表）。 */
+export async function getAdminAnnouncementUpdatedAt(
+  id: string,
+  scope?: ContentScope,
+): Promise<string | undefined> {
+  const db = getDb();
+  const [row] = await db
+    .select({ updated_at: announcements.updated_at })
+    .from(announcements)
+    .where(
+      and(
+        eq(announcements.id, id),
+        contentScopeWhere(announcements.domain_id, scope),
+      ),
+    )
+    .limit(1);
+  return row?.updated_at;
+}
+
 /**
  * 将 UUID 或 public_id 解析为内部公告 UUID。
  */
