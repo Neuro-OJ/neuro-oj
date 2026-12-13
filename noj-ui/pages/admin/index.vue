@@ -1,54 +1,53 @@
 <script setup lang="ts">
-import { ref, watch } from "vue"
-import type { JudgeNodeView } from "~/types/judge-nodes"
+import { ref, watch } from 'vue';
+import type { JudgeNodeView } from '~/types/judge-nodes';
 
 definePageMeta({
-  layout: "admin",
-  middleware: "admin",
+  layout: 'admin',
+  middleware: 'admin',
+});
 
-})
+const { isLoggedIn } = useAuth();
+const { api } = useApi();
 
-const { isLoggedIn } = useAuth()
-const { api } = useApi()
-
-useRequireLogin()
+useRequireLogin();
 
 interface StatsCard {
-  label: string
-  value: number | null
-  icon: string
-  colorClass: string
-  badgeClass: string
-  subText?: string
-  error?: string
+  label: string;
+  value: number | null;
+  icon: string;
+  colorClass: string;
+  badgeClass: string;
+  subText?: string;
+  error?: string;
 }
 
 interface AuditLogSummary {
-  id: string
-  admin_id: string
-  action: string
-  created_at: string
+  id: string;
+  admin_id: string;
+  action: string;
+  created_at: string;
 }
 
 interface QueueHealth {
-  judge: { queue_length: number }
-  redis_ok: boolean
+  judge: { queue_length: number };
+  redis_ok: boolean;
 }
 
-const infrastructure = ref<{ label: string; ok: boolean | undefined; detail: string }[]>([])
-const stats = ref<StatsCard[]>([])
-const statsLoading = ref(true)
-const statsError = ref("")
-const queueStats = ref<{ pending_count: number; judging_count: number; completed_today: number } | null>(null)
-const queueError = ref("")
-const pendingReportsCount = ref(0)
-const recentAuditLogs = ref<AuditLogSummary[]>([])
-const lastSuccessfulRefresh = ref<Date | null>(null)
-const refreshing = ref(false)
-let requestVersion = 0
+const infrastructure = ref<{ label: string; ok: boolean | undefined; detail: string }[]>([]);
+const stats = ref<StatsCard[]>([]);
+const statsLoading = ref(true);
+const statsError = ref('');
+const queueStats = ref<{ pending_count: number; judging_count: number; completed_today: number } | null>(null);
+const queueError = ref('');
+const pendingReportsCount = ref(0);
+const recentAuditLogs = ref<AuditLogSummary[]>([]);
+const lastSuccessfulRefresh = ref<Date | null>(null);
+const refreshing = ref(false);
+let requestVersion = 0;
 
 // 自动轮询间隔（默认 5s，可由刷新控制条切换/关闭）
-const pollInterval = ref<number | null>(5000)
+const pollInterval = ref<number | null>(5000);
 
 function statCard(
   label: string,
@@ -58,8 +57,8 @@ function statCard(
   subText: string,
   result: PromiseSettledResult<{ pagination?: { total: number }; total?: number }>,
 ): StatsCard {
-  if (result.status === "rejected") {
-    return { label, value: null, icon, colorClass, badgeClass, error: "加载失败" }
+  if (result.status === 'rejected') {
+    return { label, value: null, icon, colorClass, badgeClass, error: '加载失败' };
   }
   return {
     label,
@@ -68,137 +67,168 @@ function statCard(
     colorClass,
     badgeClass,
     subText,
-  }
+  };
 }
 
 /** 轮询不置 loading；状态探测失败时清除旧信号，避免误报。 */
 async function loadStats(silent = false) {
-  const currentRequest = ++requestVersion
+  const currentRequest = ++requestVersion;
   if (!silent) {
-    statsLoading.value = true
-    statsError.value = ""
+    statsLoading.value = true;
+    statsError.value = '';
   }
 
-  const probeOptions = { silent: true, timeout: 3000, retry: 0 }
+  const probeOptions = { silent: true, timeout: 3000, retry: 0 };
   const results = await Promise.allSettled([
-    api.get<{ pagination: { total: number } }>("/api/v1/admin/identity/users", { silent: true }),
-    api.get<{ total: number }>("/api/v1/problems", { silent: true }),
-    api.get<{ pagination: { total: number } }>("/api/v1/admin/submission/submissions", { silent: true }),
-    api.get<{ stats: { pending_count: number; judging_count: number; completed_today: number } }>("/api/v1/instance/queue", { silent: true }),
-    api.get<{ data: unknown[] }>("/api/v1/admin/community/reports?status=pending", { silent: true }),
-    api.get<{ data: AuditLogSummary[] }>("/api/v1/admin/system/audit-logs?per_page=5", { silent: true }),
-    api.get<QueueHealth>("/api/v1/admin/submission/queue/health", probeOptions),
-    api.get<{ data: JudgeNodeView[] }>("/api/v1/admin/judge-nodes", probeOptions),
-  ])
-  if (currentRequest !== requestVersion) return
+    api.get<{ pagination: { total: number } }>('/api/v1/admin/identity/users', { silent: true }),
+    api.get<{ total: number }>('/api/v1/problems', { silent: true }),
+    api.get<{ pagination: { total: number } }>('/api/v1/admin/submission/submissions', { silent: true }),
+    api.get<{ stats: { pending_count: number; judging_count: number; completed_today: number } }>(
+      '/api/v1/instance/queue',
+      { silent: true },
+    ),
+    api.get<{ data: unknown[] }>('/api/v1/admin/community/reports?status=pending', { silent: true }),
+    api.get<{ data: AuditLogSummary[] }>('/api/v1/admin/system/audit-logs?per_page=5', { silent: true }),
+    api.get<QueueHealth>('/api/v1/admin/submission/queue/health', probeOptions),
+    api.get<{ data: JudgeNodeView[] }>('/api/v1/admin/judge-nodes', probeOptions),
+  ]);
+  if (currentRequest !== requestVersion) return;
 
-  const [userRes, problemRes, submissionRes, queueRes, reportsRes, auditRes, healthRes, nodesRes] = results
-  const health = healthRes.status === "fulfilled" ? healthRes.value : undefined
+  const [userRes, problemRes, submissionRes, queueRes, reportsRes, auditRes, healthRes, nodesRes] = results;
+  const health = healthRes.status === 'fulfilled' ? healthRes.value : undefined;
   // 租约队列从 PostgreSQL 聚合，-1 表示查询失败；Redis 由同一接口独立 PING。
-  const queueLength = health?.judge?.queue_length
-  const nodes = nodesRes.status === "fulfilled" ? nodesRes.value?.data : undefined
-  const online = Array.isArray(nodes) && nodes.every((node) => typeof node?.online === "boolean")
+  const queueLength = health?.judge?.queue_length;
+  const nodes = nodesRes.status === 'fulfilled' ? nodesRes.value?.data : undefined;
+  const online = Array.isArray(nodes) && nodes.every((node) => typeof node?.online === 'boolean')
     ? nodes.filter((node) => node.online).length
-    : undefined
+    : undefined;
   infrastructure.value = [
-    { label: "Core API", ok: results.some((result) => result.status === "fulfilled") || undefined, detail: "请求成功" },
+    { label: 'Core API', ok: results.some((result) => result.status === 'fulfilled') || undefined, detail: '请求成功' },
     {
-      label: "PostgreSQL",
-      ok: typeof queueLength === "number" ? queueLength >= 0 : undefined,
-      detail: queueLength !== undefined && queueLength >= 0 ? "队列查询成功" : "队列查询失败",
+      label: 'PostgreSQL',
+      ok: typeof queueLength === 'number' ? queueLength >= 0 : undefined,
+      detail: queueLength !== undefined && queueLength >= 0 ? '队列查询成功' : '队列查询失败',
     },
     {
-      label: "Redis",
-      ok: typeof health?.redis_ok === "boolean" ? health.redis_ok : undefined,
-      detail: health?.redis_ok ? "PING 成功" : "PING 失败",
+      label: 'Redis',
+      ok: typeof health?.redis_ok === 'boolean' ? health.redis_ok : undefined,
+      detail: health?.redis_ok ? 'PING 成功' : 'PING 失败',
     },
     {
-      label: "Judge Worker",
+      label: 'Judge Worker',
       ok: online === undefined ? undefined : online > 0,
-      detail: nodes?.length ? `${online}/${nodes.length} 在线` : "暂无节点",
+      detail: nodes?.length ? `${online}/${nodes.length} 在线` : '暂无节点',
     },
-  ]
+  ];
 
-  const completedToday = queueRes.status === "fulfilled" ? queueRes.value.stats.completed_today : null
+  const completedToday = queueRes.status === 'fulfilled' ? queueRes.value.stats.completed_today : null;
 
   stats.value = [
-    statCard("用户规模", "i-lucide-users", "text-primary", "bg-primary-bg border-primary/20", "注册开发者与选手", userRes),
-    statCard("题库储备", "i-lucide-book-open", "text-success-600", "bg-green-50 border-green-200", "算法与 LLM 评测题", problemRes),
-    statCard("历史评测量", "i-lucide-files", "text-warning-600", "bg-amber-50 border-amber-200", "累计运行提交总量", submissionRes),
+    statCard(
+      '用户规模',
+      'i-lucide-users',
+      'text-primary',
+      'bg-primary-bg border-primary/20',
+      '注册开发者与选手',
+      userRes,
+    ),
+    statCard(
+      '题库储备',
+      'i-lucide-book-open',
+      'text-success-600',
+      'bg-green-50 border-green-200',
+      '算法与 LLM 评测题',
+      problemRes,
+    ),
+    statCard(
+      '历史评测量',
+      'i-lucide-files',
+      'text-warning-600',
+      'bg-amber-50 border-amber-200',
+      '累计运行提交总量',
+      submissionRes,
+    ),
     {
-      label: "今日评测吞吐",
+      label: '今日评测吞吐',
       value: completedToday,
-      icon: "i-lucide-cpu",
-      colorClass: "text-purple-600",
-      badgeClass: "bg-purple-50 border-purple-200",
-      subText: completedToday === null ? undefined : "沙箱容器执行已完成",
-      error: completedToday === null ? "加载失败" : undefined,
+      icon: 'i-lucide-cpu',
+      colorClass: 'text-purple-600',
+      badgeClass: 'bg-purple-50 border-purple-200',
+      subText: completedToday === null ? undefined : '沙箱容器执行已完成',
+      error: completedToday === null ? '加载失败' : undefined,
     },
-  ]
+  ];
 
-  queueStats.value = queueRes.status === "fulfilled" ? queueRes.value.stats : null
-  if (reportsRes.status === "fulfilled" && Array.isArray(reportsRes.value.data)) {
-    pendingReportsCount.value = reportsRes.value.data.length
+  queueStats.value = queueRes.status === 'fulfilled' ? queueRes.value.stats : null;
+  if (reportsRes.status === 'fulfilled' && Array.isArray(reportsRes.value.data)) {
+    pendingReportsCount.value = reportsRes.value.data.length;
   }
-  if (auditRes.status === "fulfilled" && Array.isArray(auditRes.value.data)) {
-    recentAuditLogs.value = auditRes.value.data.slice(0, 5)
+  if (auditRes.status === 'fulfilled' && Array.isArray(auditRes.value.data)) {
+    recentAuditLogs.value = auditRes.value.data.slice(0, 5);
   }
 
-  queueError.value = queueRes.status === "rejected" ? "队列状态加载失败" : ""
+  queueError.value = queueRes.status === 'rejected' ? '队列状态加载失败' : '';
 
-  if (stats.value.every((card) => card.error) && queueRes.status === "rejected") {
-    if (!silent) statsError.value = "加载统计数据失败"
+  if (stats.value.every((card) => card.error) && queueRes.status === 'rejected') {
+    if (!silent) statsError.value = '加载统计数据失败';
   } else {
-    lastSuccessfulRefresh.value = new Date()
+    lastSuccessfulRefresh.value = new Date();
   }
 
-  if (currentRequest === requestVersion) statsLoading.value = false
+  if (currentRequest === requestVersion) statsLoading.value = false;
 }
 
-watch(isLoggedIn, (val) => { if (val) loadStats() }, { immediate: true })
+watch(isLoggedIn, (val) => {
+  if (val) loadStats();
+}, { immediate: true });
 
 usePolling({
   intervalMs: pollInterval,
   fetcher: () => loadStats(true),
   immediate: false,
   active: isLoggedIn,
-})
+});
 
 async function handleRefresh() {
-  refreshing.value = true
-  await loadStats()
-  refreshing.value = false
+  refreshing.value = true;
+  await loadStats();
+  refreshing.value = false;
 }
 
 const actionItems = [
-  { label: "新建编程题", to: "/d/main/problems/new", icon: "i-lucide-plus-circle", desc: "在 main 空间创建算法题或工程题" },
-  { label: "主空间 · 比赛", to: "/d/main/contests", icon: "i-lucide-trophy", desc: "安排赛事与封榜设置" },
-  { label: "全站公告", to: "/admin/announcements", icon: "i-lucide-megaphone", desc: "发布系统通知或停机维护" },
-  { label: "主空间 · LLM", to: "/d/main/llm", icon: "i-lucide-server", desc: "接入与轮询大模型 Key（main 空间）" },
-  { label: "系统设置", to: "/admin/settings", icon: "i-lucide-settings", desc: "核心参数与环境变量" },
-]
+  {
+    label: '新建编程题',
+    to: '/d/main/problems/new',
+    icon: 'i-lucide-plus-circle',
+    desc: '在 main 空间创建算法题或工程题',
+  },
+  { label: '主空间 · 比赛', to: '/d/main/contests', icon: 'i-lucide-trophy', desc: '安排赛事与封榜设置' },
+  { label: '全站公告', to: '/admin/announcements', icon: 'i-lucide-megaphone', desc: '发布系统通知或停机维护' },
+  { label: '主空间 · LLM', to: '/d/main/llm', icon: 'i-lucide-server', desc: '接入与轮询大模型 Key（main 空间）' },
+  { label: '系统设置', to: '/admin/settings', icon: 'i-lucide-settings', desc: '核心参数与环境变量' },
+];
 
 function formatActionLabel(action: string): string {
   const map: Record<string, string> = {
-    "users.role_change": "变更用户角色",
-    "users.ban": "封禁用户",
-    "users.unban": "解封用户",
-    "users.delete": "删除用户",
-    "system.setting_change": "修改系统配置",
-    "announcement.create": "发布系统公告",
-    "announcement.delete": "删除系统公告",
-  }
-  return map[action] ?? action
+    'users.role_change': '变更用户角色',
+    'users.ban': '封禁用户',
+    'users.unban': '解封用户',
+    'users.delete': '删除用户',
+    'system.setting_change': '修改系统配置',
+    'announcement.create': '发布系统公告',
+    'announcement.delete': '删除系统公告',
+  };
+  return map[action] ?? action;
 }
 
 function formatRelativeTime(dateStr: string): string {
-  const diff = Math.max(0, Date.now() - new Date(dateStr).getTime())
-  const mins = Math.floor(diff / 60000)
-  if (mins < 1) return "刚刚"
-  if (mins < 60) return `${mins} 分钟前`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours} 小时前`
-  return `${Math.floor(hours / 24)} 天前`
+  const diff = Math.max(0, Date.now() - new Date(dateStr).getTime());
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return '刚刚';
+  if (mins < 60) return `${mins} 分钟前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  return `${Math.floor(hours / 24)} 天前`;
 }
 </script>
 
@@ -232,8 +262,10 @@ function formatRelativeTime(dateStr: string): string {
         <div class="flex flex-col">
           <span class="text-sm font-semibold">待处理运维与风控事项</span>
           <span class="text-xs text-amber-800">
-            <template v-if="pendingReportsCount > 0">当前有 <strong class="tabular-nums font-bold">{{ pendingReportsCount }}</strong> 条用户举报等待人工核查。</template>
-            <template v-if="queueStats && queueStats.pending_count > 10"> 评测队列积压任务较多（{{ queueStats.pending_count }} 条）。</template>
+            <template
+              v-if="pendingReportsCount > 0">当前有 <strong class="tabular-nums font-bold">{{ pendingReportsCount }}</strong> 条用户举报等待人工核查。</template>
+            <template
+              v-if="queueStats && queueStats.pending_count > 10"> 评测队列积压任务较多（{{ queueStats.pending_count }} 条）。</template>
           </span>
         </div>
       </div>
@@ -258,13 +290,15 @@ function formatRelativeTime(dateStr: string): string {
     </div>
 
     <!-- 加载中状态 -->
-    <div v-if="statsLoading && stats.length === 0" class="flex flex-col items-center justify-center gap-3 py-16 bg-bg-panel border border-border rounded-lg shadow-card">
+    <div v-if="statsLoading && stats.length === 0"
+      class="flex flex-col items-center justify-center gap-3 py-16 bg-bg-panel border border-border rounded-lg shadow-card">
       <UIcon name="i-lucide-loader-2" class="animate-spin size-7 text-primary" />
       <span class="text-sm text-text-secondary">正在获取系统监控数据...</span>
     </div>
 
     <!-- 错误状态 -->
-    <div v-else-if="statsError && stats.length === 0" class="flex flex-col items-center justify-center gap-3 py-16 bg-bg-panel border border-border rounded-lg shadow-card text-error-text">
+    <div v-else-if="statsError && stats.length === 0"
+      class="flex flex-col items-center justify-center gap-3 py-16 bg-bg-panel border border-border rounded-lg shadow-card text-error-text">
       <UIcon name="i-lucide-alert-circle" class="size-7" />
       <span class="text-sm font-medium">{{ statsError }}</span>
       <UButton color="neutral" variant="outline" size="sm" class="mt-2" @click="loadStats()">重试加载</UButton>
@@ -280,14 +314,15 @@ function formatRelativeTime(dateStr: string): string {
         >
           <div class="flex items-center justify-between gap-3 mb-3">
             <span class="text-xs font-medium text-text-secondary">{{ card.label }}</span>
-            <div class="size-9 rounded-md border flex items-center justify-center shrink-0" :class="[card.badgeClass, card.colorClass]">
+            <div class="size-9 rounded-md border flex items-center justify-center shrink-0"
+              :class="[card.badgeClass, card.colorClass]">
               <UIcon :name="card.icon" class="size-5" />
             </div>
           </div>
 
           <div class="flex flex-col">
             <span class="text-28px font-bold text-text tabular-nums tracking-tight leading-none mb-1">
-              {{ card.value !== null ? card.value.toLocaleString() : "--" }}
+              {{ card.value !== null ? card.value.toLocaleString() : '--' }}
             </span>
             <span class="text-[11px] text-text-muted">{{ card.subText }}</span>
             <button
@@ -305,7 +340,8 @@ function formatRelativeTime(dateStr: string): string {
       <!-- 态势与服务中心：双栏布局 -->
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <!-- 左侧 2 栏：评测队列与实时沙箱态势 -->
-        <div class="lg:col-span-2 flex flex-col gap-4 p-5 sm:p-6 bg-bg-panel border border-border rounded-lg shadow-card">
+        <div
+          class="lg:col-span-2 flex flex-col gap-4 p-5 sm:p-6 bg-bg-panel border border-border rounded-lg shadow-card">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2">
               <div class="size-7 rounded bg-primary-bg text-primary flex items-center justify-center">
@@ -313,7 +349,8 @@ function formatRelativeTime(dateStr: string): string {
               </div>
               <h2 class="text-base font-bold text-text">评测执行与队列态势</h2>
             </div>
-            <NuxtLink to="/d/main/submissions" class="text-xs text-primary hover:underline inline-flex items-center gap-1">
+            <NuxtLink to="/d/main/submissions"
+              class="text-xs text-primary hover:underline inline-flex items-center gap-1">
               实时提交流
               <UIcon name="i-lucide-chevron-right" class="size-3.5" />
             </NuxtLink>
@@ -323,7 +360,8 @@ function formatRelativeTime(dateStr: string): string {
             <div class="flex flex-col p-4 rounded-lg bg-bg-page/70 border border-border/60">
               <div class="flex items-center justify-between text-xs text-text-secondary mb-2">
                 <span>等待中队列</span>
-                <span class="size-2 rounded-full" :class="queueStats.pending_count > 0 ? 'bg-amber-500 animate-ping' : 'bg-border'" />
+                <span class="size-2 rounded-full"
+                  :class="queueStats.pending_count > 0 ? 'bg-amber-500 animate-ping' : 'bg-border'" />
               </div>
               <span class="text-32px font-extrabold text-warning-600 tabular-nums leading-none mb-1">
                 {{ queueStats.pending_count }}
@@ -334,7 +372,8 @@ function formatRelativeTime(dateStr: string): string {
             <div class="flex flex-col p-4 rounded-lg bg-bg-page/70 border border-border/60">
               <div class="flex items-center justify-between text-xs text-text-secondary mb-2">
                 <span>正在评测</span>
-                <span class="size-2 rounded-full" :class="queueStats.judging_count > 0 ? 'bg-primary animate-pulse' : 'bg-border'" />
+                <span class="size-2 rounded-full"
+                  :class="queueStats.judging_count > 0 ? 'bg-primary animate-pulse' : 'bg-border'" />
               </div>
               <span class="text-32px font-extrabold text-primary tabular-nums leading-none mb-1">
                 {{ queueStats.judging_count }}
@@ -353,7 +392,8 @@ function formatRelativeTime(dateStr: string): string {
               <span class="text-[11px] text-text-muted">今日成功评测总量</span>
             </div>
           </div>
-          <div v-else-if="queueError" class="p-4 rounded-lg bg-red-50 text-error-text text-sm flex items-center justify-between">
+          <div v-else-if="queueError"
+            class="p-4 rounded-lg bg-red-50 text-error-text text-sm flex items-center justify-between">
             <span>{{ queueError }}</span>
             <UButton color="neutral" variant="outline" size="xs" @click="loadStats()">重试</UButton>
           </div>
@@ -375,7 +415,7 @@ function formatRelativeTime(dateStr: string): string {
                   />
                   <span class="truncate">{{ item.label }}</span>
                 </dt>
-                <dd class="pl-4 text-[10px] text-text-muted">{{ item.ok === undefined ? "未知" : item.detail }}</dd>
+                <dd class="pl-4 text-[10px] text-text-muted">{{ item.ok === undefined ? '未知' : item.detail }}</dd>
               </div>
             </dl>
           </div>
@@ -389,7 +429,7 @@ function formatRelativeTime(dateStr: string): string {
               <UIcon name="i-lucide-zap" class="size-4 text-primary" />
               高频快捷操作
             </h2>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
               <NuxtLink
                 v-for="act in actionItems"
                 :key="act.to"

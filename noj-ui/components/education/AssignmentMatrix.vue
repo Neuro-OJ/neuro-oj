@@ -158,11 +158,11 @@ function onCellKeydown(event: KeyboardEvent, rowIndex: number, colIndex: number)
       <UIcon name="i-lucide-refresh-cw" class="size-4 animate-spin-slow" />
       成绩正在更新，旧成绩暂不展示
     </div>
-    <div class="hidden overflow-x-auto sm:block">
+    <div class="hidden max-h-[calc(100dvh-14rem)] overflow-auto sm:block">
       <table class="w-full text-sm" aria-label="学生成绩矩阵" :aria-busy="matrix.updating">
-        <thead class="border-b border-border bg-bg-sunken text-left">
+        <thead class="sticky top-0 z-20 border-b border-border bg-bg-sunken text-left">
           <tr>
-            <th scope="col" class="sticky left-0 z-20 min-w-44 bg-bg-sunken px-3 py-2 font-medium">学生</th>
+            <th scope="col" class="sticky left-0 z-30 min-w-44 bg-bg-sunken px-3 py-2 font-medium">学生</th>
             <th v-for="item in matrix.items" :key="item.id"
               class="min-w-40 border-l border-border/70 px-3 py-2 align-top font-medium">
               <span class="font-mono text-xs text-text-secondary">{{ item.reference.display_ref }}</span>

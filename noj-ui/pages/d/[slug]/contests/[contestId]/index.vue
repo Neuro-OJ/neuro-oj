@@ -534,7 +534,8 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
 
         <!-- ── 右侧事实栏 ──────────────────────────────────────── -->
         <!-- 右侧事实栏随阅读滚动停留：长赛题列表下仍能看到赛制与入口 -->
-        <aside class="min-w-0 space-y-5 lg:sticky lg:top-20 lg:col-span-4">
+        <aside
+          class="min-w-0 space-y-5 lg:sticky lg:top-[calc(var(--header-h)+12px)] lg:max-h-[calc(100dvh-var(--header-h)-24px)] lg:overflow-y-auto lg:col-span-4">
           <section class="rounded-lg border border-border bg-bg-panel p-5">
             <h2 class="mb-3 text-sm font-semibold text-text">赛制与规则</h2>
             <dl class="space-y-3 text-sm">

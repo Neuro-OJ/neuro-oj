@@ -118,8 +118,8 @@ function statusIcon(status: string) {
       </div>
     </div>
 
-    <div class="overflow-x-auto">
-      <table class="w-full min-w-[680px] border-collapse text-sm">
+    <div class="@container overflow-x-auto">
+      <table class="w-full min-w-[520px] @2xl:min-w-[680px] border-collapse text-sm">
         <thead>
           <tr class="border-b border-border text-left text-xs font-semibold text-text-muted">
             <th scope="col" class="px-3 py-2">测试点</th>

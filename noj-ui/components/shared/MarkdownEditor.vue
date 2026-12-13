@@ -7,7 +7,13 @@
 // - 分屏时编辑区滚动按比例同步到预览区
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import MarkdownRenderer from '~/components/shared/MarkdownRenderer.vue';
-import { type EditResult, insertBlock, insertText, prefixLines, wrapSelection } from '~/utils/domain/problem/markdownEditing';
+import {
+  type EditResult,
+  insertBlock,
+  insertText,
+  prefixLines,
+  wrapSelection,
+} from '~/utils/domain/problem/markdownEditing';
 
 type ViewMode = 'edit' | 'split' | 'preview';
 
@@ -35,7 +41,7 @@ const props = defineProps<{
 
 const placeholder = computed(() => props.placeholder ?? '支持 Markdown 语法与 $LaTeX$ 公式');
 const compact = computed(() => props.compact === true);
-const height = computed(() => props.height ?? (compact.value ? '120px' : '420px'));
+const height = computed(() => props.height ?? (compact.value ? '120px' : 'clamp(260px, 48dvh, 420px)'));
 const disabled = computed(() => props.disabled === true);
 const allowExternalImages = computed(() => props.allowExternalImages === true);
 

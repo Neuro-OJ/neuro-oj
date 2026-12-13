@@ -12,16 +12,16 @@ const { user } = useAuth();
 const pendingConsents = computed(() => user.value ? collectPendingConsents(user.value.legal) : []);
 </script>
 <template>
-  <div class="flex flex-col min-h-screen w-full overflow-x-hidden bg-bg-page">
+  <div class="flex flex-col min-h-screen w-full overflow-x-clip bg-bg-page">
     <a href="#main"
       class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[200] focus:bg-bg-panel focus:text-text focus:px-4 focus:py-2 focus:rounded-md focus:shadow-modal">
             跳转到主要内容
         </a>
     <Navbar />
-    <BanBanner v-if="ipBanned" type="ip" :ip-info="ipBanInfo" />
-    <BanBanner v-if="userBanned" type="user" :user-info="userBanInfo" />
-    <EmailVerificationBanner />
-    <div class="flex flex-1 min-h-[calc(100vh-var(--header-h))] w-full pt-(--header-h)">
+    <div class="flex flex-1 flex-col min-h-[calc(100vh-var(--header-h))] w-full pt-(--header-h)">
+      <BanBanner v-if="ipBanned" type="ip" :ip-info="ipBanInfo" />
+      <BanBanner v-if="userBanned" type="user" :user-info="userBanInfo" />
+      <EmailVerificationBanner />
       <main id="main" class="flex-1 min-w-0 w-full">
         <!-- 面包屑（#512）：未注册路径不渲染，因此 admin/auth 页零影响 -->
         <BreadcrumbNav />

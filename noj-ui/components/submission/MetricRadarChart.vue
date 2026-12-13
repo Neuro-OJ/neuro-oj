@@ -24,7 +24,7 @@ const activeAxis = computed(() => {
 <template>
   <section
     v-if="metrics.length > 0"
-    class="rounded-lg border border-border bg-bg-panel p-4 shadow-card"
+    class="@container rounded-lg border border-border bg-bg-panel p-4 shadow-card"
     aria-label="分项能力评估"
   >
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -43,7 +43,7 @@ const activeAxis = computed(() => {
       <span v-else class="text-xs text-text-muted">悬停顶点查看精确得分</span>
     </div>
 
-    <div v-if="isRadar" class="grid items-center gap-4 md:grid-cols-[280px_1fr]">
+    <div v-if="isRadar" class="grid items-center gap-4 @2xl:grid-cols-[280px_1fr]">
       <div class="flex justify-center">
         <svg
           :viewBox="`0 0 ${geometry.size} ${geometry.size}`"
@@ -149,7 +149,7 @@ const activeAxis = computed(() => {
     </div>
 
     <!-- 不足 3 个维度时降级为横向条形指标卡 -->
-    <div v-else class="grid gap-2.5 sm:grid-cols-2">
+    <div v-else class="grid gap-2.5 @md:grid-cols-2">
       <div
         v-for="metric in metrics"
         :key="metric.key"

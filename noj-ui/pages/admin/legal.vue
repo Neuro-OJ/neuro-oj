@@ -318,7 +318,7 @@ onMounted(loadAll);
         </div>
         <MarkdownEditor
           v-model="policyContent[activeTab]"
-          height="560px"
+          height="clamp(300px, 50dvh, 560px)"
           placeholder="在此填写政策 Markdown 正文…"
         />
         <div class="flex flex-wrap items-center gap-3">
@@ -327,8 +327,8 @@ onMounted(loadAll);
           <UButton :loading="publishing[activeTab]" @click="doPublish(activeTab)">发布新版本</UButton>
         </div>
 
-        <div class="rounded-lg border border-border overflow-hidden">
-          <table class="w-full text-sm">
+        <div class="rounded-lg border border-border overflow-x-auto">
+          <table class="w-full min-w-[520px] text-sm">
             <thead class="bg-bg-sunken text-text-secondary">
               <tr>
                 <th class="text-left px-3 py-2">版本</th>
@@ -411,8 +411,8 @@ onMounted(loadAll);
           </UButton>
         </div>
 
-        <div class="rounded-lg border border-border overflow-hidden">
-          <table class="w-full text-sm">
+        <div class="rounded-lg border border-border overflow-x-auto">
+          <table class="w-full min-w-[760px] text-sm">
             <thead class="bg-bg-sunken text-text-secondary">
               <tr>
                 <th class="text-left px-3 py-2">时间</th>

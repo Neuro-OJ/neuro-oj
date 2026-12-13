@@ -88,7 +88,7 @@ function formatElapsed(iso: string) {
 
 <template>
   <div
-    class="h-full overflow-y-auto bg-bg-panel text-text border-r border-border transition-colors duration-200 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-text-muted">
+    class="@container h-full overflow-y-auto bg-bg-panel text-text border-r border-border transition-colors duration-200 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-text-muted">
     <div class="h-full">
       <!-- 描述 tab -->
       <div v-show="active === 'description'" class="p-4 space-y-4">

@@ -52,7 +52,7 @@ function barStyle(trace: LlmTraceItem) {
 <template>
   <section
     v-if="summary || traces.length > 0"
-    class="rounded-lg border border-border bg-bg-panel p-4 shadow-card"
+    class="@container rounded-lg border border-border bg-bg-panel p-4 shadow-card"
     aria-label="LLM 调用追踪"
   >
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -66,7 +66,7 @@ function barStyle(trace: LlmTraceItem) {
     </div>
 
     <!-- 汇总指标胶囊 -->
-    <div v-if="summary" class="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+    <div v-if="summary" class="mb-4 grid gap-2 @sm:grid-cols-2 @2xl:grid-cols-4">
       <div class="rounded border border-border bg-bg-sunken/50 px-3 py-2 tabular-nums">
         <p class="text-[11px] text-text-muted">调用次数</p>
         <p class="mt-0.5 text-base font-bold text-text">
