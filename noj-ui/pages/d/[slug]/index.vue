@@ -155,7 +155,8 @@ useSeoMeta({ title: () => domain.value?.name ?? 'Neuro OJ' });
       </section>
 
       <!-- 主体：左侧推荐题目与评测流，右侧个人能力画像、公告、比赛、题单与教学待办 -->
-      <div class="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div
+        class="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_400px]">
         <div class="space-y-3">
           <HomeRecommendedProblemsCard
             :domain-slug="domain.slug"

@@ -358,6 +358,63 @@ Deno.test({
           await capture(`${label}-${width}`);
         }
       }
+
+      // #820 低分辨率 PC 视口回归（1024×640 / 1280×600 / 1366×640 / 960×900）：
+      // 检测真实子元素右边界裁切、管理后台折叠侧栏不溢出且 resize 不强行重开。
+      for (
+        const viewport of [
+          { width: 1024, height: 640 },
+          { width: 1280, height: 600 },
+          { width: 1366, height: 640 },
+          { width: 960, height: 900 },
+        ]
+      ) {
+        await page.setViewportSize(viewport);
+        await gotoPage(page, "/d/main");
+        await expect(page.locator("#main")).toBeVisible();
+        const homeNoOverflow = await page.evaluate(() => {
+          const header = document.querySelector("header");
+          const headerRight = header?.getBoundingClientRect().right ?? 0;
+          return document.documentElement.scrollWidth <=
+              innerWidth + 1 &&
+            headerRight <= innerWidth + 1;
+        });
+        assertEquals(
+          homeNoOverflow,
+          true,
+          `首页在 ${viewport.width}x${viewport.height} 下不应横向溢出或裁切顶栏`,
+        );
+      }
+
+      await page.setViewportSize({ width: 1024, height: 640 });
+      await gotoPage(page, "/admin");
+      const collapseBtn = page.getByRole("button", { name: "收起侧栏" });
+      await expect(collapseBtn).toBeVisible();
+      await collapseBtn.click();
+      const expandBtn = page.getByRole("button", { name: "展开侧栏" });
+      await expect(expandBtn).toBeVisible();
+      const collapsedFits = await page.evaluate(() => {
+        const aside = document.querySelector("aside");
+        const btn = document.querySelector('button[aria-label="展开侧栏"]');
+        if (!aside || !btn) return false;
+        return btn.getBoundingClientRect().right <=
+          aside.getBoundingClientRect().right + 1;
+      });
+      assertEquals(collapsedFits, true, "折叠态展开侧栏按钮不应溢出侧栏边界");
+      await page.setViewportSize({ width: 1040, height: 640 });
+      await expect(expandBtn).toBeVisible();
+
+      await gotoPage(page, "/admin/legal");
+      await expect(page.locator("#admin-main")).toBeVisible();
+      const legalNoPageOverflow = await page.evaluate(() =>
+        document.documentElement.scrollWidth <= innerWidth + 1
+      );
+      assertEquals(
+        legalNoPageOverflow,
+        true,
+        "/admin/legal 在 1040x640 下整页不应横向溢出",
+      );
+
       assertEquals(errors, []);
     });
   },

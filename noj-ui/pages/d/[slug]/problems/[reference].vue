@@ -151,7 +151,8 @@ useSeoMeta({ title: () => data.value?.content.title ?? '题目' });
           <ProblemSolutions v-if="domain?.configuration.features.community && data.content.kind !== 'objective'"
             :key="`${slug}:${reference}:${user?.id}:solutions`" :slug="slug!" :problem-id="data.reference.problem_id" />
         </div>
-        <aside class="min-w-0 space-y-3 lg:sticky lg:top-[calc(var(--header-h)+12px)] lg:col-span-4 xl:col-span-3">
+        <aside
+          class="min-w-0 space-y-3 lg:sticky lg:top-[calc(var(--header-h)+12px)] lg:max-h-[calc(100dvh-var(--header-h)-24px)] lg:overflow-y-auto lg:col-span-4 xl:col-span-3">
           <ProblemMetaCard :problem="problemView" :stats="publicStats" :problems-to="`/d/${slug}/problems`"
             :calibrated-tier="calibratedTier" />
           <KnowledgeNextLink v-if="!knowledge.disabled.value" :problem-id="data.reference.problem_id"

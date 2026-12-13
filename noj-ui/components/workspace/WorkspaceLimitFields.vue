@@ -220,7 +220,8 @@ function onStorageUnitChange(newUnit: unknown) {
       // 无法无损转换：保留原有 bytes，展示错误并引导用户输入新单位下的整数
       storageUnit.value = targetUnit;
       inputStrings.storage_bytes = '';
-      fieldErrors.storage_bytes = `原存储字节数 (${currentBytes.toLocaleString()} 字节) 无法无损转换为 ${targetUnit.toUpperCase()}，请输入新的整数上限，或切换回字节单位保留原值`;
+      fieldErrors.storage_bytes =
+        `原存储字节数 (${currentBytes.toLocaleString()} 字节) 无法无损转换为 ${targetUnit.toUpperCase()}，请输入新的整数上限，或切换回字节单位保留原值`;
     }
   } else {
     storageUnit.value = targetUnit;
@@ -297,8 +298,9 @@ function getModeOptions(key: keyof WorkspaceLimits) {
 </script>
 
 <template>
-  <div class="grid gap-5 sm:grid-cols-2">
-    <div v-for="field in WORKSPACE_LIMIT_FIELDS" :key="field.key" class="space-y-3 rounded border border-border bg-bg-panel p-3">
+  <div class="grid gap-5 xl:grid-cols-2">
+    <div v-for="field in WORKSPACE_LIMIT_FIELDS" :key="field.key"
+      class="space-y-3 rounded border border-border bg-bg-panel p-3">
       <div>
         <span class="text-sm font-medium text-text">{{ field.label }}</span>
         <div class="mt-1.5">
@@ -316,7 +318,7 @@ function getModeOptions(key: keyof WorkspaceLimits) {
       <div v-if="isCustom[field.key]" class="space-y-2 pt-1 border-t border-border/60">
         <!-- 存储空间专属：单位选择 (GiB / MiB / 字节) + 整数输入 + 常用预设 -->
         <div v-if="field.key === 'storage_bytes'" class="space-y-2">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <UInput
               :model-value="inputStrings.storage_bytes"
               type="number"
@@ -399,11 +401,13 @@ function getModeOptions(key: keyof WorkspaceLimits) {
       <div class="space-y-1.5 pt-2 border-t border-border/60 text-xs tabular-nums">
         <div v-if="effective" class="flex items-center justify-between">
           <span class="text-text-secondary">当前已保存有效值：</span>
-          <span class="font-semibold text-text">{{ effective[field.key] != null ? formatLimit(field.key, effective[field.key]) : '不限制' }}</span>
+          <span
+            class="font-semibold text-text">{{ effective[field.key] != null ? formatLimit(field.key, effective[field.key]) : '不限制' }}</span>
         </div>
         <div v-if="caps" class="flex items-center justify-between text-text-muted">
           <span>实例上限：</span>
-          <span class="text-text-secondary">{{ caps[field.key] != null ? formatLimit(field.key, caps[field.key]) : '不设上限' }}</span>
+          <span
+            class="text-text-secondary">{{ caps[field.key] != null ? formatLimit(field.key, caps[field.key]) : '不设上限' }}</span>
         </div>
         <!-- 只有真实的草稿改变时才显示保存后预计生效 -->
         <div

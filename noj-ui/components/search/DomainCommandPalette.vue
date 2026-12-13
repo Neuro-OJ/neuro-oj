@@ -23,7 +23,9 @@ const results = ref<SearchItem[]>([]);
 const inputRef = ref<HTMLInputElement | null>(null);
 const listboxRef = ref<HTMLElement | null>(null);
 
-const SEARCH_TYPES: Array<{ value: 'problem' | 'contest' | 'submission' | 'announcement'; label: string; icon: string }> = [
+const SEARCH_TYPES: Array<
+  { value: 'problem' | 'contest' | 'submission' | 'announcement'; label: string; icon: string }
+> = [
   { value: 'problem', label: '题目', icon: 'i-lucide-book-open' },
   { value: 'contest', label: '比赛', icon: 'i-lucide-trophy' },
   { value: 'submission', label: '提交', icon: 'i-lucide-file-code-2' },
@@ -50,20 +52,23 @@ interface PaletteAction {
 
 const navActions = computed<PaletteAction[]>(() => {
   const domain = workspace?.domain.value;
-  const entries = domain
-    ? workspaceNavigation(domain, { knowledgeEnabled: !knowledge.disabled.value })
-    : [
-        { label: '首页', section: '', to: workspacePath(slug.value), icon: 'i-lucide-home' },
-        { label: '题库', section: 'problems', to: workspacePath(slug.value, 'problems'), icon: 'i-lucide-book-open' },
-        { label: '题单', section: 'trainings', to: workspacePath(slug.value, 'trainings'), icon: 'i-lucide-list-ordered' },
-        { label: '比赛', section: 'contests', to: workspacePath(slug.value, 'contests'), icon: 'i-lucide-trophy' },
-        ...(isLoggedIn.value
-          ? [
-              { label: '提交', section: 'submissions', to: workspacePath(slug.value, 'submissions'), icon: 'i-lucide-code-2' },
-              { label: '评测队列', section: 'queue', to: workspacePath(slug.value, 'queue'), icon: 'i-lucide-activity' },
-            ]
-          : []),
-      ];
+  const entries = domain ? workspaceNavigation(domain, { knowledgeEnabled: !knowledge.disabled.value }) : [
+    { label: '首页', section: '', to: workspacePath(slug.value), icon: 'i-lucide-home' },
+    { label: '题库', section: 'problems', to: workspacePath(slug.value, 'problems'), icon: 'i-lucide-book-open' },
+    { label: '题单', section: 'trainings', to: workspacePath(slug.value, 'trainings'), icon: 'i-lucide-list-ordered' },
+    { label: '比赛', section: 'contests', to: workspacePath(slug.value, 'contests'), icon: 'i-lucide-trophy' },
+    ...(isLoggedIn.value
+      ? [
+        {
+          label: '提交',
+          section: 'submissions',
+          to: workspacePath(slug.value, 'submissions'),
+          icon: 'i-lucide-code-2',
+        },
+        { label: '评测队列', section: 'queue', to: workspacePath(slug.value, 'queue'), icon: 'i-lucide-activity' },
+      ]
+      : []),
+  ];
 
   const items: PaletteAction[] = entries
     .filter((entry) => entry.section !== 'search')
@@ -136,7 +141,7 @@ const searchActions = computed<PaletteAction[]>(() =>
         if (href) await navigateTo(href);
       },
     };
-  }),
+  })
 );
 
 const activeActions = computed(() => (isSearchMode.value ? searchActions.value : navActions.value));
@@ -313,7 +318,8 @@ async function openFullSearch() {
           >
             <UIcon name="i-lucide-x" class="size-3.5" />
           </button>
-          <kbd class="hidden sm:inline-flex items-center rounded-sm border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-text-muted">ESC</kbd>
+          <kbd
+            class="hidden sm:inline-flex items-center rounded-sm border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-text-muted">ESC</kbd>
         </div>
 
         <!-- 搜索分类切换（输入 >= 2 字符时高亮搜索模式，Tab 可快速切换） -->
@@ -342,7 +348,8 @@ async function openFullSearch() {
         </div>
 
         <!-- 结果与快捷动作区 -->
-        <div ref="listboxRef" class="max-h-[52vh] overflow-y-auto p-2" role="listbox" aria-label="命令面板结果">
+        <div ref="listboxRef" class="max-h-[min(420px,50dvh)] overflow-y-auto p-2" role="listbox"
+          aria-label="命令面板结果">
           <div v-if="loading" class="space-y-1.5 p-2">
             <div v-for="i in 4" :key="i" class="flex items-center gap-3 rounded-sm px-3 py-2.5 animate-pulse">
               <div class="size-4 rounded-sm bg-bg-sunken" />
@@ -369,7 +376,8 @@ async function openFullSearch() {
             @mouseenter="selectedIndex = idx"
             @click="action.run()"
           >
-            <UIcon :name="action.icon" class="size-4 shrink-0" :class="selectedIndex === idx ? 'text-primary' : 'text-text-muted'" />
+            <UIcon :name="action.icon" class="size-4 shrink-0"
+              :class="selectedIndex === idx ? 'text-primary' : 'text-text-muted'" />
             <div class="min-w-0 flex-1">
               <div class="truncate text-sm font-medium">{{ action.title }}</div>
               <div class="truncate text-xs text-text-muted">{{ action.subtitle }}</div>
@@ -384,11 +392,13 @@ async function openFullSearch() {
         </div>
 
         <!-- 底部快捷键提示 + 完整搜索页跳转 -->
-        <div class="flex items-center justify-between border-t border-border bg-bg-sunken/70 px-4 py-2 text-[11px] text-text-muted">
+        <div
+          class="flex items-center justify-between border-t border-border bg-bg-sunken/70 px-4 py-2 text-[11px] text-text-muted">
           <div class="flex items-center gap-3">
             <span><kbd class="rounded-sm border border-border bg-bg-panel px-1 py-0.5 font-mono">↑↓</kbd> 选择</span>
             <span><kbd class="rounded-sm border border-border bg-bg-panel px-1 py-0.5 font-mono">↵</kbd> 打开</span>
-            <span class="hidden sm:inline"><kbd class="rounded-sm border border-border bg-bg-panel px-1 py-0.5 font-mono">Tab</kbd> 切换类型</span>
+            <span
+              class="hidden sm:inline"><kbd class="rounded-sm border border-border bg-bg-panel px-1 py-0.5 font-mono">Tab</kbd> 切换类型</span>
           </div>
           <button
             type="button"

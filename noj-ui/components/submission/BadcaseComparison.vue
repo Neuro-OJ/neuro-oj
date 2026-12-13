@@ -65,7 +65,7 @@ async function copyOutput(text: string | null) {
 <template>
   <section
     v-if="badcases.length > 0"
-    class="rounded-lg border border-border bg-bg-panel p-4 shadow-card"
+    class="@container rounded-lg border border-border bg-bg-panel p-4 shadow-card"
     aria-label="Badcase 对比"
   >
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -195,7 +195,7 @@ async function copyOutput(text: string | null) {
         <!-- 左右分栏对比 + 行级 Diff 高亮 -->
         <div
           v-if="item.expected_output !== null || item.actual_output !== null"
-          class="grid gap-3 lg:grid-cols-2"
+          class="grid gap-3 @2xl:grid-cols-2"
         >
           <!-- 期望输出 -->
           <div class="min-w-0">

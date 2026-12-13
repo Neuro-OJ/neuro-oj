@@ -119,7 +119,7 @@ const currentBreadcrumb = computed(() => {
       </button>
 
       <span
-        class="hidden lg:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border border-border text-text-secondary"
+        class="hidden xl:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border border-border text-text-secondary"
         :title="buildInfo ? `前端构建：${buildInfoText(buildInfo)} · 部署环境未知` : '部署环境未知'"
       >
         {{ version === UNKNOWN_TEXT ? '前端版本未知' : `前端 ${version}` }}

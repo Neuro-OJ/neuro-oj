@@ -147,7 +147,7 @@ const { theme: siteTheme, toggle: toggleSiteTheme } = useSiteTheme();
         :ui="{ content: 'w-64' }">
         <button
           type="button"
-          class="inline-flex max-w-36 sm:max-w-48 items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] font-medium text-text transition-colors hover:bg-bg-sunken"
+          class="inline-flex max-w-36 xl:max-w-48 items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] font-medium text-text transition-colors hover:bg-bg-sunken"
           aria-label="切换当前域"
           :title="`当前域：${currentDomainLabel} (@${slug})`"
         >
@@ -158,7 +158,7 @@ const { theme: siteTheme, toggle: toggleSiteTheme } = useSiteTheme();
       <NuxtLink
         v-else
         :to="workspacePath(slug)"
-        class="inline-flex max-w-36 sm:max-w-48 items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] font-medium text-text no-underline transition-colors hover:bg-bg-sunken"
+        class="inline-flex max-w-36 xl:max-w-48 items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] font-medium text-text no-underline transition-colors hover:bg-bg-sunken"
         :title="`当前域：${currentDomainLabel} (@${slug})`"
       >
         <span class="truncate">{{ currentDomainLabel }}</span>
@@ -183,7 +183,7 @@ const { theme: siteTheme, toggle: toggleSiteTheme } = useSiteTheme();
       <div class="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
         <button
           type="button"
-          class="hidden sm:inline-flex w-56 items-center gap-2 rounded-md border border-border bg-bg-panel px-2 py-1 text-xs text-text-muted shadow-[0_1px_1px_rgba(0,0,0,0.03)] transition-colors hover:border-border-strong hover:text-text-secondary"
+          class="hidden sm:inline-flex w-40 xl:w-56 items-center gap-2 rounded-md border border-border bg-bg-panel px-2 py-1 text-xs text-text-muted shadow-[0_1px_1px_rgba(0,0,0,0.03)] transition-colors hover:border-border-strong hover:text-text-secondary"
           aria-label="打开域内命令面板 (快捷键 Ctrl+K)"
           @click="commandPalette.open()"
         >

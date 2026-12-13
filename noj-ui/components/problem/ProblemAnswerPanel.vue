@@ -58,49 +58,52 @@ interface AnswerTexts {
   scoreResult: (score: number) => string;
 }
 
-const props = withDefaults(defineProps<{
-  /** `library`：题库详情；`contest`：比赛赛题。 */
-  context: 'library' | 'contest';
-  /** 当前使用域 slug（提交详情链接与登录跳转都用它，组件不自行解析 URL）。 */
-  slug: string;
-  isObjective: boolean;
-  submissionMode: SubmissionMode;
-  supportedLanguages?: string[];
-  artifactMaxSizeMb?: number | null;
-  /** 比赛固定版本 / 题库当前作答版本；提交必须原样回传。 */
-  versionId: string;
-  version: number;
-  /** 客观题小题（由调用方按上下文读取）。 */
-  questions?: AnswerQuestion[] | null;
-  questionsError?: string;
-  /** 界面题 HTML（由调用方按上下文读取）。 */
-  uiHtml?: string | null;
-  uiError?: string;
-  /** 输入与提交是否可用（比赛为受理窗口 + 已报名）。 */
-  writable: boolean;
-  /** 比赛客观题是否已交卷（刷新页面后保持锁定）。 */
-  objectiveSubmitted?: boolean;
-  draftKey: string;
-  guestKey?: string;
-  /** 本地草稿是否要求登录：题库允许游客草稿（登录后认领），比赛要求登录。 */
-  draftRequiresLogin?: boolean;
-  /** 游客提示里的登录跳转目标（页面自己传 route.fullPath，组件不依赖路由）。 */
-  loginRedirect?: string;
-  handlers: AnswerHandlers;
-  texts?: Partial<AnswerTexts>;
-}>(), {
-  supportedLanguages: () => [],
-  artifactMaxSizeMb: null,
-  questions: null,
-  questionsError: undefined,
-  uiHtml: null,
-  uiError: undefined,
-  objectiveSubmitted: false,
-  guestKey: undefined,
-  draftRequiresLogin: false,
-  loginRedirect: '/',
-  texts: () => ({}),
-});
+const props = withDefaults(
+  defineProps<{
+    /** `library`：题库详情；`contest`：比赛赛题。 */
+    context: 'library' | 'contest';
+    /** 当前使用域 slug（提交详情链接与登录跳转都用它，组件不自行解析 URL）。 */
+    slug: string;
+    isObjective: boolean;
+    submissionMode: SubmissionMode;
+    supportedLanguages?: string[];
+    artifactMaxSizeMb?: number | null;
+    /** 比赛固定版本 / 题库当前作答版本；提交必须原样回传。 */
+    versionId: string;
+    version: number;
+    /** 客观题小题（由调用方按上下文读取）。 */
+    questions?: AnswerQuestion[] | null;
+    questionsError?: string;
+    /** 界面题 HTML（由调用方按上下文读取）。 */
+    uiHtml?: string | null;
+    uiError?: string;
+    /** 输入与提交是否可用（比赛为受理窗口 + 已报名）。 */
+    writable: boolean;
+    /** 比赛客观题是否已交卷（刷新页面后保持锁定）。 */
+    objectiveSubmitted?: boolean;
+    draftKey: string;
+    guestKey?: string;
+    /** 本地草稿是否要求登录：题库允许游客草稿（登录后认领），比赛要求登录。 */
+    draftRequiresLogin?: boolean;
+    /** 游客提示里的登录跳转目标（页面自己传 route.fullPath，组件不依赖路由）。 */
+    loginRedirect?: string;
+    handlers: AnswerHandlers;
+    texts?: Partial<AnswerTexts>;
+  }>(),
+  {
+    supportedLanguages: () => [],
+    artifactMaxSizeMb: null,
+    questions: null,
+    questionsError: undefined,
+    uiHtml: null,
+    uiError: undefined,
+    objectiveSubmitted: false,
+    guestKey: undefined,
+    draftRequiresLogin: false,
+    loginRedirect: '/',
+    texts: () => ({}),
+  },
+);
 
 const emit = defineEmits<{ refresh: []; 'ui-self-test': []; submitted: [id: string] }>();
 
@@ -108,14 +111,18 @@ const labels = computed<AnswerTexts>(() => ({
   title: props.context === 'contest' ? '比赛作答' : '作答',
   template: props.context === 'contest' ? '载入比赛模板' : '载入版本模板',
   templateConfirm: props.context === 'contest' ? '用比赛固定版本模板替换当前代码？' : '用本版本模板替换当前代码？',
-  templateMissing: props.context === 'contest' ? '此比赛版本没有模板，当前代码已保留' : '此版本没有代码模板，当前代码已保留',
+  templateMissing: props.context === 'contest'
+    ? '此比赛版本没有模板，当前代码已保留'
+    : '此版本没有代码模板，当前代码已保留',
   submit: props.context === 'contest' ? '提交比赛评测' : '提交评测',
   objectiveSubmit: props.context === 'contest' ? '一次正式交卷' : '交卷',
   objectiveConfirm: props.context === 'contest'
     ? '比赛客观题仅允许一次正式交卷。确认提交当前答案？'
     : '按当前作答提交这份客观题。',
   objectiveConfirmTitle: props.context === 'contest' ? '正式交卷' : '确认交卷',
-  versionChanged: props.context === 'contest' ? '比赛固定版本已变化，当前输入保留' : '题库作答版本已变化，当前输入已保留',
+  versionChanged: props.context === 'contest'
+    ? '比赛固定版本已变化，当前输入保留'
+    : '题库作答版本已变化，当前输入已保留',
   versionSwitch: props.context === 'contest' ? '确认新版本' : `切换到 V${props.version}`,
   versionConfirm: props.context === 'contest'
     ? '固定作答版本已变化，保留代码与答案后切换。请重新核对新题面。'
@@ -165,7 +172,9 @@ const questions = computed<AnswerQuestion[]>(() => props.questions ?? []);
 const uiValues = computed(() => parseValues(code.value));
 
 /** 比赛客观题一次交卷后按钮必须真正不可用，避免赛题被反复提交。 */
-const objectiveLocked = computed(() => props.context === 'contest' && (props.objectiveSubmitted || result.value !== null));
+const objectiveLocked = computed(() =>
+  props.context === 'contest' && (props.objectiveSubmitted || result.value !== null)
+);
 const canWrite = computed(() => props.writable && !objectiveLocked.value);
 const canSubmit = computed(() => {
   if (!canWrite.value || submitting.value || changed.value) return false;
@@ -212,9 +221,11 @@ async function restoreGuestDraft() {
 
 /** 版本变化不清空输入：用户明确确认后才切换作答版本。 */
 async function switchVersion() {
-  if (!await dialog.confirm(labels.value.versionConfirm, {
-    title: props.context === 'contest' ? '确认比赛版本' : '作答版本已变化',
-  })) return;
+  if (
+    !await dialog.confirm(labels.value.versionConfirm, {
+      title: props.context === 'contest' ? '确认比赛版本' : '作答版本已变化',
+    })
+  ) return;
   const savedCode = code.value;
   const savedAnswers = { ...answers.value };
   version.value = props.versionId;
@@ -229,7 +240,9 @@ async function switchVersion() {
 
 async function loadTemplate() {
   if (!canWrite.value || loadingTemplate.value || changed.value) return;
-  if (code.value.trim() && !await dialog.confirm(labels.value.templateConfirm, { title: labels.value.template })) return;
+  if (code.value.trim() && !await dialog.confirm(labels.value.templateConfirm, { title: labels.value.template })) {
+    return;
+  }
   const operation = scope();
   loadingTemplate.value = true;
   failure.value = '';
@@ -253,9 +266,11 @@ async function loadTemplate() {
 
 async function submit() {
   if (!canSubmit.value) return;
-  if (props.isObjective && !await dialog.confirm(labels.value.objectiveConfirm, {
-    title: labels.value.objectiveConfirmTitle,
-  })) return;
+  if (
+    props.isObjective && !await dialog.confirm(labels.value.objectiveConfirm, {
+      title: labels.value.objectiveConfirmTitle,
+    })
+  ) return;
   const operation = scope();
   submitting.value = true;
   failure.value = '';
@@ -306,7 +321,8 @@ defineExpose({
       </div>
       <div class="flex items-center gap-2">
         <slot name="header-actions" />
-        <UButton v-if="context === 'library'" color="neutral" variant="ghost" icon="i-lucide-refresh-cw" @click="emit('refresh')">
+        <UButton v-if="context === 'library'" color="neutral" variant="ghost" icon="i-lucide-refresh-cw"
+          @click="emit('refresh')">
           检查版本
         </UButton>
       </div>
@@ -357,7 +373,8 @@ defineExpose({
               :value="String(option.key)" :checked="isPicked(question, option.key)" :disabled="!canWrite || submitting"
               @change="toggle(question, option.key)">
             <span class="flex items-center gap-1.5">
-              <span v-if="typeof option.key === 'string' && !option.text.startsWith(`${option.key}.`)" aria-hidden="true"
+              <span v-if="typeof option.key === 'string' && !option.text.startsWith(`${option.key}.`)"
+                aria-hidden="true"
                 class="font-medium text-text-secondary">{{ option.key }}.</span>
               <span>{{ option.text }}</span>
             </span>
@@ -381,7 +398,8 @@ defineExpose({
     <template v-else-if="isUi">
       <UAlert v-if="uiError" color="error" :title="uiError" />
       <UiProblemFrame v-if="uiHtml" :html="uiHtml" :values="uiValues"
-        :result="uiResult" :title="`V${versionNumber}`" :disabled="!canWrite || submitting" class="h-[560px] w-full"
+        :result="uiResult" :title="`V${versionNumber}`" :disabled="!canWrite || submitting"
+        class="h-[clamp(320px,55dvh,560px)] w-full"
         @update:values="setUiValues" @submit="submit" @self-test="emit('ui-self-test')" />
       <slot name="ui-extras" :code="code" />
     </template>
