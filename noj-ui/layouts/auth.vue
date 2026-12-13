@@ -8,5 +8,6 @@
             <slot />
         </main>
         <FooterBar />
+        <DomainCommandPalette />
     </div>
 </template>

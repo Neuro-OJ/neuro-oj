@@ -10,23 +10,6 @@ const { ipBanned, ipBanInfo, userBanned, userBanInfo } = useBanStatus();
 // 政策重大变更同意弹窗（PIPL）：登录用户存在未同意的重大版本时展示
 const { user } = useAuth();
 const pendingConsents = computed(() => user.value ? collectPendingConsents(user.value.legal) : []);
-
-const { open: _openPalette, toggle: toggleCommandPalette } = useDomainCommandPalette();
-
-function onGlobalKeydown(e: KeyboardEvent) {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault();
-    toggleCommandPalette();
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', onGlobalKeydown);
-});
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', onGlobalKeydown);
-});
 </script>
 <template>
   <div class="flex flex-col min-h-screen w-full overflow-x-hidden bg-bg-page">

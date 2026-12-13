@@ -181,7 +181,7 @@ async function registerViaUI(
   const p = await goto("/register");
   await p.getByPlaceholder("3-30 位字母、数字或下划线").fill(username);
   await p.getByPlaceholder("请输入邮箱地址").fill(email);
-  await p.getByPlaceholder("至少 8 位，需包含大小写字母和数字").fill(password);
+  await p.getByLabel("密码", { exact: true }).fill(password);
   await p.getByPlaceholder("再次输入密码").fill(password);
   // PIPL 硬门槛：未勾选同意条款时注册按钮 disabled，须先勾选
   await p.getByRole("checkbox", { name: "同意服务条款与隐私政策" }).check();
@@ -191,7 +191,7 @@ async function registerViaUI(
 async function loginViaUI(username: string, password: string): Promise<void> {
   const p = await goto("/login");
   await p.getByPlaceholder("请输入用户名或邮箱").fill(username);
-  await p.getByPlaceholder("至少 8 位，需包含大小写字母和数字").fill(password);
+  await p.getByLabel("密码", { exact: true }).fill(password);
   await p.getByRole("button", { name: "登录", exact: true }).click();
   // 登录成功后跳离 /login 与根路径中转页（`/` 使用 layout: false 解析工作空间后重定向至 `/d/<slug>`），
   // 避免在布局切换瞬间点击用户菜单导致下拉被卸载/关闭。
@@ -409,7 +409,7 @@ Deno.test("[ui/browser] 5/5 登录失败显示错误提示", async () => {
   await inBrowser("ui-flows-login-failure", "anonymous", async () => {
     const p = await goto("/login");
     await p.getByPlaceholder("请输入用户名或邮箱").fill("nonexistent@test.com");
-    await p.getByPlaceholder("至少 8 位，需包含大小写字母和数字").fill(
+    await p.getByLabel("密码", { exact: true }).fill(
       "WrongPass123",
     );
     await p.getByRole("button", { name: "登录", exact: true }).click();

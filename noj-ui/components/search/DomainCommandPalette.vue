@@ -6,7 +6,7 @@ import { workspaceNavigation } from '~/utils/domain/workspace/workspace-navigati
 import { workspaceSettingsNavigation } from '~/utils/domain/workspace/workspace-settings';
 import { extractApiError } from '~/utils/server/apiError';
 
-const { isOpen, close } = useDomainCommandPalette();
+const { isOpen, close, toggle: toggleCommandPalette } = useDomainCommandPalette();
 const slug = useNavigationDomain();
 const workspace = useOptionalWorkspace();
 const { user, isLoggedIn } = useAuth();
@@ -222,6 +222,22 @@ function cycleType(direction: 1 | -1 = 1) {
   const nextIdx = (idx + direction + SEARCH_TYPES.length) % SEARCH_TYPES.length;
   activeType.value = SEARCH_TYPES[nextIdx]!.value;
 }
+
+function onGlobalKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    toggleCommandPalette();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onGlobalKeydown);
+  close();
+});
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Tab') {

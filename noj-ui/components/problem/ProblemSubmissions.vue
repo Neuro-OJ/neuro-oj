@@ -3,13 +3,16 @@ import { workspaceCacheKey, workspacePath } from '~/utils/domain/workspace/works
 import { extractApiError } from '~/utils/server/apiError';
 import { formatDateTime, getStatusLabel } from '~/utils/domain/submission/submissionFormat';
 
-const props = defineProps<{ slug: string; problemId: string; contestId?: string; title?: string }>();
+const props = defineProps<
+  { slug: string; problemId: string; problemRef?: string; contestId?: string; title?: string }
+>();
 const { user } = useAuth();
 const api = useDomainSubmissions();
 const historyTo = computed(() => ({
   path: workspacePath(props.slug, 'submissions'),
   query: {
     problem_id: props.problemId,
+    problem_ref: props.problemRef,
     username: user.value?.username ?? '',
     ...(props.contestId ? { contest_id: props.contestId } : {}),
   },

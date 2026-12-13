@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { ref, watch } from "vue"
+import type { JudgeNodeView } from "~/types/judge-nodes"
 
 definePageMeta({
   layout: "admin",
@@ -29,6 +30,12 @@ interface AuditLogSummary {
   created_at: string
 }
 
+interface QueueHealth {
+  judge: { queue_length: number }
+  redis_ok: boolean
+}
+
+const infrastructure = ref<{ label: string; ok: boolean | undefined; detail: string }[]>([])
 const stats = ref<StatsCard[]>([])
 const statsLoading = ref(true)
 const statsError = ref("")
@@ -64,7 +71,7 @@ function statCard(
   }
 }
 
-/** silent=true 用于轮询：不置 loading、不清错误，失败保留旧数据 */
+/** 轮询不置 loading；状态探测失败时清除旧信号，避免误报。 */
 async function loadStats(silent = false) {
   const currentRequest = ++requestVersion
   if (!silent) {
@@ -72,17 +79,47 @@ async function loadStats(silent = false) {
     statsError.value = ""
   }
 
-  const [userRes, problemRes, submissionRes, queueRes, reportsRes, auditRes] = await Promise.allSettled([
+  const probeOptions = { silent: true, timeout: 3000, retry: 0 }
+  const results = await Promise.allSettled([
     api.get<{ pagination: { total: number } }>("/api/v1/admin/identity/users", { silent: true }),
     api.get<{ total: number }>("/api/v1/problems", { silent: true }),
     api.get<{ pagination: { total: number } }>("/api/v1/admin/submission/submissions", { silent: true }),
     api.get<{ stats: { pending_count: number; judging_count: number; completed_today: number } }>("/api/v1/instance/queue", { silent: true }),
     api.get<{ data: unknown[] }>("/api/v1/admin/community/reports?status=pending", { silent: true }),
     api.get<{ data: AuditLogSummary[] }>("/api/v1/admin/system/audit-logs?per_page=5", { silent: true }),
+    api.get<QueueHealth>("/api/v1/admin/submission/queue/health", probeOptions),
+    api.get<{ data: JudgeNodeView[] }>("/api/v1/admin/judge-nodes", probeOptions),
   ])
   if (currentRequest !== requestVersion) return
 
-  const completedToday = queueRes.status === "fulfilled" ? queueRes.value.stats.completed_today : 0
+  const [userRes, problemRes, submissionRes, queueRes, reportsRes, auditRes, healthRes, nodesRes] = results
+  const health = healthRes.status === "fulfilled" ? healthRes.value : undefined
+  // 租约队列从 PostgreSQL 聚合，-1 表示查询失败；Redis 由同一接口独立 PING。
+  const queueLength = health?.judge?.queue_length
+  const nodes = nodesRes.status === "fulfilled" ? nodesRes.value?.data : undefined
+  const online = Array.isArray(nodes) && nodes.every((node) => typeof node?.online === "boolean")
+    ? nodes.filter((node) => node.online).length
+    : undefined
+  infrastructure.value = [
+    { label: "Core API", ok: results.some((result) => result.status === "fulfilled") || undefined, detail: "请求成功" },
+    {
+      label: "PostgreSQL",
+      ok: typeof queueLength === "number" ? queueLength >= 0 : undefined,
+      detail: queueLength !== undefined && queueLength >= 0 ? "队列查询成功" : "队列查询失败",
+    },
+    {
+      label: "Redis",
+      ok: typeof health?.redis_ok === "boolean" ? health.redis_ok : undefined,
+      detail: health?.redis_ok ? "PING 成功" : "PING 失败",
+    },
+    {
+      label: "Judge Worker",
+      ok: online === undefined ? undefined : online > 0,
+      detail: nodes?.length ? `${online}/${nodes.length} 在线` : "暂无节点",
+    },
+  ]
+
+  const completedToday = queueRes.status === "fulfilled" ? queueRes.value.stats.completed_today : null
 
   stats.value = [
     statCard("用户规模", "i-lucide-users", "text-primary", "bg-primary-bg border-primary/20", "注册开发者与选手", userRes),
@@ -94,7 +131,8 @@ async function loadStats(silent = false) {
       icon: "i-lucide-cpu",
       colorClass: "text-purple-600",
       badgeClass: "bg-purple-50 border-purple-200",
-      subText: "沙箱容器执行已完成",
+      subText: completedToday === null ? undefined : "沙箱容器执行已完成",
+      error: completedToday === null ? "加载失败" : undefined,
     },
   ]
 
@@ -106,7 +144,7 @@ async function loadStats(silent = false) {
     recentAuditLogs.value = auditRes.value.data.slice(0, 5)
   }
 
-  if (!silent) queueError.value = queueRes.status === "rejected" ? "队列状态加载失败" : ""
+  queueError.value = queueRes.status === "rejected" ? "队列状态加载失败" : ""
 
   if (stats.value.every((card) => card.error) && queueRes.status === "rejected") {
     if (!silent) statsError.value = "加载统计数据失败"
@@ -323,39 +361,23 @@ function formatRelativeTime(dateStr: string): string {
           <!-- 基础设施心跳矩阵 -->
           <div class="pt-4 border-t border-border mt-2">
             <h3 class="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">核心基础设施状态</h3>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div class="flex items-center gap-2 p-2.5 rounded bg-bg-page/50 border border-border/50">
-                <span class="size-2 rounded-full bg-success-600 shrink-0" />
-                <div class="flex flex-col min-w-0">
-                  <span class="font-medium text-text truncate">Core API</span>
-                  <span class="text-[10px] text-text-muted">端口 8000</span>
-                </div>
+            <dl class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div
+                v-for="item in infrastructure"
+                :key="item.label"
+                class="p-2.5 rounded bg-bg-page/50 border border-border/50"
+              >
+                <dt class="flex items-center gap-2 font-medium text-text">
+                  <span
+                    class="size-2 rounded-full shrink-0"
+                    :class="item.ok === undefined ? 'bg-text-muted' : item.ok ? 'bg-signal' : 'bg-warning-text'"
+                    aria-hidden="true"
+                  />
+                  <span class="truncate">{{ item.label }}</span>
+                </dt>
+                <dd class="pl-4 text-[10px] text-text-muted">{{ item.ok === undefined ? "未知" : item.detail }}</dd>
               </div>
-
-              <div class="flex items-center gap-2 p-2.5 rounded bg-bg-page/50 border border-border/50">
-                <span class="size-2 rounded-full bg-success-600 shrink-0" />
-                <div class="flex flex-col min-w-0">
-                  <span class="font-medium text-text truncate">PostgreSQL</span>
-                  <span class="text-[10px] text-text-muted">端口 5432</span>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-2 p-2.5 rounded bg-bg-page/50 border border-border/50">
-                <span class="size-2 rounded-full bg-success-600 shrink-0" />
-                <div class="flex flex-col min-w-0">
-                  <span class="font-medium text-text truncate">Redis MQ</span>
-                  <span class="text-[10px] text-text-muted">端口 6379</span>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-2 p-2.5 rounded bg-bg-page/50 border border-border/50">
-                <span class="size-2 rounded-full bg-success-600 shrink-0" />
-                <div class="flex flex-col min-w-0">
-                  <span class="font-medium text-text truncate">Judge Worker</span>
-                  <span class="text-[10px] text-text-muted">Docker 沙箱</span>
-                </div>
-              </div>
-            </div>
+            </dl>
           </div>
         </div>
 

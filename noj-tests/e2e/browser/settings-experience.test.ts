@@ -31,7 +31,7 @@ Deno.test({
       page.on("pageerror", (error) => errors.push(error.message));
       await gotoPage(page, "/login");
       await page.getByPlaceholder("请输入用户名或邮箱").fill("e2e_admin");
-      await page.getByPlaceholder("至少 8 位，需包含大小写字母和数字")
+      await page.getByLabel("密码", { exact: true })
         .fill(Deno.env.get("E2E_ADMIN_PASS") || "E2eAdminChangedPass1");
       await page.getByRole("button", { name: "登录", exact: true }).click();
       await page.waitForURL((url) => !url.pathname.startsWith("/login"));

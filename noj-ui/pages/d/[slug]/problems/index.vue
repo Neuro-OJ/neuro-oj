@@ -80,7 +80,8 @@ useSeoMeta({ title: '题库' });
     <AsyncContent :status="error ? 'error' : status === 'pending' ? 'loading' : rows.length ? 'data' : 'empty'"
       :error="error ? extractApiError(error).message : undefined" empty-text="暂无符合条件的题目" @retry="refresh()">
       <template #loading>
-        <TableSkeleton :rows="12" :columns="['w-16', 'flex-1', 'w-14', 'w-28', 'w-14', 'w-14', 'w-16']" />
+        <TableSkeleton class="w-full" :rows="12"
+          :columns="['w-16', 'flex-1', 'w-14', 'hidden w-28 lg:block', 'hidden w-14 sm:block', 'hidden w-14 sm:block', 'hidden w-16 sm:block']" />
       </template>
       <div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
         <UTable :columns="columns" :data="rows"

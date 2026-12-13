@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  type CommunityBoardBase,
   type CommunityCounts,
   type CommunityConfig,
   type PostRow,
@@ -61,7 +62,7 @@ const showEditor = ref(false)
 const title = ref("")
 const content = ref("")
 const boardId = ref("")
-const boards = ref<{ id: string; name: string }[]>([])
+const boards = ref<CommunityBoardBase[] | null>(null)
 const boardError = ref("")
 const publishing = ref(false)
 // 题解关联题目：problemId 为最终提交值，problemQuery 为搜索框显示文本
@@ -80,15 +81,26 @@ const problemSearching = ref(false)
 const showProblemDropdown = ref(false)
 let problemSearchSeq = 0
 
-const canCreateCurrentType = computed(() => {
-  if (!config.value || config.value.read_only) return false
-  // 赛时社区全局静默：服务端拒绝一切发帖，入口预先禁用
-  if (config.value.contest_silence) return false
-  const permission = activeType.value === "discussion"
-    ? "discussion"
-    : activeType.value
-  return config.value.permissions[permission] === true
-})
+function canPost(cfg: CommunityConfig | null, type: PostType) {
+  return isLoggedIn.value && !!cfg?.enabled && !cfg.read_only && !cfg.contest_silence &&
+    cfg[typeFlag[type]] === true && cfg.permissions[type] === true
+}
+
+const missingBoard = computed(() =>
+  activeType.value === "discussion" && canPost(config.value, "discussion") && !boards.value?.length,
+)
+const canPublish = computed(() => canPost(config.value, activeType.value) && !missingBoard.value)
+
+async function loadBoards(cfg: CommunityConfig) {
+  if (!canPost(cfg, "discussion")) return null
+  try {
+    const result = await api.get<{ data: CommunityBoardBase[] }>(scope.apiPath("boards"), { silent: true })
+    return result.data
+  } catch {
+    // 板块服务故障不应阻塞浏览帖子，也不能误报为尚未建板。
+    return null
+  }
+}
 
 const canReport = computed(
   () => isLoggedIn.value && config.value?.permissions.report === true &&
@@ -202,29 +214,9 @@ async function clearSearch() {
   await loadPosts()
 }
 
-async function prepareEditor() {
-  if (!isLoggedIn.value) return navigateTo("/login")
-  if (!canCreateCurrentType.value) {
-    toast.error("当前账号没有发布此类内容的权限")
-    return
-  }
-  if (activeType.value === "discussion" && boards.value.length === 0) {
-    try {
-      const result = await api.get<{ data: { id: string; name: string }[] }>(
-        scope.apiPath("boards"),
-      )
-      boards.value = result.data
-      boardId.value = boards.value[0]?.id ?? ""
-      boardError.value = ""
-    } catch {
-      return
-    }
-  }
-  if (activeType.value === "discussion" && !boardId.value) {
-    boardError.value = "暂无可用板块，无法发布讨论"
-    toast.error("暂无可用板块，无法发布讨论")
-    return
-  }
+function prepareEditor() {
+  if (!canPublish.value) return
+  boardError.value = ""
   showEditor.value = true
 }
 
@@ -293,7 +285,7 @@ function delayCloseProblemDropdown() {
 }
 
 async function publish() {
-  if (publishing.value || !canCreateCurrentType.value) return
+  if (publishing.value || !canPublish.value) return
   publishing.value = true
   try {
     if (activeType.value === "discussion" && !boardId.value) {
@@ -350,10 +342,11 @@ const { data: initialData, error: initialError, status: initialStatus, refresh: 
       : (enabled[0] ?? 'discussion')
     activeType.value = chosen
     if (!cfg?.enabled || enabled.length === 0) {
-      return { activeType: chosen, posts: [], counts: null, nextCursor: null }
+      return { activeType: chosen, posts: [], counts: null, nextCursor: null, boards: null }
     }
 
-    const postsRes = await api.get<{ data: PostRow[]; next_cursor: string | null }>(
+    const [postsRes, boards] = await Promise.all([
+      api.get<{ data: PostRow[]; next_cursor: string | null }>(
         scope.apiPath('posts'),
         {
           query: {
@@ -363,7 +356,9 @@ const { data: initialData, error: initialError, status: initialStatus, refresh: 
           },
           silent: true,
         },
-      )
+      ),
+      loadBoards(cfg),
+    ])
     const posts = addPostPreviews(postsRes.data)
     const nextCursor = postsRes.next_cursor ?? null
 
@@ -378,7 +373,7 @@ const { data: initialData, error: initialError, status: initialStatus, refresh: 
       counts = null
     }
 
-    return { activeType: chosen, posts, counts, nextCursor }
+    return { activeType: chosen, posts, counts, nextCursor, boards }
   },
 )
 
@@ -388,13 +383,15 @@ watch(initialData, (value) => {
     activeType.value = value.activeType
     posts.value = value.posts
     counts.value = value.counts
+    boards.value = value.boards
+    boardId.value = value.boards?.[0]?.id ?? ""
     nextCursor.value = value.nextCursor
     loading.value = false
   }
 }, { immediate: true })
 
 onMounted(() => {
-  if (route.query.compose === '1' && canCreateCurrentType.value) void prepareEditor()
+  if (route.query.compose === '1') prepareEditor()
 })
 </script>
 
@@ -405,10 +402,18 @@ onMounted(() => {
         <h1 class="text-3xl font-bold text-text">社区</h1>
         <p class="mt-2 text-text-secondary">在题解、讨论和动态中一起成长。</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <UButton color="primary" variant="outline" v-if="config?.enabled && isLoggedIn" :to="scope.href('notifications')" icon="i-lucide-bell">本域通知</UButton>
         <UButton color="primary" variant="outline" v-if="config?.permissions.moderate" :to="scope.href('manage')" icon="i-lucide-shield">社区管理</UButton>
-        <UButton color="primary" v-if="config?.enabled && isLoggedIn && !config.read_only"  :disabled="!canCreateCurrentType" :title="canCreateCurrentType ? '发布内容' : config.contest_silence ? '本域公开赛进行期间暂停发布，赛后恢复' : '当前账号没有发布此类内容的权限'" @click="prepareEditor"><UIcon name="i-lucide-plus" class="size-4" />发布内容</UButton>
+        <UButton
+          v-if="config?.enabled && isLoggedIn && !config.read_only && !missingBoard"
+          color="primary"
+          :disabled="!canPublish"
+          :title="canPublish ? '发布内容' : config.contest_silence ? '本域公开赛进行期间暂停发布，赛后恢复' : '当前账号没有发布此类内容的权限'"
+          @click="prepareEditor"
+        >
+          <UIcon name="i-lucide-plus" class="size-4" />发布内容
+        </UButton>
       </div>
     </div>
 
@@ -441,6 +446,11 @@ onMounted(() => {
         <div class="flex items-end gap-2"><UButton color="primary" type="submit"><UIcon name="i-lucide-search" class="size-4" />搜索</UButton><UButton color="primary" variant="outline" v-if="isFiltering"  type="button" @click="clearSearch">清除</UButton></div>
       </form>
 
+      <UAlert v-if="missingBoard && !boards" class="mb-6" color="warning" title="讨论板块加载失败，暂时无法发布讨论。">
+        <template #actions>
+          <UButton variant="outline" :loading="initialStatus === 'pending'" @click="retryInitial()">重试加载板块</UButton>
+        </template>
+      </UAlert>
       <form v-if="showEditor" class="mb-6 rounded-lg border border-border bg-bg-panel p-5 shadow-card" @submit.prevent="publish">
         <div class="mb-3 flex items-center justify-between gap-2">
           <h2 class="font-semibold">发布{{ typeLabel[activeType] }}</h2>
@@ -456,7 +466,7 @@ onMounted(() => {
           </ul>
           <p class="mt-1 text-xs text-text-muted">当前关联题目：{{ problemQuery || '未选择' }}（可手动输入题目 ID）</p>
         </div>
-        <USelect v-if="activeType === 'discussion'" v-model="boardId" :items="boards.map((b) => ({ label: b.name, value: b.id }))" class="mb-3 w-full" :placeholder="boards.length ? '选择板块' : '暂无可用板块'" />
+        <USelect v-if="activeType === 'discussion' && boards" v-model="boardId" :items="boards.map((b) => ({ label: b.name, value: b.id }))" class="mb-3 w-full" placeholder="选择板块" />
         <p v-if="boardError" class="mb-3 text-xs text-error-text">{{ boardError }}</p>
         <p v-if="config?.under_review" class="mb-3 rounded border border-yellow-200 bg-yellow-50 px-3 py-2 text-xs text-yellow-800">
           新账号内容需经审核后公开：提交后仅你与审核员可见，审核通过会出现在列表中。
@@ -480,7 +490,14 @@ onMounted(() => {
       </UAlert>
       <div v-else-if="loading" class="py-12 text-center text-text-secondary">加载中…</div>
       <div v-else-if="posts.length === 0" class="rounded-lg border border-dashed border-border p-10 text-center text-text-secondary">
-        <p>{{ isFiltering ? '没有匹配的帖子。' : '还没有内容，来发布第一篇吧。' }}</p>
+        <p v-if="isFiltering">没有匹配的帖子。</p>
+        <template v-else-if="missingBoard && boards">
+          <p>暂无可用的讨论板块。{{ config.permissions.moderate ? '请先创建或启用板块。' : '请联系社区管理员开通板块。' }}</p>
+          <UButton v-if="config.permissions.moderate" class="mt-4" variant="outline" :to="scope.href('manage')">
+            管理板块
+          </UButton>
+        </template>
+        <p v-else>{{ canPublish ? '还没有内容，来发布第一篇吧。' : '还没有内容。' }}</p>
         <UButton color="primary" variant="outline" class="mt-4" v-if="isFiltering"  type="button" @click="clearSearch">清除筛选</UButton>
       </div>
       <div v-else class="space-y-4">
