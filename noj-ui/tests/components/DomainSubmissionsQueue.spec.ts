@@ -11,6 +11,7 @@ import QueuePage from '~/pages/d/[slug]/queue.vue';
 import LegacyObjectiveSubmissionsPage from '~/pages/d/[slug]/objective-submissions/index.vue';
 
 const getMock = vi.fn();
+const problemDetail = vi.fn();
 const routerPush = vi.fn();
 const routerReplace = vi.fn();
 let currentRoute: { fullPath: string; query: Record<string, string | undefined>; params: Record<string, string> };
@@ -129,6 +130,7 @@ beforeEach(() => {
   }));
   vi.stubGlobal('useWorkspace', () => ({ slug }));
   vi.stubGlobal('useAuth', () => ({ user }));
+  vi.stubGlobal('useDomainProblems', () => ({ detail: problemDetail }));
   vi.stubGlobal('useApi', () => ({ api: { get: getMock } }));
   vi.stubGlobal('useToast', () => ({ toast: copyToast }));
   vi.stubGlobal('useEventSource', vi.fn());
@@ -267,6 +269,33 @@ describe('QueueRow 任务跳转与自测展示', () => {
 });
 
 describe('统一提交列表页面', () => {
+  it.each(['source-id', 'other-id'])('空列表按题号核对题目身份（%s），不改变 UUID 筛选', async (id) => {
+    currentRoute.query = { username: 'student', problem_id: 'source-id', problem_ref: 'main:1101' };
+    const list = vi.fn().mockResolvedValue({ data: [], pagination: { total: 0, total_pages: 0 } });
+    vi.stubGlobal('useDomainSubmissions', () => ({ list }));
+    problemDetail.mockResolvedValue({
+      reference: { problem_id: id, display_ref: 'main:1101' },
+      content: { title: 'A+B Problem' },
+    });
+    const view = mount(
+      defineComponent({ setup: () => () => h(Suspense, null, { default: () => h(SubmissionsPage) }) }),
+      { global: { stubs } },
+    );
+    await flushPromises();
+
+    expect(list).toHaveBeenCalledWith('school', 1, { username: 'student', problem_id: 'source-id' });
+    expect(problemDetail).toHaveBeenCalledWith('school', 'main:1101');
+    const filter = view.findAll('button').find((b) => b.text().startsWith('题目:'))!;
+    expect(filter.text()).not.toContain('source-id');
+    if (id === 'source-id') expect(filter.text()).toContain('main:1101 · A+B Problem');
+    else expect(filter.text()).not.toContain('A+B Problem');
+    await filter.trigger('click');
+    expect(currentRoute.query.problem_id).toBeUndefined();
+    expect(currentRoute.query.problem_ref).toBeUndefined();
+    expect(currentRoute.query.username).toBe('student');
+    view.unmount();
+  });
+
   it('默认回填本人用户名，清空后 URL 保留空串，刷新后不恢复为本人', async () => {
     const listMock = vi.fn().mockResolvedValue({
       data: [

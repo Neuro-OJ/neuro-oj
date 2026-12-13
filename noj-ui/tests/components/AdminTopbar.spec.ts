@@ -48,12 +48,14 @@ describe('AdminTopbar 全局管理顶栏', () => {
     expect(wrapper.text()).toContain('用户管理');
   });
 
-  it('展示环境指示芯片，并通过 UserIdentity 渲染管理员头像', () => {
+  it('展示前端构建信息而不推断部署环境，并通过 UserIdentity 渲染管理员头像', () => {
     const wrapper = mount(AdminTopbar, {
       props: { sidebarOpen: true, isMobile: false },
       global: { stubs },
     });
-    expect(wrapper.text()).toContain('本地开发');
+    expect(wrapper.text()).toContain('前端 v0.10.2');
+    expect(wrapper.get('[title*="abc1234"]').attributes('title')).toContain('部署环境未知');
+    expect(wrapper.text()).not.toMatch(/本地开发|生产环境/);
     expect(wrapper.text()).toContain('superadmin');
     expect(wrapper.find('[data-test="user-identity"]').exists()).toBe(true);
   });
@@ -64,9 +66,10 @@ describe('AdminTopbar 全局管理顶栏', () => {
       global: { stubs },
     });
 
-    const searchBtn = wrapper.find('button[type="button"]');
-    await searchBtn.trigger('click');
+    await wrapper.get('button[aria-label="收起侧边栏"]').trigger('click');
     expect(wrapper.emitted('toggle-sidebar')).toBeTruthy();
+    await wrapper.get('button[aria-label="快速搜索"]').trigger('click');
+    expect(wrapper.emitted('open-command-palette')).toHaveLength(1);
   });
 
   it('旧 session 缺少 avatar_url 时刷新一次用户资料', () => {

@@ -157,7 +157,7 @@ useSeoMeta({ title: () => data.value?.content.title ?? '题目' });
           <KnowledgeNextLink v-if="!knowledge.disabled.value" :problem-id="data.reference.problem_id"
             :user-key="user?.id ?? null" />
           <ProblemSubmissions :key="`${slug}:${reference}:${user?.id}:submissions`" :slug="slug!"
-            :problem-id="data.reference.problem_id" />
+            :problem-id="data.reference.problem_id" :problem-ref="data.reference.display_ref" />
           <UButton v-if="assignmentOrigin" :to="`/d/${slug}/assignments/${assignmentOrigin.assignment_id}`"
             color="neutral" variant="outline" class="w-full justify-center"
             icon="i-lucide-arrow-left">返回作业</UButton>

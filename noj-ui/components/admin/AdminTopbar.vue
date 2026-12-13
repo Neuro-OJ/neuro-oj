@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
-import { commitDisplay, formatBuiltAt, normalizeVersion } from '~/utils/buildInfo';
+import { type BuildInfo, buildInfoText, normalizeVersion, UNKNOWN_TEXT } from '~/utils/buildInfo';
 
 const props = defineProps<{
   sidebarOpen: boolean;
@@ -22,30 +22,9 @@ onMounted(() => {
     void fetchUser();
   }
 });
-const runtimeConfig = useRuntimeConfig();
-
-const buildInfo = computed(() => (runtimeConfig.public.buildInfo as any) ?? {});
-const isDev = import.meta.dev;
-
-const envBadge = computed(() => {
-  if (isDev) {
-    return {
-      label: '本地开发',
-      dotClass: 'bg-primary animate-pulse',
-      chipClass: 'bg-primary-bg text-primary border-primary/20',
-      title: `本地开发环境（构建时间：${formatBuiltAt(buildInfo.value.builtAt)}）`,
-    };
-  }
-  const version = normalizeVersion(buildInfo.value.version);
-  const commit = commitDisplay(buildInfo.value.commit);
-  const displayLabel = version !== 'unknown' ? `生产环境 · ${version}` : '生产环境';
-  return {
-    label: displayLabel,
-    dotClass: 'bg-signal',
-    chipClass: 'bg-verdict-accepted-bg text-signal-deep border-signal/25',
-    title: `生产环境 · ${version} (${commit}) · 构建于 ${formatBuiltAt(buildInfo.value.builtAt)}`,
-  };
-});
+// Nuxt 构建模式不代表实例部署环境（本地预览也会使用发行构建）。
+const buildInfo = useRuntimeConfig().public.buildInfo as BuildInfo | undefined;
+const version = normalizeVersion(buildInfo?.version);
 
 interface RouteMetaMap {
   group: string;
@@ -110,43 +89,40 @@ const currentBreadcrumb = computed(() => {
     </div>
 
     <!-- 中间：命令面板搜索快捷键 -->
-    <div class="flex-1 max-w-md mx-4 hidden md:flex items-center justify-center">
+    <div class="flex-1 min-w-0 max-w-md mx-4 hidden lg:flex items-center justify-center">
       <button
         type="button"
-        class="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-text-secondary bg-bg-page hover:bg-primary-hover/50 hover:text-text rounded-md transition-colors border border-border cursor-pointer"
+        class="w-full flex items-center justify-between gap-3 whitespace-nowrap px-3 py-1.5 text-xs text-text-secondary bg-bg-page hover:bg-primary-hover/50 hover:text-text rounded-md transition-colors border border-border cursor-pointer"
         @click="emit('open-command-palette')"
       >
-        <div class="flex items-center gap-2 text-text-muted">
-          <UIcon name="i-lucide-search" class="size-3.5" />
-          <span>快速直达管理功能...</span>
+        <div class="flex items-center min-w-0 gap-2 text-text-muted">
+          <UIcon name="i-lucide-search" class="size-3.5 shrink-0" />
+          <span class="truncate">快速直达管理功能...</span>
         </div>
         <kbd
-          class="inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono text-text-muted bg-bg-panel border border-border rounded shadow-[0_1px_0_rgba(0,0,0,0.06)] tabular-nums">
+          class="inline-flex items-center shrink-0 px-1.5 py-0.5 text-[10px] font-mono text-text-muted bg-bg-panel border border-border rounded shadow-[0_1px_0_rgba(0,0,0,0.06)] tabular-nums">
           Ctrl K
         </kbd>
       </button>
     </div>
 
-    <!-- 右侧：环境、健康、身份与快速出口 -->
+    <!-- 右侧：构建信息、身份与快速出口 -->
     <div class="flex items-center gap-3 shrink-0">
       <!-- 移动端搜索按钮 -->
       <button
         type="button"
-        class="md:hidden inline-flex items-center justify-center size-8 text-text-secondary hover:text-text hover:bg-bg-page rounded-md transition-colors"
+        class="lg:hidden inline-flex items-center justify-center size-8 text-text-secondary hover:text-text hover:bg-bg-page rounded-md transition-colors"
         aria-label="快速搜索"
         @click="emit('open-command-palette')"
       >
         <UIcon name="i-lucide-search" class="size-4" />
       </button>
 
-      <!-- 环境指示芯片 -->
       <span
-        class="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border"
-        :class="envBadge.chipClass"
-        :title="envBadge.title"
+        class="hidden lg:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border border-border text-text-secondary"
+        :title="buildInfo ? `前端构建：${buildInfoText(buildInfo)} · 部署环境未知` : '部署环境未知'"
       >
-        <span class="size-1.5 rounded-full" :class="envBadge.dotClass" />
-        {{ envBadge.label }}
+        {{ version === UNKNOWN_TEXT ? '前端版本未知' : `前端 ${version}` }}
       </span>
 
       <!-- 快速返回前台 -->

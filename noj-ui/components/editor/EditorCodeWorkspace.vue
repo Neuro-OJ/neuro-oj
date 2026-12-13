@@ -49,10 +49,11 @@ const draft = useDomainAnswerDraft(key, code, answers, draftEnabled, guestKey);
 useUnsavedChanges(() => !!code.value.trim() && (!draftEnabled.value || draft.state.value === 'error'));
 const tab = ref<'description' | 'history' | 'settings' | 'self-test'>('description');
 const sidebarVisible = ref(true);
-onMounted(() => {
-  sidebarVisible.value = window.matchMedia('(min-width:640px)').matches;
-});
-const { width: sidebarWidth } = useResizableSplitter('editor:sidebar:width', 320, 240, 480);
+const { width: preferredWidth } = useResizableSplitter('editor:sidebar:width', 320, 240, 480);
+const sidebarMax = ref(480);
+const sidebarWidth = computed(() => Math.min(preferredWidth.value, sidebarMax.value));
+const workspaceRow = ref<HTMLElement | null>(null);
+let resizeObserver: ResizeObserver | undefined;
 const cursor = ref({ line: 1, col: 1 });
 const submitting = ref(false), templateLoading = ref(false), failure = ref('');
 const selfTestPanel = ref<{ run: () => Promise<void>; loadSample: (input: string, output?: string) => void } | null>(
@@ -252,9 +253,16 @@ function onWorkspaceKeydown(e: KeyboardEvent) {
   }
 }
 onMounted(() => {
+  sidebarVisible.value = window.matchMedia('(min-width:640px)').matches;
+  // 分栏时题面最多占容器的一半；收窄容器不覆盖用户在宽屏下的选择。
+  resizeObserver = new ResizeObserver(([row]) => {
+    if (row) sidebarMax.value = Math.max(240, Math.min(480, Math.floor(row.contentRect.width / 2)));
+  });
+  resizeObserver.observe(workspaceRow.value!);
   window.addEventListener('keydown', onWorkspaceKeydown);
 });
 onUnmounted(() => {
+  resizeObserver?.disconnect();
   window.removeEventListener('keydown', onWorkspaceKeydown);
   if (copiedSampleTimer) clearTimeout(copiedSampleTimer);
 });
@@ -308,7 +316,7 @@ onUnmounted(() => {
     </UAlert>
     <UAlert v-if="failure || draft.state.value==='error'" color="error" variant="subtle"
       :title="failure || '本地草稿保存失败，请复制代码后再离开'" class="shrink-0 rounded-none" />
-    <div class="relative flex min-h-0 flex-1">
+    <div ref="workspaceRow" class="relative flex min-h-0 flex-1">
       <EditorActivityBar :active="tab" :show-self-test="!contest" @select="value=>{tab=value;sidebarVisible=true;}" />
       <aside v-show="sidebarVisible" :style="{'--sidebar-width':sidebarWidth+'px'}"
         class="absolute inset-y-0 left-12 z-20 flex w-[calc(100%_-_3rem)] shrink-0 flex-col bg-bg-panel sm:static sm:z-auto sm:w-(--sidebar-width)">
@@ -422,7 +430,7 @@ onUnmounted(() => {
               暂无提交记录
             </p>
             <UButton
-              :to="{path:`/d/${slug}/submissions`,query:{problem_id:problem.reference.problem_id,contest_id:contest?.id}}"
+              :to="{path:`/d/${slug}/submissions`,query:{problem_id:problem.reference.problem_id,problem_ref:problem.reference.display_ref,contest_id:contest?.id}}"
               variant="ghost" size="sm">查看全部提交</UButton>
           </template>
           <template #oi-self-test>
@@ -432,8 +440,8 @@ onUnmounted(() => {
           </template>
         </EditorSidebar>
       </aside>
-      <ResizableSplitter v-if="sidebarVisible" v-model="sidebarWidth" class="hidden sm:block" :min="240" :max="480"
-        side="right" />
+      <ResizableSplitter v-if="sidebarVisible" :model-value="sidebarWidth" class="hidden sm:block" :min="240"
+        :max="sidebarMax" side="right" @update:model-value="preferredWidth=$event" />
       <main class="flex min-h-0 min-w-0 flex-1 flex-col">
         <ClientOnly>
           <MonacoEditor v-model="code" :language="language" :theme="theme==='dark'?'vs-dark':'vs'"

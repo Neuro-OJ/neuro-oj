@@ -68,10 +68,12 @@ describe('细节动效与交互 ERGONOMICS 修复验证', () => {
     view.unmount();
   });
 
-  it('DomainCommandPalette 方向键移动选中项时自动 scrollIntoView 保持可见', async () => {
+  it('DomainCommandPalette 挂载时响应快捷键和方向键，卸载时关闭并解绑', async () => {
     for (const [k, v] of Object.entries({ computed, ref })) vi.stubGlobal(k, v);
     const isOpen = ref(true);
-    vi.stubGlobal('useDomainCommandPalette', () => ({ isOpen, close: vi.fn() }));
+    const close = vi.fn();
+    const toggle = vi.fn();
+    vi.stubGlobal('useDomainCommandPalette', () => ({ isOpen, close, toggle }));
     vi.stubGlobal('useNavigationDomain', () => ref('school'));
     vi.stubGlobal('useOptionalWorkspace', () => ({
       domain: ref({
@@ -105,6 +107,12 @@ describe('细节动效与交互 ERGONOMICS 修复验证', () => {
     await view.find('input').trigger('keydown', { key: 'ArrowDown' });
     await nextTick();
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'K', metaKey: true }));
+    expect(toggle).toHaveBeenCalledTimes(2);
     view.unmount();
+    expect(close).toHaveBeenCalledOnce();
+    globalThis.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    expect(toggle).toHaveBeenCalledTimes(2);
   });
 });
