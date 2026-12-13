@@ -34,7 +34,7 @@ export interface BrowserGroup {
   estimatedMs: number;
 }
 
-/** 文件级耗时基线的解析结果（结构同 dev-docs/engineering/test-duration-baseline.json）。 */
+/** 文件级耗时基线的解析结果（结构同 dev-docs/engineering/browser-test-duration-baseline.json）。 */
 export interface FileDurationBaseline {
   version: number;
   generatedAt: string;
@@ -195,20 +195,47 @@ export function partitionBrowserFiles(
 }
 
 /**
+ * 判断路径是否属于 Browser 测试基线条目（`e2e/browser/*.test.ts`，排除夹具）。
+ *
+ * @param relativePath - 原始或规范化的基线键路径（允许 `noj-tests/` 前缀）
+ * @returns 是否为合法 Browser 测试基线条目
+ */
+export function isBrowserBaselineKey(relativePath: string): boolean {
+  const normalized = normalizeBaselineKey(relativePath);
+  return (
+    normalized.startsWith(`${BROWSER_TEST_ROOT}/`) &&
+    isBrowserTestFile(normalized)
+  );
+}
+
+/**
  * 组装完整 Browser 分组计划：估算未知文件 → 分配 → 覆盖守卫。
  *
  * @param files - 已发现的 Browser 测试文件
  * @param baseline - 文件级耗时基线
  * @param groupCount - 分组数，默认 {@link DEFAULT_BROWSER_GROUP_COUNT}
  * @returns 带基线来源与未知估值的完整计划
- * @throws 分组数非法，或分组计划未做到"每个文件恰好一组"时
+ * @throws 分组数非法、非空基线不含任何 Browser 文件，或分组计划未做到"每个文件恰好一组"时
  */
 export function buildBrowserPlan(
   files: readonly string[],
   baseline: FileDurationBaseline,
   groupCount = DEFAULT_BROWSER_GROUP_COUNT,
 ): BrowserPlan {
-  const unknownMs = medianOf(Object.values(baseline.files)) ??
+  const browserDurations: Record<string, number> = {};
+  for (const [file, duration] of Object.entries(baseline.files)) {
+    const normalized = normalizeBaselineKey(file);
+    if (isBrowserBaselineKey(normalized)) {
+      browserDurations[normalized] = duration;
+    }
+  }
+  const browserValues = Object.values(browserDurations);
+  if (baseline.source !== "none" && browserValues.length === 0) {
+    throw new Error(
+      `Browser 测试耗时基线不含任何 ${BROWSER_TEST_ROOT}/*.test.ts 条目（source=${baseline.source}），拒绝静默退回按文件数分组`,
+    );
+  }
+  const unknownMs = medianOf(browserValues) ??
     FALLBACK_BROWSER_FILE_DURATION_MS;
   const selected = [
     ...new Set(
@@ -218,7 +245,7 @@ export function buildBrowserPlan(
   const groups = partitionBrowserFiles(
     selected,
     groupCount,
-    baseline.files,
+    browserDurations,
     unknownMs,
   );
   const problems = auditPlan(groups, selected);
@@ -232,7 +259,7 @@ export function buildBrowserPlan(
     baseline: {
       source: baseline.source,
       generatedAt: baseline.generatedAt,
-      knownFiles: Object.keys(baseline.files).length,
+      knownFiles: browserValues.length,
       unknownMs,
     },
   };
@@ -366,7 +393,15 @@ export async function loadBrowserDurationBaseline(
         `Browser 测试耗时基线中 ${file} 的耗时不合法：${duration}`,
       );
     }
-    files[normalizeBaselineKey(file)] = duration;
+    const normalized = normalizeBaselineKey(file);
+    if (isBrowserBaselineKey(normalized)) {
+      files[normalized] = duration;
+    }
+  }
+  if (Object.keys(files).length === 0) {
+    throw new Error(
+      `Browser 测试耗时基线不含任何 ${BROWSER_TEST_ROOT}/*.test.ts 条目：${path}`,
+    );
   }
   return {
     version: 1,

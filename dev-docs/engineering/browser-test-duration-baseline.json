@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-13T12:21:00.000Z",
+  "source": "measured-ci: median per-file wall time across 10 main E2E runs (47106110200..49108051903, 2026-12-03..2026-12-13)",
+  "files": {
+    "e2e/browser/19_search_unified.test.ts": 6100,
+    "e2e/browser/20_admin_panel.test.ts": 12694,
+    "e2e/browser/21_notifications.test.ts": 13263,
+    "e2e/browser/settings-experience.test.ts": 18604,
+    "e2e/browser/ui_flows.test.ts": 12451,
+    "e2e/browser/workspace-bundle-import.test.ts": 3396,
+    "e2e/browser/workspace-classroom-matrix.test.ts": 27070,
+    "e2e/browser/workspace-domain-content.test.ts": 3673,
+    "e2e/browser/workspace-governance.test.ts": 20484,
+    "e2e/browser/workspace-input-modes.test.ts": 17989,
+    "e2e/browser/workspace-llm-model-governance.test.ts": 12942,
+    "e2e/browser/workspace-private-registration-annotations.test.ts": 24804,
+    "e2e/browser/workspace-public-mixed-journeys.test.ts": 63064,
+    "e2e/browser/workspace-teaching-journeys.test.ts": 19936
+  }
+}
