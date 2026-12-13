@@ -32,7 +32,7 @@ import {
   buildProblemBundle,
   problemBundleForm,
 } from "../../fixtures/problem-bundle.ts";
-import { withBrowserJourney } from "./browser.ts";
+import { gotoPage, withBrowserJourney } from "./browser.ts";
 
 const BROWSER_E2E = Deno.env.get("NOJ_RUN_BROWSER_E2E") === "1";
 const UI_URL = Deno.env.get("E2E_UI_URL") || "http://localhost:3000";
@@ -169,7 +169,7 @@ async function goto(
   path: string,
 ): Promise<import("npm:playwright@1.65.1").Page> {
   const p = mustPage();
-  await p.goto(`${UI_URL}${path}`, { waitUntil: "domcontentloaded" });
+  await gotoPage(p, path);
   return p;
 }
 
@@ -222,8 +222,13 @@ async function loginViaUI(username: string, password: string): Promise<void> {
 
 async function logoutViaUI(): Promise<void> {
   const p = mustPage();
-  await p.locator('button[aria-label="用户菜单"]').click();
-  await p.getByRole("menuitem", { name: "登出" }).click();
+  // URL 先于工作空间布局更新；登录布局的旧菜单仍可点，但会在新布局挂载时被销毁。
+  await p.getByRole("main").getByRole("heading", {
+    name: "推荐题目",
+    exact: true,
+  }).waitFor({ state: "visible", timeout: 15_000 });
+  await p.getByRole("button", { name: "用户菜单", exact: true }).click();
+  await p.getByRole("menuitem", { name: "登出", exact: true }).click();
   // 统一 useDialog 确认弹窗
   await p.getByRole("button", { name: "确认登出" }).click();
   // 登出后回到未登录态（导航栏出现「登录」链接）
