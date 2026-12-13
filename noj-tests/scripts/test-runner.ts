@@ -53,7 +53,7 @@ export const DEFAULT_ENV_FILE = "../env.e2e.template";
 
 /** 默认 Browser 文件级耗时基线（相对 noj-tests，即仓库根 dev-docs）。 */
 export const DEFAULT_BROWSER_DURATION_BASELINE =
-  "../dev-docs/engineering/test-duration-baseline.json";
+  "../dev-docs/engineering/browser-test-duration-baseline.json";
 
 /** Browser 分组 shard 名：browser1…browserN。 */
 const BROWSER_SHARD_PATTERN = /^browser[1-9][0-9]*$/;
@@ -114,7 +114,7 @@ export interface RunnerOptions {
   shards?: number;
   /** Browser 分组数；默认 3，仅 browser + browserN shard 生效。 */
   groups: number;
-  /** Browser 文件级耗时基线路径；默认 ../dev-docs/engineering/test-duration-baseline.json。 */
+  /** Browser 文件级耗时基线路径；默认 ../dev-docs/engineering/browser-test-duration-baseline.json。 */
   durationBaseline?: string;
   noCanary: boolean;
   envFile?: string;
@@ -669,7 +669,7 @@ function usage(): string {
     "  --jobs <n>              写入 DENO_JOBS",
     "  --shards <n>            记录分片数（P5/P6 使用）",
     "  --groups <n>            Browser 分组数（默认 3；配合 --shard browserN）",
-    "  --duration-baseline <path> Browser 文件级耗时基线（默认 dev-docs/engineering/test-duration-baseline.json）",
+    "  --duration-baseline <path> Browser 文件级耗时基线（默认 dev-docs/engineering/browser-test-duration-baseline.json）",
     "  --no-canary             跳过 Judge canary（子测试会因缺证据失败）",
     "  --session <name>        复用已启动的本地会话（端口/DB/网络/URL 来自清单）",
     "  --session-dir <path>    会话清单目录（默认 noj-tests/test-results/e2e-sessions）",
