@@ -239,11 +239,20 @@ Deno.test({
           details: { hidden: "secret case" },
         }),
       );
-      const notice = decoder.decode((await received).value);
-      assert(notice.includes(f.problem));
-      assert(!notice.includes("private-id"));
-      assert(!notice.includes("secret"));
-      assert(!notice.includes("9999"));
+      const rawNotice = decoder.decode((await received).value);
+      const dataLine = rawNotice.split("\n").find((line) =>
+        line.startsWith("data:")
+      );
+      assert(dataLine, `SSE 帧缺少 data 行：${rawNotice}`);
+      const notice = JSON.parse(
+        dataLine.slice("data:".length).trim(),
+      ) as Record<string, unknown>;
+      assertEquals(notice.problem_id, f.problem);
+      assertEquals("submission_id" in notice, false);
+      assertEquals("user_id" in notice, false);
+      assertEquals("score" in notice, false);
+      assertEquals("output" in notice, false);
+      assertEquals("details" in notice, false);
       await removeDomainMember(f.domain.slug, f.owner, f.student);
       const closed = reader.read();
       _dispatchToLocalListenersForTest(
