@@ -12,48 +12,13 @@
 
 ---
 
-## [0.12.0-rc.4] - 2026-12-14
+## [0.12.0] - 2026-12-14
 
 ### 升级须知（破坏性）
 
 - **Gateway 密钥最小长度提升至 32 字符**：`NOJ_LLM_SERVICE_TOKEN` 与
   `NOJ_LLM_STORE_KEY` 启动校验下限由 16 字符提升至 32 字符（256-bit 对称密钥基线），
   低于该长度将拒绝启动；`noj-cli` 自动生成的 64 字符 hex 密钥不受影响（#833）。
-- **数据库迁移**：Core 新增 `0151`（为 `background_tasks`、`community_comments`、
-  `objective_submissions`、`problem_tags`、`sse_events`、`submissions` 补充高频查询复合/部分索引，#832）。
-
-### 新增
-
-- **个人学习进度 Streamable HTTP MCP 服务**：新增个人学习进度与知识掌握度 Streamable HTTP MCP 服务端点及用户接入文档（#840）。
-- **赛后复盘闭环（正式成绩多版本切换与提交时间轴回放）**：`GET /api/v1/domains/:slug/contests/:id/final-ranking` 新增可选 `?version=<N>` 参数并下发轻量版本列表 `snapshots`，榜单页支持赛后切换查看任意已发布正式成绩版本；新增功能切片 `features/contest-replay/` 提供 `GET /api/v1/domains/:slug/contests/:id/timeline`（严格执行赛后门控、榜单可见性与跨赛事赛题保密保护，按 `receipt_sequence` 排序），前端新增交互式时间轴回放视图支持播放、倍速、步进、按赛题/刷新筛选与名次变化展示（#836）。
-- **极简 3+1 题目包结构与零脚本评测合成**：新增精简题目包形态，支持无自定义脚本场景下的自动评测合成，并在题包导出/打包链路补齐参考解防泄题门禁（#831）。
-- **后量子 TLS 传输层与安全基线加固**：`noj-judge` 切换至 `rustls` + `aws-lc-rs` +
-  `prefer-post-quantum`，HTTPS 外部 Agent 与支持包下载默认优先协商
-  `X25519MLKEM768` 混合后量子密钥交换；部署与安全文档补充 TLS 1.3 +
-  `X25519MLKEM768` 边缘反代与证书/SSH 轮换基线（#833）。
-- **低内存部署编排**：新增 `docker-compose.lowmem.yml`，面向小内存节点提供精简并发与常驻内存配置（#834、#835）。
-
-### 性能与工程优化
-
-- **全栈性能与常驻/峰值内存压降**：优化 Core / UI / Judge / Gateway 与 Nginx 编排的热路径查询、索引、连接池、流式归档与待机内存占用，显著降低空闲常驻与提交峰值内存（#832、#834、#835）。
-- **跨模块契约固化与代码库瘦身**：固化前后端、评测机与网关 JSON Schema/TS 契约，拆解四大千行热点文件并精简 Drizzle 历史快照与跨模块转出（#844、#845、#846）。
-- **Browser E2E 分片耗时基线独立化**：新增独立 Browser 文件级耗时基线并禁止静默退回按文件数分组，显著均衡 3 个浏览器分片耗时（#850）。
-
-### 修复
-
-- **跨模块安全、并发、契约与前端缺陷批量修复（3 轮深度扫描）**：修复多处鉴权越权（平台封禁遮蔽、强制改密绕过、OAuth state 重放、跨题/知识图谱/批注/社区权限）、并发事务安全（后台任务租约竞态、域邀请 AB/BA 死锁、IP 黑名单多副本缓存失效）、Markdown 公式存储型 XSS 与净化绕过、Gateway 限流/SSE 结算与 Judge OI/支持包缓存竞态等缺陷（#848）。
-- **前端低分辨率桌面端与浏览器走查修复**：修复 `1024×768` / `1280×720` / `1366×768` / `960px` 半屏下根布局 `sticky` 吸顶失效、横幅遮挡、认证页 OAuth 并排挤压、矮屏弹窗溢出、代码侧栏容器断点误触发、管理后台折叠侧栏溢出与原生表格裁切等问题（#849、#851）。
-- **修复 OI Worker 槽位释放**：修复部分异常路径下 OI 评测 Worker 槽位未及时释放的问题（#835）。
-- **修复 HTTP Agent 镜像解耦、远程网关判定与回传竞态**：`NOJ_OFFICIAL_IMAGE_VERSION`
-  移除对 `NOJ_VERSION` 的隐式回退，存量稳定官方镜像自动归一化至当前运行时版本；远程平台节点不再被误判为内置节点下发内网 LLM 网关地址；租约原子代际完结并入结果落库事务头部防止迟到回传覆写新租约（#826）。
-- **固定 `noj-oi-cpp` 基础镜像摘要**：为 `noj-oi-cpp` 锁定基础镜像 digest、补充安全更新并纳入供应链门禁（#825）。
-
----
-
-## [0.12.0] - 2026-11-29
-
-### 升级须知（破坏性）
-
 - **存量 `v0.11.0` 节点升级前须先替换新版 `noj-cli`**：`v0.12.0` 精简了发布资产，
   移除 `release-set.json` 与 Cosign 镜像强验签（#815）。`v0.11.0` 自带的旧版
   `noj-cli update --latest` 会因缺少 `release-set.json` 而跳过新版，`--ref`
@@ -68,8 +33,10 @@
   （`user_knowledge_mastery` 能力分与遗忘衰减列）、`0148`（外部评测机节点
   `judge_nodes` / `judge_node_grants` / `domain_judge_policies` /
   `judge_task_leases` 与 `evaluation_attempts.judge_node_id`）、`0149`
-  （`judge_nodes.slug` ASCII 唯一标识约束）与 `0150`（`judge_task_leases`
-  活跃 `run_id` 唯一索引）；Gateway 新增 `20261124141600`（`llm_user_providers`）。
+  （`judge_nodes.slug` ASCII 唯一标识约束）、`0150`（`judge_task_leases`
+  活跃 `run_id` 唯一索引）与 `0151`（为 `background_tasks`、`community_comments`、
+  `objective_submissions`、`problem_tags`、`sse_events`、`submissions` 补充高频查询
+  复合/部分索引，#832）；Gateway 新增 `20261124141600`（`llm_user_providers`）。
   升级前请先完成备份，升级时确保 Core 与 Gateway 均执行 `db:migrate`。
 - **Judge 切换为统一 HTTP Agent、收敛单 Docker OI 后端并解耦官方运行时镜像**：
   - 移除 Wasmtime/WASI 与远程 `go-judge` OI 后端、Redis `SETNX` 三池资源配置锁
@@ -97,6 +64,14 @@
 
 ### 新增
 
+- **个人学习进度 Streamable HTTP MCP 服务**：新增个人学习进度与知识掌握度 Streamable HTTP MCP 服务端点及用户接入文档（#840）。
+- **赛后复盘闭环（正式成绩多版本切换与提交时间轴回放）**：`GET /api/v1/domains/:slug/contests/:id/final-ranking` 新增可选 `?version=<N>` 参数并下发轻量版本列表 `snapshots`，榜单页支持赛后切换查看任意已发布正式成绩版本；新增功能切片 `features/contest-replay/` 提供 `GET /api/v1/domains/:slug/contests/:id/timeline`（严格执行赛后门控、榜单可见性与跨赛事赛题保密保护，按 `receipt_sequence` 排序），前端新增交互式时间轴回放视图支持播放、倍速、步进、按赛题/刷新筛选与名次变化展示（#836）。
+- **极简 3+1 题目包结构与零脚本评测合成**：新增精简题目包形态，支持无自定义脚本场景下的自动评测合成，并在题包导出/打包链路补齐参考解防泄题门禁（#831）。
+- **后量子 TLS 传输层与安全基线加固**：`noj-judge` 切换至 `rustls` + `aws-lc-rs` +
+  `prefer-post-quantum`，HTTPS 外部 Agent 与支持包下载默认优先协商
+  `X25519MLKEM768` 混合后量子密钥交换；部署与安全文档补充 TLS 1.3 +
+  `X25519MLKEM768` 边缘反代与证书/SSH 轮换基线（#833）。
+- **低内存部署编排**：新增 `docker-compose.lowmem.yml`，面向小内存节点提供精简并发与常驻内存配置（#834、#835）。
 - **一键部署脚本 `deploy/install.sh`**：作为 Release 资产随版本发布，支持
   `curl -fsSL https://github.com/Neuro-OJ/neuro-oj/releases/latest/download/install.sh | bash`
   自动校验环境与 SHA-256，并交由同版本 `noj-cli install` 完成部署（#788）。
@@ -131,6 +106,9 @@
 
 ### 性能与架构改进
 
+- **全栈性能与常驻/峰值内存压降**：优化 Core / UI / Judge / Gateway 与 Nginx 编排的热路径查询、索引、连接池、流式归档与待机内存占用，显著降低空闲常驻与提交峰值内存（#832、#834、#835）。
+- **跨模块契约固化与代码库瘦身**：固化前后端、评测机与网关 JSON Schema/TS 契约，拆解四大千行热点文件并精简 Drizzle 历史快照与跨模块转出（#844、#845、#846）。
+- **Browser E2E 分片耗时基线独立化**：新增独立 Browser 文件级耗时基线并禁止静默退回按文件数分组，显著均衡 3 个浏览器分片耗时（#850）。
 - **Gateway 热路径去锁**：移除 `/v1/chat/completions` 热路径上的 2 把 PG session
   级 `pg_advisory_lock_shared`，改为无锁 Redis Lua 额度校验 + 直接写入
   `llm_usage`；`/internal/policy` 改为单句 PG 乐观锁 CAS 更新（#815）。
@@ -144,6 +122,12 @@
 
 ### 修复
 
+- **跨模块安全、并发、契约与前端缺陷批量修复（3 轮深度扫描）**：修复多处鉴权越权（平台封禁遮蔽、强制改密绕过、OAuth state 重放、跨题/知识图谱/批注/社区权限）、并发事务安全（后台任务租约竞态、域邀请 AB/BA 死锁、IP 黑名单多副本缓存失效）、Markdown 公式存储型 XSS 与净化绕过、Gateway 限流/SSE 结算与 Judge OI/支持包缓存竞态等缺陷（#848）。
+- **前端低分辨率桌面端与浏览器走查修复**：修复 `1024×768` / `1280×720` / `1366×768` / `960px` 半屏下根布局 `sticky` 吸顶失效、横幅遮挡、认证页 OAuth 并排挤压、矮屏弹窗溢出、代码侧栏容器断点误触发、管理后台折叠侧栏溢出与原生表格裁切等问题（#849、#851）。
+- **修复 OI Worker 槽位释放**：修复部分异常路径下 OI 评测 Worker 槽位未及时释放的问题（#835）。
+- **修复 HTTP Agent 镜像解耦、远程网关判定与回传竞态**：`NOJ_OFFICIAL_IMAGE_VERSION`
+  移除对 `NOJ_VERSION` 的隐式回退，存量稳定官方镜像自动归一化至当前运行时版本；远程平台节点不再被误判为内置节点下发内网 LLM 网关地址；租约原子代际完结并入结果落库事务头部防止迟到回传覆写新租约（#826）。
+- **固定 `noj-oi-cpp` 基础镜像摘要**：为 `noj-oi-cpp` 锁定基础镜像 digest、补充安全更新并纳入供应链门禁（#825）。
 - **修复亮色模式对比度与样式串色**：修复亮色模式文字对比度、Nuxt UI 状态色映射与深色
   串色问题，并清理个人主页已通过题目区块残留标记（#822）。
 - **全站排行榜与签到活跃榜恢复可访问**：迁到新地址 `/leaderboard`（v0.11.0 把
