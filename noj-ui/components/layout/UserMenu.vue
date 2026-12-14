@@ -84,7 +84,8 @@ const items = computed(() => [
     <UButton color="neutral" variant="ghost" aria-label="用户菜单" :title="label"
       class="min-w-0 gap-1.5 px-1.5 text-text hover:bg-bg-sunken">
       <UserIdentity v-if="user" :user="user" :show-username="false" size="sm" :link="false" />
-      <span class="hidden max-w-56 truncate text-xs sm:inline" data-testid="domain-identity">{{ label }}</span>
+      <span class="hidden max-w-28 xl:max-w-48 truncate text-xs sm:inline"
+        data-testid="domain-identity">{{ label }}</span>
       <UIcon name="i-lucide-chevron-down" class="size-3 shrink-0 text-text-muted" />
     </UButton>
   </UDropdownMenu>

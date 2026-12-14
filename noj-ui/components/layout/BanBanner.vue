@@ -1,45 +1,50 @@
 <script setup lang="ts">
-import type { IpBanInfo, UserBanInfo } from "~/composables/useBanStatus"
+import type { IpBanInfo, UserBanInfo } from '~/composables/useBanStatus';
 
 const props = defineProps<{
-  type: "ip" | "user"
-  ipInfo?: IpBanInfo | null
-  userInfo?: UserBanInfo | null
-}>()
+  type: 'ip' | 'user';
+  ipInfo?: IpBanInfo | null;
+  userInfo?: UserBanInfo | null;
+}>();
 
-const auth = useAuth()
+const auth = useAuth();
 
 function formatExpiry(iso: string | null): string {
-  if (!iso) return "永久"
+  if (!iso) return '永久';
   try {
-    const d = new Date(iso)
-    return d.toLocaleString("zh-CN", {
-      year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", timeZoneName: "short",
-    })
+    const d = new Date(iso);
+    return d.toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    });
   } catch {
-    return iso
+    return iso;
   }
 }
 
 async function handleLogout() {
-  await auth.logout()
-  window.location.href = "/login"
+  await auth.logout();
+  window.location.href = '/login';
 }
 </script>
 
 <template>
   <div
     v-if="type === 'ip'"
-    class="fixed top-16 left-0 right-0 z-[999] bg-amber-50 border-b border-amber-200 px-4 py-3 shadow-sm"
+    class="sticky top-(--header-h) z-40 w-full bg-amber-50 border-b border-amber-200 px-4 py-3 shadow-sm"
   >
     <div class="max-w-4xl mx-auto flex items-center justify-between gap-4">
       <div class="flex items-center gap-2 text-amber-800 text-sm">
-        <span class="font-semibold flex items-center gap-1"><UIcon name="i-lucide-triangle-alert" class="size-4" />IP 限制访问</span>
+        <span
+          class="font-semibold flex items-center gap-1"><UIcon name="i-lucide-triangle-alert" class="size-4" />IP 限制访问</span>
         <span class="text-warning-text">·</span>
         <span v-if="ipInfo">
           您的 IP（{{ ipInfo.matched_cidr }}）已被限制访问。
-          {{ ipInfo.reason ? `原因：${ipInfo.reason}。` : "" }}
+          {{ ipInfo.reason ? `原因：${ipInfo.reason}。` : '' }}
           到期：{{ formatExpiry(ipInfo.expires_at) }}。
         </span>
         <span v-else>您的 IP 已被限制访问。请联系管理员。</span>
@@ -49,15 +54,16 @@ async function handleLogout() {
 
   <div
     v-if="type === 'user'"
-    class="fixed top-16 left-0 right-0 z-[999] bg-red-50 border-b border-red-200 px-4 py-3 shadow-sm"
+    class="sticky top-(--header-h) z-40 w-full bg-red-50 border-b border-red-200 px-4 py-3 shadow-sm"
   >
     <div class="max-w-4xl mx-auto flex items-center justify-between gap-4">
       <div class="flex items-center gap-2 text-red-800 text-sm">
-        <span class="font-semibold flex items-center gap-1"><UIcon name="i-lucide-ban" class="size-4" />账号被封禁</span>
+        <span
+          class="font-semibold flex items-center gap-1"><UIcon name="i-lucide-ban" class="size-4" />账号被封禁</span>
         <span class="text-error-text">·</span>
         <span v-if="userInfo">
-          您的账号已被{{ userInfo.until ? `封禁至 ${formatExpiry(userInfo.until)}` : "永久封禁" }}。
-          {{ userInfo.reason ? `原因：${userInfo.reason}。` : "" }}
+          您的账号已被{{ userInfo.until ? `封禁至 ${formatExpiry(userInfo.until)}` : '永久封禁' }}。
+          {{ userInfo.reason ? `原因：${userInfo.reason}。` : '' }}
           请联系管理员。
         </span>
         <span v-else>您的账号已被封禁。请联系管理员。</span>

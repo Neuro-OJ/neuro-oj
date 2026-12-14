@@ -60,6 +60,13 @@ Deno.test('breadcrumb: 匹配结果携带路由模式与参数，供页面精化
   assertEquals(match?.params.label, 'A');
 });
 
+Deno.test('breadcrumb: 创建比赛与编辑不同，回跳保留当前空间', () => {
+  const items = resolveBreadcrumb('/d/school/contests/new');
+  assertEquals(items.map((item) => item.label), ['school', '竞赛', '创建比赛']);
+  assertEquals(items[1].to, '/d/school/contests');
+  assertEquals(resolveBreadcrumb('/d/school/contests/c1/manage').at(-1)?.label, '编辑');
+});
+
 Deno.test('breadcrumb: 静态段优先于动态段匹配', () => {
   // /trainings/mine 必须命中静态注册，而不是 /trainings/:id
   const items = resolveBreadcrumb('/trainings/mine');

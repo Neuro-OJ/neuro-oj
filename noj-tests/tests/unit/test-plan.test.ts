@@ -376,3 +376,84 @@ Deno.test("test-plan: 真实 e2e/browser 目录只含用例文件", async () => 
   // 已知夹具文件不得进入计划
   assertEquals(files.some((file) => file.includes("_workspace-")), false);
 });
+
+Deno.test("test-plan: 不含任何 Browser 文件的基线明确报错，拒绝静默退回", () => {
+  const coreOnlyBaseline = baseline({
+    "src/modules/access/identity/tests/lib/jwt.test.ts": 3,
+    "src/modules/access/identity/tests/routes/auth.test.ts": 2138,
+  });
+  assertThrows(
+    () =>
+      buildBrowserPlan(
+        ["e2e/browser/a.test.ts", "e2e/browser/b.test.ts"],
+        coreOnlyBaseline,
+        3,
+      ),
+    Error,
+    "不含任何 e2e/browser/*.test.ts 条目",
+  );
+});
+
+Deno.test("test-plan: loader 拒绝不含任何 Browser 文件的基线（如 Core 基线）", async () => {
+  await assertRejects(
+    () =>
+      loadBrowserDurationBaseline(
+        "../dev-docs/engineering/test-duration-baseline.json",
+      ),
+    Error,
+    "不含任何 e2e/browser/*.test.ts 条目",
+  );
+});
+
+Deno.test("test-plan: 混入非 Browser 条目时未知文件仅按 Browser 中位数估值", () => {
+  const plan = buildBrowserPlan(
+    [
+      "e2e/browser/known.test.ts",
+      "e2e/browser/new-feature.test.ts",
+    ],
+    baseline({
+      "src/modules/foo/a.test.ts": 10,
+      "src/modules/foo/b.test.ts": 20,
+      "src/modules/foo/c.test.ts": 30,
+      "e2e/browser/known.test.ts": 20_000,
+    }),
+    2,
+  );
+  assertEquals(plan.baseline.knownFiles, 1);
+  assertEquals(plan.baseline.unknownMs, 20_000);
+  assertEquals(
+    plan.groups.flatMap((group) => group.files).sort(),
+    ["e2e/browser/known.test.ts", "e2e/browser/new-feature.test.ts"],
+  );
+  assertEquals(
+    auditPlan(plan, [
+      "e2e/browser/known.test.ts",
+      "e2e/browser/new-feature.test.ts",
+    ]),
+    [],
+  );
+});
+
+Deno.test("test-plan: 真实 Browser 基线覆盖全部发现文件并均衡分入 3 组", async () => {
+  const files = await discoverBrowserTestFiles(".");
+  const loaded = await loadBrowserDurationBaseline(
+    "../dev-docs/engineering/browser-test-duration-baseline.json",
+  );
+  const plan = buildBrowserPlan(files, loaded, DEFAULT_BROWSER_GROUP_COUNT);
+  assertEquals(plan.groupCount, 3);
+  assertEquals(auditPlan(plan, files), []);
+  for (const group of plan.groups) {
+    assertEquals(group.files.length > 0, true);
+  }
+  assertEquals(plan.baseline.knownFiles, files.length);
+
+  // 新增暂无历史耗时的 Browser 文件仍完整分配，使用 Browser 基线中位数估值
+  const withNewFile = [...files, "e2e/browser/brand-new-flow.test.ts"];
+  const planWithNew = buildBrowserPlan(
+    withNewFile,
+    loaded,
+    DEFAULT_BROWSER_GROUP_COUNT,
+  );
+  assertEquals(auditPlan(planWithNew, withNewFile), []);
+  assertEquals(planWithNew.baseline.unknownMs > 1_000, true);
+});

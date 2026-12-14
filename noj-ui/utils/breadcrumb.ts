@@ -252,7 +252,7 @@ const ROUTES: BreadcrumbRoute[] = [
   },
   {
     pattern: '/d/:slug/contests/new',
-    trail: [{ param: 'slug' }, { key: 'nav.contests', to: '/d/:slug/contests' }, { key: 'breadcrumb.edit' }],
+    trail: [{ param: 'slug' }, { key: 'nav.contests', to: '/d/:slug/contests' }, { key: 'breadcrumb.newContest' }],
   },
   {
     pattern: '/d/:slug/contests/:contestId',

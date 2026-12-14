@@ -6,19 +6,19 @@
 //
 // 挂载于 layouts/default.vue；`pending` 为空时不渲染。
 
-import { ref, watch } from 'vue'
-import { useToast } from '~/composables/useToast'
-import { extractApiError } from '~/utils/server/apiError'
-import type { PendingConsent } from '~/utils/auth/legalConsent'
+import { ref, watch } from 'vue';
+import { useToast } from '~/composables/useToast';
+import { extractApiError } from '~/utils/server/apiError';
+import type { PendingConsent } from '~/utils/auth/legalConsent';
 
-const props = defineProps<{ pending: PendingConsent[] }>()
+const props = defineProps<{ pending: PendingConsent[] }>();
 
-const { toast } = useToast()
-const { api } = useApi()
-const { fetchUser } = useAuth()
+const { toast } = useToast();
+const { api } = useApi();
+const { fetchUser } = useAuth();
 
-const open = ref(false)
-const submitting = ref(false)
+const open = ref(false);
+const submitting = ref(false);
 
 // 出现新的待同意项时打开弹窗。
 // 2026-09-25 评审：以"首个待同意项"为键，而不是数组长度——长度不变但内容
@@ -26,25 +26,25 @@ const submitting = ref(false)
 watch(
   () => props.pending[0]?.kind ?? null,
   (kind) => {
-    if (kind) open.value = true
+    if (kind) open.value = true;
   },
   { immediate: true },
-)
+);
 
 async function agreeAll() {
-  if (submitting.value) return
-  submitting.value = true
+  if (submitting.value) return;
+  submitting.value = true;
   try {
     for (const item of props.pending) {
-      await api.post('/api/v1/legal/consent', { kind: item.kind }, { silent: true })
+      await api.post('/api/v1/legal/consent', { kind: item.kind }, { silent: true });
     }
-    await fetchUser()
-    open.value = false
-    toast.success('感谢确认，已记录你的同意')
+    await fetchUser();
+    open.value = false;
+    toast.success('感谢确认，已记录你的同意');
   } catch (err) {
-    toast.error(extractApiError(err).message)
+    toast.error(extractApiError(err).message);
   } finally {
-    submitting.value = false
+    submitting.value = false;
   }
 }
 </script>
@@ -55,7 +55,7 @@ async function agreeAll() {
     :dismissible="false"
     :close="false"
     :title="'政策更新通知'"
-    :ui="{ content: 'bg-default focus:outline-none' }"
+    :ui="{ content: 'bg-default focus:outline-none max-h-[85dvh] flex flex-col', body: 'overflow-y-auto min-h-0 flex-1' }"
   >
     <template #body>
       <div class="space-y-4 text-sm text-text-secondary">

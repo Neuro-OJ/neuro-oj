@@ -16,7 +16,7 @@
       </div>
 
       <p
-        class="mb-4 text-sm text-text-secondary">{{ t('auth.registerPolicyPrefix') }}<NuxtLink to="/legal/privacy" target="_blank" class="text-primary underline">{{ t('auth.registerPolicy') }}</NuxtLink>。</p>
+        class="mb-4 text-sm text-text-secondary">{{ t('auth.registerPolicyPrefix') }}<NuxtLink to="/data-policy" target="_blank" class="text-primary underline">{{ t('auth.registerPolicy') }}</NuxtLink>。</p>
       <form @submit.prevent="handleRegister">
         <div class="mb-7">
           <AuthTextInput
@@ -61,6 +61,7 @@
             v-model="form.password"
             :label="t('auth.password')"
             :placeholder="t('auth.passwordPlaceholder')"
+            :description="t('auth.passwordRules')"
             autocomplete="new-password"
             :disabled="loading"
             :error="fieldErrors.password"

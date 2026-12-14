@@ -337,6 +337,11 @@
    html[data-theme="light"]，特异性都高于 :root，不依赖样式表加载顺序。
    ========================================================================== */
 
+/* Nuxt UI 在 body 上指定亮色，会截断 html 的主题，导致原生日期按钮在深色底上不可见。 */
+html[data-theme] body {
+  color-scheme: inherit;
+}
+
 /* ---- 深色：墨黑底 ---- */
 html:root:not([data-theme="light"]) {
   color-scheme: dark;

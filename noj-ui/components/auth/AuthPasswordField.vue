@@ -6,6 +6,7 @@ withDefaults(
     id: string
     label: string
     placeholder: string
+    description?: string
     autocomplete: string
     disabled: boolean
     required?: boolean
@@ -23,7 +24,7 @@ const visible = ref(false)
 </script>
 
 <template>
-  <UFormField :label="label" :error="error || undefined" :required="required">
+  <UFormField :label="label" :description="description" :error="error || undefined" :required="required">
     <UInput
       v-model="model"
       :type="visible ? 'text' : 'password'"
@@ -41,8 +42,8 @@ const visible = ref(false)
       <template #trailing>
         <button
           type="button"
-          tabindex="-1"
-          class="flex cursor-pointer items-center text-text-muted hover:text-text-secondary"
+          :disabled="disabled"
+          class="flex cursor-pointer items-center rounded-sm text-text-muted hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed"
           :aria-label="visible ? '隐藏密码' : '显示密码'"
           @click="visible = !visible"
         >

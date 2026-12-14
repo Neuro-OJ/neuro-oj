@@ -36,7 +36,7 @@ Deno.test({
         await page.getByPlaceholder("请输入用户名或邮箱").fill(
           Deno.env.get("E2E_ADMIN_EMAIL") || "e2e_admin@test.com",
         );
-        await page.getByPlaceholder("至少 8 位，需包含大小写字母和数字").fill(
+        await page.getByLabel("密码", { exact: true }).fill(
           "E2eAdminChangedPass1",
         );
         await page.getByRole("button", { name: "登录", exact: true }).click();

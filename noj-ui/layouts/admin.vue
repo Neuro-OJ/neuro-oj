@@ -7,10 +7,19 @@ const sidebarOpen = ref(true);
 const isMobile = ref(false);
 const commandPaletteOpen = ref(false);
 
+let resizeInitialized = false;
+let wasMobile = false;
+
 function onResize() {
-  isMobile.value = window.innerWidth < 768;
-  if (isMobile.value) sidebarOpen.value = false;
-  else sidebarOpen.value = true;
+  const mobile = window.innerWidth < 768;
+  isMobile.value = mobile;
+  if (!resizeInitialized) {
+    sidebarOpen.value = !mobile;
+    resizeInitialized = true;
+  } else if (mobile !== wasMobile) {
+    sidebarOpen.value = !mobile;
+  }
+  wasMobile = mobile;
 }
 
 function handleGlobalKeydown(e: KeyboardEvent) {
@@ -123,15 +132,19 @@ function isActive(path: string) {
 
     <!-- 侧边栏 -->
     <aside
-      class="fixed top-0 left-0 bottom-0 z-50 flex flex-col bg-bg-panel border-r border-border transition-[width] duration-200"
-      :class="sidebarOpen ? 'w-60' : 'w-0 md:w-15 overflow-hidden md:overflow-visible'"
+      class="fixed top-0 left-0 bottom-0 z-50 flex flex-col bg-bg-panel border-r border-border transition-[width] duration-200 overflow-hidden"
+      :class="sidebarOpen ? 'w-60' : 'w-0 md:w-15'"
     >
       <!-- Logo 栏 -->
-      <div class="flex items-center justify-between px-3.5 py-3 border-b border-border min-h-14">
+      <div
+        class="flex items-center py-3 border-b border-border min-h-14"
+        :class="sidebarOpen ? 'justify-between px-3.5' : 'justify-center px-2'"
+      >
         <BrandLogo
+          v-if="sidebarOpen"
           to="/admin"
           brand-name="管理后台"
-          :text-class="sidebarOpen ? 'text-sm font-bold whitespace-nowrap' : 'hidden'"
+          text-class="text-sm font-bold whitespace-nowrap"
         />
         <button
           type="button"

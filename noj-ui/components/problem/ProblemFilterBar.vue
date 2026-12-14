@@ -220,11 +220,11 @@ const activeChips = computed(() => {
         v-for="chip in activeChips"
         :key="chip.key"
         type="button"
-        class="inline-flex items-center gap-1 rounded-sm border border-primary/25 bg-primary-bg px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary-hover-bg"
+        class="inline-flex max-w-full items-center gap-1 rounded-sm border border-primary/25 bg-primary-bg px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary-hover-bg"
         @click="chip.clear()"
       >
-        <span>{{ chip.label }}</span>
-        <UIcon name="i-lucide-x" class="size-3" />
+        <span class="min-w-0 truncate" :title="chip.label">{{ chip.label }}</span>
+        <UIcon name="i-lucide-x" class="size-3 shrink-0" />
       </button>
       <UButton
         type="button"

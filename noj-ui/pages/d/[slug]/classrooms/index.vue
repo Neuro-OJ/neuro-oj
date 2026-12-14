@@ -243,6 +243,7 @@ useSeoMeta({ title: '班级研练中心' });
     <LibraryPageHeader
       title="班级研练中心"
       description="统一管理空间教学任务、追踪学员达标进展、诊断资源失效与处理求助反馈。"
+      stack-on-mobile
       icon="i-lucide-graduation-cap"
     >
       <template #actions>

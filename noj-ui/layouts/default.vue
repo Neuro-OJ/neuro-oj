@@ -10,23 +10,6 @@ const { ipBanned, ipBanInfo, userBanned, userBanInfo } = useBanStatus();
 // 政策重大变更同意弹窗（PIPL）：登录用户存在未同意的重大版本时展示
 const { user } = useAuth();
 const pendingConsents = computed(() => user.value ? collectPendingConsents(user.value.legal) : []);
-
-const { open: _openPalette, toggle: toggleCommandPalette } = useDomainCommandPalette();
-
-function onGlobalKeydown(e: KeyboardEvent) {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault();
-    toggleCommandPalette();
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', onGlobalKeydown);
-});
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', onGlobalKeydown);
-});
 </script>
 <template>
   <div class="flex flex-col min-h-screen w-full overflow-x-clip bg-bg-page">
@@ -35,10 +18,10 @@ onUnmounted(() => {
             跳转到主要内容
         </a>
     <Navbar />
-    <BanBanner v-if="ipBanned" type="ip" :ip-info="ipBanInfo" />
-    <BanBanner v-if="userBanned" type="user" :user-info="userBanInfo" />
-    <EmailVerificationBanner />
-    <div class="flex flex-1 min-h-[calc(100vh-var(--header-h))] w-full pt-(--header-h)">
+    <div class="flex flex-1 flex-col min-h-[calc(100vh-var(--header-h))] w-full pt-(--header-h)">
+      <BanBanner v-if="ipBanned" type="ip" :ip-info="ipBanInfo" />
+      <BanBanner v-if="userBanned" type="user" :user-info="userBanInfo" />
+      <EmailVerificationBanner />
       <main id="main" class="flex-1 min-w-0 w-full">
         <!-- 面包屑（#512）：未注册路径不渲染，因此 admin/auth 页零影响 -->
         <BreadcrumbNav />

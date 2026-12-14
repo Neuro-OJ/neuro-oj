@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { workspaceCacheKey, workspacePath, workspaceProblemPath } from '~/utils/domain/workspace/workspace';
+import { defaultProblemReference } from '~/utils/domain/workspace/default-workspace';
 import { extractApiError } from '~/utils/server/apiError';
 import { formatDateTime, languageLabels } from '~/utils/domain/submission/submissionFormat';
 import { useToast } from '~/composables/useToast';
@@ -15,6 +16,7 @@ const router = useRouter();
 const { slug } = useWorkspace();
 const { user } = useAuth();
 const api = useDomainSubmissions();
+const problems = useDomainProblems();
 const { toast } = useToast();
 
 const copiedId = ref<string | null>(null);
@@ -180,6 +182,35 @@ const { data, status, error, refresh } = await useAsyncData(
   () => api.list(slug.value!, page.value, queryParams.value),
 );
 
+// 提交仍按 UUID 筛选。空列表没有可用的提交行，才在当前域按入口题号核对题目。
+const lookupRef = computed(() => {
+  const hint = route.query.problem_ref;
+  return filters.value.problem_id && status.value === 'success' && !data.value?.data.length && typeof hint === 'string'
+    ? defaultProblemReference(hint)
+    : null;
+});
+const { data: problemHint } = await useAsyncData(
+  () => workspaceCacheKey(slug.value!, user.value?.id ?? null, 'submission-problem', lookupRef.value),
+  async () => {
+    if (!lookupRef.value) return null;
+    const problem = await problems.detail(slug.value!, lookupRef.value);
+    return { reference: problem.reference, title: problem.content.title };
+  },
+  { lazy: true },
+);
+const problemLabel = computed(() => {
+  const id = filters.value.problem_id;
+  const row = data.value?.data.find((item) => item.reference.problem_id === id);
+  if (row) {
+    if (!row.resource_available) return '资源不可用';
+    return [row.reference.display_ref, row.problem?.title].filter(Boolean).join(' · ');
+  }
+  const hint = problemHint.value;
+  return lookupRef.value && hint && hint.reference.problem_id === id
+    ? `${hint.reference.display_ref} · ${hint.title}`
+    : '已指定';
+});
+
 watch([() => filters.value.problem_id, () => filters.value.contest_id, kindFilter, usernameFilter], () => {
   page.value = 1;
 });
@@ -201,6 +232,7 @@ function clearExtraFilter(field: 'problem_id' | 'contest_id') {
     query: {
       ...route.query,
       [field]: undefined,
+      ...(field === 'problem_id' ? { problem_ref: undefined } : {}),
       page: undefined,
     },
   });
@@ -311,11 +343,11 @@ useSeoMeta({ title: '提交' });
         <button
           v-if="filters.problem_id"
           type="button"
-          class="inline-flex items-center gap-1 rounded-[4px] bg-primary-bg px-1.5 py-0.5 text-primary hover:bg-primary-hover-bg"
+          class="inline-flex max-w-full items-center gap-1 rounded-[4px] bg-primary-bg px-1.5 py-0.5 text-primary hover:bg-primary-hover-bg"
           @click="clearExtraFilter('problem_id')"
         >
-          <span>题目: {{ filters.problem_id }}</span>
-          <UIcon name="i-lucide-x" class="size-3" />
+          <span class="min-w-0 truncate" :title="problemLabel">题目: {{ problemLabel }}</span>
+          <UIcon name="i-lucide-x" class="size-3 shrink-0" />
         </button>
         <button
           v-if="filters.contest_id"

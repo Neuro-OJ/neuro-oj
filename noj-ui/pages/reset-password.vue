@@ -6,69 +6,32 @@
       <h1 class="text-22px font-bold text-center mb-6 text-text">重置密码</h1>
 
       <form @submit.prevent="handleSubmit">
-        <div class="relative mb-7">
-          <label for="password"
-            class="block text-sm font-semibold text-text mb-1">新密码 <span class="text-error-text">*</span></label>
-          <div class="relative flex items-center">
-            <UIcon name="i-lucide-lock" class="absolute left-[10px] text-text-muted pointer-events-none size-4.5" />
-            <input
-              id="password"
-              v-model="form.password"
-              :type="showPassword ? 'text' : 'password'"
-              placeholder="至少 8 位，需包含大小写字母和数字"
-              autocomplete="new-password"
-              :disabled="loading"
-              class="w-full px-3 py-2 pl-9 border-[1.5px] border-border rounded-md text-sm text-text bg-bg-panel outline-none transition-[border-color] duration-200 focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed"
-              @focus="fieldErrors.password = ''"
-            />
-            <button type="button"
-              class="absolute right-3 bg-transparent border-0 text-text-muted cursor-pointer p-0 flex items-center hover:text-text-secondary"
-              @click="showPassword = !showPassword" tabindex="-1">
-              <span class="flex items-center justify-center w-[18px] h-[18px]">
-                <Transition name="icon" mode="out-in">
-                  <UIcon name="i-lucide-eye-off" class="size-4.5" v-if="!showPassword" key="off" />
-                  <UIcon name="i-lucide-eye" class="size-4.5" v-else key="on" />
-                </Transition>
-              </span>
-            </button>
-          </div>
-          <Transition name="drop">
-            <div v-if="fieldErrors.password"
-              class="absolute top-[calc(100%+4px)] left-0 right-0 flex items-center justify-between gap-1 text-13px text-red-700"><span>{{ fieldErrors.password }}</span><UIcon name="i-lucide-x" class="size-3.5" /></div>
-          </Transition>
-        </div>
+        <AuthPasswordField
+          id="password"
+          v-model="form.password"
+          class="mb-7"
+          label="新密码"
+          placeholder="请输入新密码"
+          :description="t('auth.passwordRules')"
+          autocomplete="new-password"
+          required
+          :disabled="loading"
+          :error="fieldErrors.password"
+          @focus="fieldErrors.password = ''"
+        />
 
-        <div class="relative mb-7">
-          <label for="confirmPassword"
-            class="block text-sm font-semibold text-text mb-1">确认密码 <span class="text-error-text">*</span></label>
-          <div class="relative flex items-center">
-            <UIcon name="i-lucide-lock" class="absolute left-[10px] text-text-muted pointer-events-none size-4.5" />
-            <input
-              id="confirmPassword"
-              v-model="form.confirmPassword"
-              :type="showConfirmPassword ? 'text' : 'password'"
-              placeholder="再次输入新密码"
-              autocomplete="new-password"
-              :disabled="loading"
-              class="w-full px-3 py-2 pl-9 border-[1.5px] border-border rounded-md text-sm text-text bg-bg-panel outline-none transition-[border-color] duration-200 focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed"
-              @focus="fieldErrors.confirmPassword = ''"
-            />
-            <button type="button"
-              class="absolute right-3 bg-transparent border-0 text-text-muted cursor-pointer p-0 flex items-center hover:text-text-secondary"
-              @click="showConfirmPassword = !showConfirmPassword" tabindex="-1">
-              <span class="flex items-center justify-center w-[18px] h-[18px]">
-                <Transition name="icon" mode="out-in">
-                  <UIcon name="i-lucide-eye-off" class="size-4.5" v-if="!showConfirmPassword" key="off" />
-                  <UIcon name="i-lucide-eye" class="size-4.5" v-else key="on" />
-                </Transition>
-              </span>
-            </button>
-          </div>
-          <Transition name="drop">
-            <div v-if="fieldErrors.confirmPassword"
-              class="absolute top-[calc(100%+4px)] left-0 right-0 flex items-center justify-between gap-1 text-13px text-red-700"><span>{{ fieldErrors.confirmPassword }}</span><UIcon name="i-lucide-x" class="size-3.5" /></div>
-          </Transition>
-        </div>
+        <AuthPasswordField
+          id="confirmPassword"
+          v-model="form.confirmPassword"
+          class="mb-7"
+          label="确认密码"
+          placeholder="再次输入新密码"
+          autocomplete="new-password"
+          required
+          :disabled="loading"
+          :error="fieldErrors.confirmPassword"
+          @focus="fieldErrors.confirmPassword = ''"
+        />
 
         <UButton color="primary" size="md" block class="" type="submit" :disabled="loading">
                     <UIcon name="i-lucide-loader-2" class="animate-spin-slow mr-1.5 size-4.5" v-if="loading"/>
@@ -89,6 +52,7 @@ import { extractApiError } from '~/utils/server/apiError';
 
 definePageMeta({ layout: 'auth' });
 
+const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const auth = useAuth();
@@ -96,8 +60,6 @@ const auth = useAuth();
 const token = computed(() => (route.query.token as string) || '');
 
 const form = reactive({ password: '', confirmPassword: '' });
-const showPassword = ref(false);
-const showConfirmPassword = ref(false);
 const loading = ref(false);
 const fieldErrors = ref<Record<string, string>>({});
 

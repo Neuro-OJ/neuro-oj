@@ -67,7 +67,7 @@ async function write(
 async function login(page: Page, username: string) {
   await gotoPage(page, "/login");
   await page.getByPlaceholder("请输入用户名或邮箱").fill(username);
-  await page.getByPlaceholder("至少 8 位，需包含大小写字母和数字").fill(
+  await page.getByLabel("密码", { exact: true }).fill(
     TEST_PASSWORD,
   );
   await page.getByRole("button", { name: "登录", exact: true }).click();
@@ -306,9 +306,9 @@ Deno.test({
                 .fill(
                   studentName,
                 );
-              await student.page.getByPlaceholder(
-                "至少 8 位，需包含大小写字母和数字",
-              ).fill(TEST_PASSWORD);
+              await student.page.getByLabel("密码", { exact: true }).fill(
+                TEST_PASSWORD,
+              );
               await student.page.getByPlaceholder("再次输入密码").fill(
                 TEST_PASSWORD,
               );
