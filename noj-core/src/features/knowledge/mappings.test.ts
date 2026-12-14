@@ -67,7 +67,7 @@ async function fixture() {
   const school = await createDomain({
     slug: "kg-school",
     name: "知识图谱学校",
-    preset: "education",
+    preset: "community",
   }, owner);
   await addDomainMember(getDb(), school.id, author);
   await addDomainMember(getDb(), school.id, member);
@@ -102,6 +102,9 @@ async function fixture() {
     },
     published_at: now,
   });
+  await getDb().update(problems).set({ latest_version_id: versionId }).where(
+    eq(problems.id, problemId),
+  );
   await getDb().insert(knowledgePacks).values({
     id: "test",
     name: "测试包",
@@ -475,6 +478,84 @@ Deno.test({
           confidence: 1,
         }, 0.75),
       NotFoundError,
+    );
+  },
+});
+
+Deno.test({
+  name: "knowledge mappings: 私有域非成员与未发布草稿不得读取知识点挂载",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const f = await fixture();
+    const outsider = await account();
+    const privateDomain = await createDomain({
+      slug: "kg-private-edu",
+      name: "私有教学域",
+      preset: "education",
+    }, f.owner);
+    const privProblemId = crypto.randomUUID();
+    const privVersionId = crypto.randomUUID();
+    const now = new Date().toISOString();
+    await getDb().insert(problems).values({
+      id: privProblemId,
+      domain_id: privateDomain.id,
+      number: 1,
+      title: "私有题",
+      description: "desc",
+      owner_id: f.owner,
+      created_at: now,
+      updated_at: now,
+    });
+    await getDb().insert(problemVersions).values({
+      id: privVersionId,
+      problem_id: privProblemId,
+      version: 1,
+      content: {
+        kind: "ai",
+        title: "私有题",
+        description: "desc",
+        samples: [],
+        submission_mode: "code",
+        template_content: "print(1)",
+        runtime_config: null,
+        artifact_max_size_mb: null,
+        llm_config: null,
+      },
+      published_at: now,
+    });
+    await getDb().update(problems).set({ latest_version_id: privVersionId })
+      .where(eq(problems.id, privProblemId));
+    await setProblemKnowledgeManually(
+      user(f.owner),
+      privProblemId,
+      { primary: "n.a", secondary: [] },
+      META,
+    );
+
+    // 游客与私有域外用户均不可见（返回 null → 路由 404）
+    assertEquals(
+      await readProblemKnowledge(privProblemId, { userId: null }),
+      null,
+    );
+    assertEquals(
+      await readProblemKnowledge(privProblemId, { userId: outsider }),
+      null,
+    );
+    // 私有域所有者与平台管理员可见
+    assertEquals(
+      (await readProblemKnowledge(privProblemId, { userId: f.owner }))?.primary
+        ?.node_id,
+      "n.a",
+    );
+
+    // 未发布草稿对非编辑者不可见
+    await getDb().update(problems).set({ latest_version_id: null }).where(
+      eq(problems.id, f.problemId),
+    );
+    assertEquals(
+      await readProblemKnowledge(f.problemId, { userId: f.member }),
+      null,
     );
   },
 });

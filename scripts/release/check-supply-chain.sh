@@ -121,11 +121,14 @@ check_compose() {
     fail "生产 Compose 仍依赖 latest"
   fi
 
-  local line
+  local line img
   while IFS= read -r line; do
-    [[ "$line" == *'@sha256:'* ]] || fail "生产 Compose 基础设施镜像未固定 digest：$line"
-  done < <(grep -E '^[[:space:]]*image:[[:space:]]+(nginx|postgres|redis|minio/)' "$file")
-  ok "生产 Compose 不依赖 latest 且基础设施镜像均固定 digest"
+    img="$(printf '%s\n' "$line" | sed -E 's/^[[:space:]]*image:[[:space:]]*//; s/^["'"'"']//; s/["'"'"'][[:space:]]*$//')"
+    # 跳过主站自有镜像（由 NOJ_IMAGE_REGISTRY + NOJ_VERSION 固定版本）
+    [[ "$img" == *'${NOJ_IMAGE_REGISTRY'* ]] && continue
+    [[ "$img" == *'@sha256:'* ]] || fail "生产 Compose 第三方镜像未固定 digest：$line"
+  done < <(grep -E '^[[:space:]]*image:[[:space:]]+' "$file")
+  ok "生产 Compose 不依赖 latest 且全部第三方镜像均固定 digest"
 }
 
 check_release_workflow() {

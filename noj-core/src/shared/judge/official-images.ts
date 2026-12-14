@@ -455,9 +455,12 @@ export function evaluateNodeImageCompliance(
 
   for (const spec of OFFICIAL_JUDGE_IMAGES) {
     if (!enabledPools.includes(spec.pool)) continue;
-    const localTags = (reportedTagsByName?.[spec.name] ?? []).filter(
-      (t) => typeof t === "string" && t.trim().length > 0,
-    );
+    const rawTags = reportedTagsByName?.[spec.name];
+    const localTags = Array.isArray(rawTags)
+      ? rawTags.filter(
+        (t): t is string => typeof t === "string" && t.trim().length > 0,
+      )
+      : [];
     const requiredRef = canonicalOfficialImageRef(spec.name, {
       registry,
       requiredVersion: version,

@@ -6,9 +6,15 @@ type HomeViewSections = Pick<
   'announcements' | 'dashboard' | 'activity' | 'checkin' | 'problems' | 'contests' | 'trainings'
 >;
 type HomeViewPayload = { sections: HomeViewSections };
-type HomeViewCacheEntry = { key: string; data?: HomeViewPayload; promise?: Promise<HomeViewPayload> };
+type HomeViewCacheEntry = {
+  key: string;
+  data?: HomeViewPayload;
+  cachedAt?: number;
+  promise?: Promise<HomeViewPayload>;
+};
 
-// 仅客户端用于跨组件重挂载/同路由参数切换去重，不写入 useState，避免 SSR __NUXT_DATA__ 双重序列化。
+// 仅客户端用于跨组件短时重挂载/同路由参数切换去重，带短 TTL 避免整次会话冻结旧数据；不写入 useState 避免 SSR 双重序列化。
+const CLIENT_HOME_CACHE_TTL_MS = 3_000;
 let clientHomeCache: HomeViewCacheEntry | null = null;
 </script>
 <script setup lang="ts">
@@ -36,7 +42,9 @@ const { data: view, error: viewError, status: viewStatus, refresh: refreshView }
     const key = homeKey.value;
     const cached = import.meta.client ? clientHomeCache : null;
     if (cached?.key === key) {
-      if (cached.data) return cached.data;
+      if (cached.data && cached.cachedAt !== undefined && Date.now() - cached.cachedAt < CLIENT_HOME_CACHE_TTL_MS) {
+        return cached.data;
+      }
       if (cached.promise) return await cached.promise;
     }
     const request = (async (): Promise<HomeViewPayload> => {
@@ -63,7 +71,7 @@ const { data: view, error: viewError, status: viewStatus, refresh: refreshView }
     try {
       const payload = await request;
       if (import.meta.client && clientHomeCache?.key === key) {
-        clientHomeCache = { key, data: payload };
+        clientHomeCache = { key, data: payload, cachedAt: Date.now() };
       }
       return payload;
     } catch (error) {
@@ -93,7 +101,9 @@ async function join() {
   try {
     const response = await workspace.join(domain.value.slug, reason.value);
     toast.success(response.data.request ? '加入申请已提交' : '已加入此域');
+    if (import.meta.client) clientHomeCache = null;
     await refresh();
+    await refreshView();
   } finally {
     joining.value = false;
   }

@@ -173,9 +173,12 @@ export function createPlatformRouter(deps: PlatformDeps): Hono {
       selection = await resolveDomainModelAlias(deps.db, domainId, alias);
     } catch (error) {
       if (!(error instanceof ModelAuthorityError)) throw error;
+      const mappedCode = error.code === "provider_not_found"
+        ? "PROVIDER_NOT_FOUND"
+        : error.code;
       return c.json(
-        { error: error.code, request_id: requestId },
-        error.status as 400 | 404,
+        { error: mappedCode, request_id: requestId },
+        (mappedCode === "PROVIDER_NOT_FOUND" ? 404 : error.status) as 400 | 404,
       );
     }
 

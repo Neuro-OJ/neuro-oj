@@ -285,61 +285,71 @@ pub async fn evaluate_prediction(
     .await
     .context("创建 Evaluator 容器失败")?;
 
-    let evaluator_id = dual
-        .evaluator_id
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("Evaluator 容器 ID 缺失"))?;
+    // 将创建容器后的全部步骤纳入独立 async 块，确保任何早退/超时/错误路径均显式 await dual.destroy()
+    let run_result: Result<(JudgeResult, Option<u64>)> = async {
+        let evaluator_id = dual
+            .evaluator_id
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Evaluator 容器 ID 缺失"))?;
 
-    if let Some(pkg) = support_pkg_path {
-        crate::dual::inject_support_package_to_evaluator(&docker, &evaluator_id, pkg)
-            .await
-            .context("注入支持包到 Evaluator 容器失败")?;
-    }
-
-    // 预测文件 → /workspace/prediction/<file_name>
-    let rel = format!("prediction/{}", prediction_file_name);
-    // Task 7 裁决：`inject_file_stream_to_container` 自身**不含截止时间**（容器侧
-    // `tar xf -` 挂起时会无限等待），由调用方界定时间上限。预测文件可能有数 GB，
-    // 注入预算与 evaluator 运行预算**脱钩**（评审：二者共用 30s 启动期时，大文件
-    // 注入耗掉预算会让静默计算的 evaluator 被误判启动超时）：至少 30s，且不低于
-    // 题目 `time_limit_ms`；超时则返回 system_error，由 RAII（`dual` 的 Drop）
-    // 负责销毁 Evaluator 容器。
-    let inject_budget =
-        Duration::from_secs(30).max(Duration::from_millis(rc.evaluator.time_limit_ms));
-    match tokio::time::timeout(
-        inject_budget,
-        crate::dual::inject_file_stream_to_container(&docker, &evaluator_id, prediction_path, &rel),
-    )
-    .await
-    {
-        Ok(injected) => injected.context("注入预测文件失败")?,
-        Err(_) => {
-            return Ok(JudgeResult::system_error(
-                submission_id,
-                "注入预测文件超时",
-                rejudge_seq,
-            ))
+        if let Some(pkg) = support_pkg_path {
+            crate::dual::inject_support_package_to_evaluator(&docker, &evaluator_id, pkg)
+                .await
+                .context("注入支持包到 Evaluator 容器失败")?;
         }
-    }
 
-    let env = vec![
-        format!("NOJ_PREDICTION_DIR={}", PREDICTION_DIR),
-        format!("NOJ_PREDICTION_FILE={}", prediction_file_name),
-    ];
-    let cmd = crate::sandbox::container::parse_command(&rc.evaluator.command);
-    let exec = start_exec(&docker, &evaluator_id, cmd, env)
+        // 预测文件 → /workspace/prediction/<file_name>
+        let rel = format!("prediction/{}", prediction_file_name);
+        // Task 7 裁决：`inject_file_stream_to_container` 自身**不含截止时间**（容器侧
+        // `tar xf -` 挂起时会无限等待），由调用方界定时间上限。预测文件可能有数 GB，
+        // 注入预算与 evaluator 运行预算**脱钩**（评审：二者共用 30s 启动期时，大文件
+        // 注入耗掉预算会让静默计算的 evaluator 被误判启动超时）：至少 30s，且不低于
+        // 题目 `time_limit_ms`。
+        let inject_budget =
+            Duration::from_secs(30).max(Duration::from_millis(rc.evaluator.time_limit_ms));
+        match tokio::time::timeout(
+            inject_budget,
+            crate::dual::inject_file_stream_to_container(
+                &docker,
+                &evaluator_id,
+                prediction_path,
+                &rel,
+            ),
+        )
         .await
-        .context("启动 Evaluator exec 失败")?;
+        {
+            Ok(injected) => injected.context("注入预测文件失败")?,
+            Err(_) => {
+                return Ok((
+                    JudgeResult::system_error(submission_id, "注入预测文件超时", rejudge_seq),
+                    None,
+                ))
+            }
+        }
 
-    let outcome =
-        run_prediction_loop(submission_id, exec, rc.evaluator.time_limit_ms, rejudge_seq).await;
+        let env = vec![
+            format!("NOJ_PREDICTION_DIR={}", PREDICTION_DIR),
+            format!("NOJ_PREDICTION_FILE={}", prediction_file_name),
+        ];
+        let cmd = crate::sandbox::container::parse_command(&rc.evaluator.command);
+        let exec = start_exec(&docker, &evaluator_id, cmd, env)
+            .await
+            .context("启动 Evaluator exec 失败")?;
 
-    let memory_peak_kb = crate::dual::read_container_memory_peak_kb(&docker, &evaluator_id).await;
+        let outcome =
+            run_prediction_loop(submission_id, exec, rc.evaluator.time_limit_ms, rejudge_seq).await;
+
+        let memory_peak_kb =
+            crate::dual::read_container_memory_peak_kb(&docker, &evaluator_id).await;
+        Ok((outcome?, memory_peak_kb))
+    }
+    .await;
+
     if let Err(e) = dual.destroy().await {
         warn!("prediction 容器销毁警告: {}", e);
     }
 
-    let mut result = outcome?;
+    let (mut result, memory_peak_kb) = run_result?;
     if result.time_ms.is_none() {
         result.time_ms = Some(started.elapsed().as_millis() as u64);
     }
@@ -363,7 +373,10 @@ async fn run_prediction_loop(
     // 总时限内持续读取，直到捕获到**可用** payload（可解析且含 score）
     // 或流结束。退出条件不能用「任意非空行」——「标记 → 噪声 → 真 JSON」场景
     // 会在噪声处提前退出并丢掉真结果（2026-09-24 评审修复）。
-    let deadline = Instant::now() + Duration::from_millis(time_limit_ms);
+    let now = Instant::now();
+    let deadline = now
+        .checked_add(Duration::from_millis(time_limit_ms))
+        .unwrap_or_else(|| now + Duration::from_secs(86_400 * 365));
     while !out.has_usable_payload() {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {

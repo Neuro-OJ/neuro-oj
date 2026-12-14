@@ -14,7 +14,10 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AuthEnv } from "../../../access/identity/middleware/auth.ts";
-import { parseJsonBody } from "../../../../shared/http/request.ts";
+import {
+  assertObjectBody,
+  parseJsonBody,
+} from "../../../../shared/http/request.ts";
 import {
   BadRequestError,
   NotFoundError,
@@ -32,6 +35,7 @@ import {
 import {
   createAnnouncement,
   deleteAnnouncement,
+  getAdminAnnouncementUpdatedAt,
   listAdminAnnouncements,
   resolveAnnouncementId,
   updateAnnouncement,
@@ -107,9 +111,18 @@ router.get("/announcements", async (c) => {
   return c.json(result);
 });
 
+const requireAnnouncementManage = async (
+  c: Context<AuthEnv>,
+  next: () => Promise<void>,
+) => {
+  await assertPermission(c, "announcement:manage");
+  await next();
+};
+
 router.post("/announcements", async (c) => {
   await assertPermission(c, "announcement:manage");
   const body = await parseJsonBody<CreateAnnouncementInput>(c);
+  assertObjectBody(body);
   const item = await createAnnouncement(
     body,
     requireUserActor(c.get("actor")),
@@ -121,15 +134,15 @@ router.post("/announcements", async (c) => {
 
 router.put(
   "/announcements/:id",
+  requireAnnouncementManage,
   adminVersionMiddleware(async (c) => {
     const id = await resolveAnnouncementId(c.req.param("id") as string);
-    const res = await listAdminAnnouncements(1, 100, undefined);
-    return res.data.find((a) => a.id === id)?.updated_at;
+    return await getAdminAnnouncementUpdatedAt(id);
   }),
   async (c) => {
-    await assertPermission(c, "announcement:manage");
     const id = await resolveAnnouncementId(c.req.param("id") as string);
     const body = await parseJsonBody<UpdateAnnouncementInput>(c);
+    assertObjectBody(body);
     const item = await updateAnnouncement(
       id,
       body,
@@ -143,13 +156,12 @@ router.put(
 
 router.delete(
   "/announcements/:id",
+  requireAnnouncementManage,
   adminVersionMiddleware(async (c) => {
     const id = await resolveAnnouncementId(c.req.param("id") as string);
-    const res = await listAdminAnnouncements(1, 100, undefined);
-    return res.data.find((a) => a.id === id)?.updated_at;
+    return await getAdminAnnouncementUpdatedAt(id);
   }),
   async (c) => {
-    await assertPermission(c, "announcement:manage");
     const id = await resolveAnnouncementId(c.req.param("id") as string);
     await deleteAnnouncement(
       id,
@@ -242,8 +254,9 @@ router.get("/settings/email/status", (c) => {
 });
 
 router.post("/settings/email/test-send", async (c) => {
-  const body = await parseJsonBody<{ to?: string }>(c);
-  const to = String(body.to ?? "").trim();
+  const body = await parseJsonBody<{ to?: unknown }>(c);
+  assertObjectBody(body);
+  const to = typeof body.to === "string" ? body.to.trim() : "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
     throw new ValidationError("请提供有效的收件邮箱 to");
   }
@@ -281,6 +294,7 @@ router.put(
   async (c) => {
     const key = c.req.param("key") as string;
     const body = await parseJsonBody<{ value: unknown }>(c);
+    assertObjectBody(body);
     if (!("value" in body)) {
       throw new BadRequestError("请求体必须包含 value 字段");
     }
@@ -336,7 +350,8 @@ router.post(
     },
     async (c) => {
       const body = await parseJsonBody<CreateJudgeImageInput>(c);
-      if (!body.image?.trim()) {
+      assertObjectBody(body);
+      if (typeof body.image !== "string" || !body.image.trim()) {
         throw new BadRequestError("镜像名不能为空");
       }
       setAuditBody(c, body);
@@ -376,6 +391,7 @@ router.put(
     async (c) => {
       const id = c.req.param("id") as string;
       const body = await parseJsonBody<UpdateJudgeImageInput>(c);
+      assertObjectBody(body);
       setAuditBody(c, { id, input: body });
       const item = await updateJudgeImage(
         id,
@@ -415,7 +431,7 @@ router.get("/email-delivery/suppressions", async (c) => {
   const rawLimit = Number(c.req.query("limit") ?? "100");
   return c.json({
     data: await listEmailSuppressions(
-      Number.isFinite(rawLimit) ? rawLimit : 100,
+      Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 100,
     ),
   });
 });

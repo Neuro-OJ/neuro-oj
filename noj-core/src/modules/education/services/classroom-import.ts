@@ -53,6 +53,7 @@ async function rowsFor(
 ) {
   const emails = entries.map((e) => e.email).filter(Boolean),
     names = entries.map((e) => e.username).filter(Boolean);
+  // 仅查询本域 active 成员，禁止借导入预览枚举其他域或全站未入域账号的邮箱/用户名/封禁状态
   const accounts = emails.length || names.length
     ? await executor.select({
       id: users.id,
@@ -63,11 +64,13 @@ async function rowsFor(
       class_role: classroomMemberships.role,
       class_status: classroomMemberships.status,
     })
-      .from(users).leftJoin(
+      .from(users)
+      .innerJoin(
         domainMemberships,
         and(
           eq(domainMemberships.user_id, users.id),
           eq(domainMemberships.domain_id, domainId),
+          eq(domainMemberships.status, "active"),
         ),
       )
       .leftJoin(

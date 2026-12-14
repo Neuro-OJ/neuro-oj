@@ -24,7 +24,10 @@ import {
   policyFromColumns,
 } from "../../../../shared/versioning/types.ts";
 import { selectEffectiveResults } from "../../../../shared/versioning/effective-results.ts";
-import { NotFoundError } from "../../../../shared/base/errors.ts";
+import {
+  ForbiddenError,
+  NotFoundError,
+} from "../../../../shared/base/errors.ts";
 import { getDb } from "../../../../shared/db/connection.ts";
 import { checkPermission } from "../../../access/index.ts";
 import { evaluateProblemAccess } from "../../../problems/index.ts";
@@ -106,7 +109,7 @@ export async function getSubmission(
     ? await checkPermission(c, "submission:read_all")
     : viewerRole === "admin";
   const canSeeDetails = isOwner || isAdmin;
-  if (canSeeDetails && !domainAccess) {
+  if (!domainAccess) {
     const [problem] = await db.select().from(problems).where(
       eq(problems.id, row.problem_id),
     );
@@ -115,12 +118,28 @@ export async function getSubmission(
     const contestAccess = row.contest_id
       ? await verifyContestAccess(actorId, row.contest_id, row.problem_id)
       : null;
-    const { result } = await evaluateProblemAccess(problem, {
-      viewerId: actorId,
-      isAdmin,
-      contestAccess,
-    });
-    if (!result.allowed) throw new NotFoundError("题目不存在");
+    try {
+      const { result } = await evaluateProblemAccess(problem, {
+        viewerId: actorId,
+        isAdmin,
+        contestAccess,
+      });
+      if (!result.allowed) throw new NotFoundError("题目不存在");
+    } catch (err) {
+      // 非 owner/admin 查看进行中竞赛的提交详情时，仅因题目处于比赛保密期触发
+      // CONTEST_PROBLEM_RESTRICTED：放行至下游竞赛投影裁剪为存在级定位
+      // {id, problem_id, contest_id, status}；未发布/禁用/私有域题目仍返回 404。
+      if (
+        !canSeeDetails &&
+        row.contest_id &&
+        err instanceof ForbiddenError &&
+        err.code === "CONTEST_PROBLEM_RESTRICTED"
+      ) {
+        // 下游 projectContestSubmissionReads + applySubmissionProjection 会剥离所有判据
+      } else {
+        throw err;
+      }
+    }
   }
 
   // 类 Kaggle 赛制不隐藏进行中的评测结果（实时榜按排名接口权限控制）

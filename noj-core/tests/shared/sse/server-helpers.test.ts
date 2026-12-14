@@ -29,8 +29,10 @@ Deno.test("server-helpers: lastEventId 回退 afterSeq 查询参数", () => {
   assertEquals(lastEventId(fakeCtx(undefined, "bad")), 0);
 });
 
-Deno.test("server-helpers: lastEventId 缺省为 0", () => {
+Deno.test("server-helpers: lastEventId 缺省为 0 并钳制 INT4 上限", () => {
   assertEquals(lastEventId(fakeCtx()), 0);
+  assertEquals(lastEventId(fakeCtx("999999999999")), 2_147_483_647);
+  assertEquals(lastEventId(fakeCtx(undefined, "2147483648")), 2_147_483_647);
 });
 
 Deno.test("server-helpers: subscribeToChannel 转发消息并支持转换", async () => {

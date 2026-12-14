@@ -341,7 +341,9 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
           <p class="text-xs text-text-secondary">
             {{ phase === 'pending' ? '距离开始还有' : '距离结束还有' }}
           </p>
-          <p class="font-mono text-lg font-semibold tabular-nums tracking-wide text-text">{{ countdown.text }}</p>
+          <p class="font-mono text-lg font-semibold tabular-nums tracking-wide text-text">
+            <ClientOnly>{{ countdown.text }}</ClientOnly>
+          </p>
         </div>
       </header>
 
@@ -528,7 +530,7 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
           <!-- ── 竞赛答疑 ──────────────────────────────────────── -->
           <section id="clarifications" ref="clarificationsSection"
             class="scroll-mt-24 rounded-lg border border-border bg-bg-panel px-5 py-5 shadow-card sm:px-6">
-            <ContestClarificationsPanel :slug="slug!" :contest="contest" :problems="problems.data.value?.data ?? []" />
+            <ContestClarificationsPanel :key="`${slug}:${contest.id}`" :slug="slug!" :contest="contest" :problems="problems.data.value?.data ?? []" />
           </section>
         </div>
 

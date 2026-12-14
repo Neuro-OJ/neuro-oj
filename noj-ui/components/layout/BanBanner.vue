@@ -26,8 +26,8 @@ function formatExpiry(iso: string | null): string {
   }
 }
 
-function handleLogout() {
-  auth.logout();
+async function handleLogout() {
+  await auth.logout();
   window.location.href = '/login';
 }
 </script>

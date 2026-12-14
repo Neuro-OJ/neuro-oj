@@ -26,6 +26,8 @@ export interface ContestFinalRankingServiceDeps {
   partitionClassroom?: typeof partitionClassroomRanking;
 }
 
+const MAX_PG_INT4 = 2_147_483_647;
+
 /** 解析正式成绩版本查询参数 `version`，缺省返回 `undefined`（读取最新版本）。 */
 export function parseOfficialRankingVersion(
   raw: string | undefined,
@@ -36,8 +38,8 @@ export function parseOfficialRankingVersion(
     throw new BadRequestError("正式成绩版本号必须是正整数");
   }
   const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
-    throw new BadRequestError("正式成绩版本号必须是正整数");
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > MAX_PG_INT4) {
+    throw new BadRequestError("正式成绩版本号必须是合法范围内的正整数");
   }
   return parsed;
 }

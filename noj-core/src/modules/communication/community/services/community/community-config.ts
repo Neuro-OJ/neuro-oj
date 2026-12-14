@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne, or } from "drizzle-orm";
 import {
   communitySanctions,
   userBans,
@@ -92,35 +92,43 @@ export async function assertCommunityWritable(
   await assertContentWriteAccount(userId, communityDb(opts.scope));
   if (isModerator) return;
   const db = communityDb(opts.scope);
-  // 平台封禁或社交封禁都限制社区发布（social 不限制登录/评测，仅在此处拦截社区写操作）
+  const now = nowIso();
+  // 平台封禁或社交封禁都限制社区发布（social 不限制登录/评测，仅在此处拦截社区写操作）；
+  // 过期条件必须下推至 SQL WHERE，防止后发的已过期短封禁遮蔽先前的永久/长期封禁。
+  const banWhere = [
+    eq(userBans.user_id, userId),
+    isNull(userBans.unbanned_at),
+    or(isNull(userBans.banned_until), gt(userBans.banned_until, now)),
+  ];
+  if (opts.allowSocialBan) {
+    // 社交封禁允许删除/管理自身内容，仅拦截仍生效的平台封禁
+    banWhere.push(ne(userBans.scope, "social"));
+  }
   const banRows = await db.select({
     reason: userBans.reason,
     scope: userBans.scope,
     banned_until: userBans.banned_until,
-  }).from(userBans).where(and(
-    eq(userBans.user_id, userId),
-    isNull(userBans.unbanned_at),
-  )).orderBy(desc(userBans.banned_at)).limit(1);
+  }).from(userBans).where(and(...banWhere)).orderBy(desc(userBans.banned_at))
+    .limit(1);
   const ban = banRows[0];
-  if (ban && (!ban.banned_until || ban.banned_until > nowIso())) {
-    // 社交封禁只限制发布；删除/管理自己的内容仍应允许
-    if (ban.scope === "social" && opts.allowSocialBan) {
-      // 放行
-    } else {
-      throw new ForbiddenError(
-        ban.scope === "social" ? "你已被限制社区发布" : "账号已被封禁",
-        "USER_BANNED",
-        { reason: ban.reason, until: ban.banned_until },
-      );
-    }
+  if (ban) {
+    throw new ForbiddenError(
+      ban.scope === "social" ? "你已被限制社区发布" : "账号已被封禁",
+      "USER_BANNED",
+      { reason: ban.reason, until: ban.banned_until },
+    );
   }
   const rows = await db.select().from(communitySanctions).where(and(
     eq(communitySanctions.user_id, userId),
     communityDomainWhere(communitySanctions.domain_id, opts.scope),
     isNull(communitySanctions.revoked_at),
+    or(
+      isNull(communitySanctions.expires_at),
+      gt(communitySanctions.expires_at, now),
+    ),
   )).orderBy(desc(communitySanctions.created_at)).limit(1);
   const sanction = rows[0];
-  if (sanction && (!sanction.expires_at || sanction.expires_at > nowIso())) {
+  if (sanction) {
     throw new ForbiddenError("你已被限制社区互动", "COMMUNITY_SANCTIONED", {
       reason: sanction.reason,
       until: sanction.expires_at,

@@ -3,7 +3,12 @@
  */
 import type { Db } from "./db.ts";
 import { decryptSecret, encryptSecret } from "./crypto.ts";
-import { assertResolvesPublic, type ResolveFn } from "./upstream-guard.ts";
+import {
+  buildChatUrl,
+  fetchPinned,
+  type ResolveFn,
+  resolvePublicUpstream,
+} from "./upstream-guard.ts";
 import { logger } from "./logger.ts";
 
 export interface ProviderInput {
@@ -340,27 +345,35 @@ export async function testProviderConnection(
     throw new Error("provider_not_found");
   }
   const baseUrl = row.base_url;
-  await assertResolvesPublic(baseUrl, allowedHosts, resolve);
+  const resolution = await resolvePublicUpstream(
+    baseUrl,
+    allowedHosts,
+    resolve,
+  );
   const { apiKey } = await getProviderSecret(db, id, storeKey, domainId);
   let response: Response;
   try {
-    response = await fetch(`${baseUrl.replace(/\/+$/, "")}/chat/completions`, {
-      method: "POST",
-      redirect: "error",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
+    response = await fetchPinned(
+      buildChatUrl(baseUrl),
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: "ping" }],
+          max_tokens: 1,
+        }),
+        signal: AbortSignal.timeout(10_000),
       },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: "user", content: "ping" }],
-        max_tokens: 1,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
+      resolution,
+    );
   } catch {
     throw new Error("provider_unavailable");
   }
+  await response.body?.cancel().catch(() => undefined);
   if (response.status === 401 || response.status === 403) {
     throw new Error("provider_auth_failed");
   }

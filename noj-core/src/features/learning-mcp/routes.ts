@@ -50,16 +50,56 @@ export function createLearningMcpRouter(
 
     c.header("Cache-Control", "no-store");
 
-    const rawText = await c.req.text();
-    if (new TextEncoder().encode(rawText).byteLength > MAX_MCP_BODY_BYTES) {
-      return c.json(
-        errorResponse(
-          null,
-          JSON_RPC_ERROR.INVALID_REQUEST,
-          "请求体超过允许大小上限",
-        ),
-        413,
-      );
+    const declaredLength = c.req.header("content-length");
+    if (declaredLength !== undefined) {
+      const parsedLength = Number(declaredLength);
+      if (Number.isFinite(parsedLength) && parsedLength > MAX_MCP_BODY_BYTES) {
+        return c.json(
+          errorResponse(
+            null,
+            JSON_RPC_ERROR.INVALID_REQUEST,
+            "请求体超过允许大小上限",
+          ),
+          413,
+        );
+      }
+    }
+
+    let rawText = "";
+    const bodyStream = c.req.raw.body;
+    if (bodyStream) {
+      const reader = bodyStream.getReader();
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_MCP_BODY_BYTES) {
+            await reader.cancel().catch(() => {});
+            return c.json(
+              errorResponse(
+                null,
+                JSON_RPC_ERROR.INVALID_REQUEST,
+                "请求体超过允许大小上限",
+              ),
+              413,
+            );
+          }
+          chunks.push(value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const merged = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      rawText = new TextDecoder().decode(merged);
     }
 
     let payload: unknown;

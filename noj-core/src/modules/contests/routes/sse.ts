@@ -43,13 +43,16 @@ domainContestSseRouter.get(
       return {
         contest: await getContest(access.contest.id, viewerId),
         admin: access.organizer,
+        registered: access.registered,
       };
     }
     const initial = await loadAccess();
-    let contest = initial.contest, isAdmin = initial.admin;
+    let contest = initial.contest,
+      isAdmin = initial.admin,
+      isRegistered = initial.registered;
     const contestId = contest.id;
-    // 非成员（含公开赛未报名用户）不得接收竞赛提交事件；榜单仍按既有规则。
-    const canReceiveSubmissions = isAdmin || contest.is_registered === true;
+    // 非成员（含公开赛未报名用户及被移出域的前参赛者）不得接收竞赛提交事件；榜单仍按既有规则。
+    const canReceiveSubmissions = isAdmin || isRegistered;
 
     return createSseStream(c, async (ctx) => {
       let rankingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -98,11 +101,14 @@ domainContestSseRouter.get(
           const access = await loadAccess();
           contest = access.contest;
           isAdmin = access.admin;
+          isRegistered = access.registered;
           const result = await getContestRankingView(
             contestId,
             contest.type,
             isAdmin,
             viewerId,
+            undefined,
+            { registeredOverride: isRegistered },
           );
           currentView = result.view;
           /**
@@ -159,14 +165,24 @@ domainContestSseRouter.get(
         const access = await loadAccess();
         contest = access.contest;
         isAdmin = access.admin;
-        if (!isAdmin && (!contest.is_registered || isNonLiveView())) return;
-        const event = JSON.parse(message) as Record<string, unknown>;
+        isRegistered = access.registered;
+        if (!isAdmin && (!isRegistered || isNonLiveView())) return;
+        let event: Record<string, unknown>;
+        try {
+          event = JSON.parse(message) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        const effectiveSeq = sequence ??
+          (typeof event.seq === "number" && Number.isFinite(event.seq)
+            ? event.seq
+            : undefined);
         const locator = {
           type: "contest:submission:created",
           contest_id: contestId,
           problem_id: event.problem_id,
           created_at: event.created_at,
-          ...(sequence === undefined ? {} : { seq: sequence }),
+          ...(effectiveSeq === undefined ? {} : { seq: effectiveSeq }),
           ...(isAdmin
             ? { user_id: event.user_id, submission_id: event.submission_id }
             : {}),
@@ -174,7 +190,7 @@ domainContestSseRouter.get(
         await ctx.stream.writeSSE({
           event: "contest:submission:created",
           data: JSON.stringify(locator),
-          ...(sequence === undefined ? {} : { id: String(sequence) }),
+          ...(effectiveSeq === undefined ? {} : { id: String(effectiveSeq) }),
         });
       }
       if (canReceiveSubmissions) {

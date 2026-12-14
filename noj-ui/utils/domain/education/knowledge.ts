@@ -587,8 +587,10 @@ export function ladderItemPath(item: KnowledgeLadderItem): string | null {
  *
  * 后端只接受 0–100 整数或 null，前端提前拦截避免无谓的 400。
  */
-export function parsePassRatioOverride(raw: string): { value: number | null; error?: string } {
-  const text = raw.trim();
+export function parsePassRatioOverride(
+  raw: string | number | null | undefined,
+): { value: number | null; error?: string } {
+  const text = String(raw ?? '').trim();
   if (!text) return { value: null };
   if (!/^\d{1,3}$/.test(text)) return { value: null, error: '请填写 0–100 的整数百分比' };
   const value = Number(text);

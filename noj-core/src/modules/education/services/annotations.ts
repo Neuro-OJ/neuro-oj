@@ -55,13 +55,19 @@ export async function createSubmissionAnnotation(
     if (input.end_line > text.line_count) {
       throw new BadRequestError("批注行范围超过文件长度");
     }
+    const safeInput = {
+      file_name: input.file_name,
+      source_hash: input.source_hash,
+      start_line: input.start_line,
+      end_line: input.end_line,
+    };
     return await educationOperation(
       tx,
       access.domain.id,
       actorId,
       "annotation.create",
       key,
-      { classroomId, id, ...input, body },
+      { classroomId, id, ...safeInput, body },
       async () => {
         const now = new Date().toISOString();
         const [annotation] = await tx.insert(submissionAnnotations).values({
@@ -71,7 +77,7 @@ export async function createSubmissionAnnotation(
           submission_id: id,
           user_id: source.user_id,
           author_id: actorId,
-          ...input,
+          ...safeInput,
           body,
           created_at: now,
           updated_at: now,

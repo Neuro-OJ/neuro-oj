@@ -71,7 +71,7 @@ onUnmounted(() => {
 });
 
 const events = useEventSource({
-  url: `/api/v1/domains/${props.domainSlug}/submissions/stats/events`,
+  url: computed(() => `/api/v1/domains/${encodeURIComponent(props.domainSlug)}/submissions/stats/events`),
   scopeKey: scope,
   onEvent: {
     'stats:updated': () => {

@@ -50,14 +50,37 @@ export interface RenderTemplateOptions {
 /** 把 Markdown 首行一级标题替换为题目标题。 */
 function retitleMarkdown(content: string, title: string): string {
   return content.startsWith("# ")
-    ? content.replace(/^# [^\n]*/, `# ${title}`)
+    ? content.replace(/^# [^\n]*/, () => `# ${title}`)
     : content;
 }
 
+const YAML_RESERVED_SCALARS = new Set([
+  "true",
+  "false",
+  "yes",
+  "no",
+  "on",
+  "off",
+  "null",
+  "~",
+  ".inf",
+  "+.inf",
+  "-.inf",
+  ".nan",
+]);
+
 function formatYamlScalar(value: string): string {
+  const lower = value.toLowerCase();
   if (
-    value === "" || /^\s|\s$/.test(value) ||
-    /[:#\[\]{}&*!|>'"%@`\n\r]/.test(value)
+    value === "" ||
+    /^\s|\s$/.test(value) ||
+    /[:#\[\]{}&*!|>'"%@`\\\n\r]/.test(value) ||
+    /^[?-](?:\s|$)/.test(value) ||
+    YAML_RESERVED_SCALARS.has(lower) ||
+    /^[+-]?(?:0|[1-9][0-9_]*)(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?$/.test(
+      value,
+    ) ||
+    /^0[xXoObB][0-9a-fA-F_]+$/.test(value)
   ) {
     return JSON.stringify(value);
   }
@@ -82,14 +105,17 @@ function renderFrontmatterReadme(
   if (options.title !== undefined) {
     const titleLine = `title: ${formatYamlScalar(options.title)}`;
     fm = /^title:.*$/m.test(fm)
-      ? fm.replace(/^title:.*$/m, titleLine)
+      ? fm.replace(/^title:.*$/m, () => titleLine)
       : `${titleLine}\n${fm}`;
-    body = body.replace(/^(\s*)# [^\n]*/, `$1# ${options.title}`);
+    body = body.replace(
+      /^(\s*)# [^\n]*/,
+      (_m, indent: string) => `${indent}# ${options.title}`,
+    );
   }
   if (options.difficulty !== undefined) {
     const diffLine = `difficulty: ${formatYamlScalar(options.difficulty)}`;
     fm = /^difficulty:.*$/m.test(fm)
-      ? fm.replace(/^difficulty:.*$/m, diffLine)
+      ? fm.replace(/^difficulty:.*$/m, () => diffLine)
       : `${fm}\n${diffLine}`;
   }
   return `${open}${fm}${close}${body}`;

@@ -184,6 +184,14 @@ export function invalidateAuthUserCache(userId: string): void {
 }
 
 /**
+ * 主动失效当前进程及所有其它 Core 副本的 IP 黑名单缓存。
+ */
+export function invalidateIpBanCache(ipOrCidr = "*"): void {
+  invalidateBanCache({ ipOrCidr });
+  publishEvent(Channels.authCache, JSON.stringify({ ipBan: true }));
+}
+
+/**
  * 注册鉴权缓存跨副本失效监听（幂等），由 create-system 登记到后台任务组。
  */
 export function registerAuthCacheInvalidationListener(): ManagedTask {
@@ -196,14 +204,21 @@ export function registerAuthCacheInvalidationListener(): ManagedTask {
   const unsubscribe = onEvent(Channels.authCache, (_channel, message) => {
     if (stopped) return;
     try {
-      const parsed = JSON.parse(message) as { userId?: unknown };
-      if (typeof parsed?.userId === "string" && parsed.userId) {
+      const parsed = JSON.parse(message) as {
+        userId?: unknown;
+        ipBan?: unknown;
+      };
+      if (parsed?.ipBan === true) {
+        invalidateBanCache({ ipOrCidr: "*" });
+      } else if (typeof parsed?.userId === "string" && parsed.userId) {
         evictLocalAuthUserCache(parsed.userId);
       } else {
         authUserCache.clear();
+        invalidateBanCache({ all: true });
       }
     } catch {
       authUserCache.clear();
+      invalidateBanCache({ all: true });
     }
   });
   const task: ManagedTask = {

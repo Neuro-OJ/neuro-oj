@@ -78,7 +78,7 @@ export async function createContest(
     bindings?: Map<string, string>;
   } = {},
 ): Promise<ContestResponse> {
-  if (!input.title.trim()) {
+  if (typeof input.title !== "string" || !input.title.trim()) {
     throw new BadRequestError("竞赛标题不能为空");
   }
   if (!isValidContestType(input.type)) {
@@ -255,7 +255,10 @@ export async function updateContest(
     freeze_duration_seconds: input.freeze_duration_seconds ??
       existing.freeze_duration_seconds,
   });
-  if (input.title !== undefined && !input.title.trim()) {
+  if (
+    input.title !== undefined &&
+    (typeof input.title !== "string" || !input.title.trim())
+  ) {
     throw new BadRequestError("竞赛标题不能为空");
   }
 

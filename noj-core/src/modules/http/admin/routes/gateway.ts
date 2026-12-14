@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import type { AuthEnv } from "../../../access/identity/middleware/auth.ts";
-import { parseJsonBody } from "../../../../shared/http/request.ts";
+import {
+  assertObjectBody,
+  parseJsonBody,
+} from "../../../../shared/http/request.ts";
 import { adminAudit } from "../services/admin-audit.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import {
@@ -75,6 +78,7 @@ router.get("/llm/providers", async (c) => {
  */
 router.post("/llm/providers", async (c) => {
   const body = await parseJsonBody<LlmProviderInput>(c);
+  assertObjectBody(body);
   if (!body.name || !body.base_url || !body.api_key) {
     return c.json({ error: "缺少必填字段" }, 400);
   }
@@ -105,6 +109,7 @@ router.put(
   async (c) => {
     const id = c.req.param("id") as string;
     const body = await parseJsonBody<Partial<LlmProviderInput>>(c);
+    assertObjectBody(body);
     const data = await updateLlmProvider(
       id,
       body,
@@ -160,6 +165,7 @@ export function describeProviderTestFailure(
 router.post("/llm/providers/:id/test", async (c) => {
   const id = c.req.param("id") as string;
   const body = await parseJsonBody<{ model?: unknown }>(c);
+  assertObjectBody(body);
   const model = typeof body?.model === "string" ? body.model.trim() : "";
   if (!model) {
     throw new BadRequestError("请填写要测试的模型名称", "model_required");
@@ -216,6 +222,7 @@ router.get("/llm/model-aliases", async (c) => {
 router.put("/llm/model-aliases/:alias", async (c) => {
   const alias = c.req.param("alias") as string;
   const body = await parseJsonBody<LlmModelAliasInput>(c);
+  assertObjectBody(body);
   const data = await upsertLlmGatewayModelAlias(
     alias,
     body,
@@ -275,6 +282,8 @@ router.delete("/llm/model-aliases/:alias", async (c) => {
  * 响应：`{ data: unknown[] }`（用量记录列表）。
  */
 router.get("/llm/usage", async (c) => {
+  const rawLimit = c.req.query("limit") ? Number(c.req.query("limit")) : NaN;
+  const rawPage = c.req.query("page") ? Number(c.req.query("page")) : NaN;
   const query: LlmUsageQuery = {
     submission_id: c.req.query("submission_id") || undefined,
     user_id: c.req.query("user_id") || undefined,
@@ -283,8 +292,8 @@ router.get("/llm/usage", async (c) => {
     status: c.req.query("status") || undefined,
     start_time: c.req.query("start_time") || undefined,
     end_time: c.req.query("end_time") || undefined,
-    limit: c.req.query("limit") ? Number(c.req.query("limit")) : undefined,
-    page: c.req.query("page") ? Number(c.req.query("page")) : undefined,
+    limit: Number.isInteger(rawLimit) && rawLimit >= 1 ? rawLimit : undefined,
+    page: Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : undefined,
   };
   const data = await queryLlmUsage(query);
   return c.json({ data });
@@ -318,6 +327,7 @@ router.get("/llm/quotas", async (c) => {
  */
 router.post("/llm/quotas", async (c) => {
   const body = await parseJsonBody<LlmQuotaInput>(c);
+  assertObjectBody(body);
   const data = await upsertLlmQuota(
     body,
     undefined,

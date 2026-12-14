@@ -13,10 +13,12 @@ import {
 } from "../../../../shared/db/schema.ts";
 import { ADMIN_INITIALIZATION_KEY } from "../../../../shared/security/admin-initialization.ts";
 import { signToken } from "./security/jwt.ts";
+import { getRedis } from "../../../../shared/mq/connection.ts";
 import {
   BadRequestError,
   ConflictError,
   NotFoundError,
+  ServiceUnavailableError,
 } from "../../../../shared/base/errors.ts";
 import { logAuthEvent } from "../../../../shared/audit/audit-log.ts";
 import { toUserResponse } from "./auth/auth-register.ts";
@@ -289,19 +291,39 @@ export async function consumeOAuthState(
       "OAUTH_STATE_INVALID",
     );
   }
-  const now = Date.now();
-  for (const [nonce, expiry] of consumedStates) {
-    if (expiry <= now) consumedStates.delete(nonce);
+  // 多副本防重放：配置 Redis 时使用原子 SET NX EX 跨副本一次性消费；无 Redis 的纯单测回退进程内有界集合。
+  if (Deno.env.get("REDIS_URL")) {
+    let ok: unknown;
+    try {
+      const redis = getRedis();
+      ok = await redis.set(
+        `oauth:state:consumed:${value.nonce}`,
+        "1",
+        "EX",
+        STATE_TTL_SECONDS,
+        "NX",
+      );
+    } catch {
+      throw new ServiceUnavailableError("OAuth 状态校验服务暂时不可用");
+    }
+    if (ok === null || ok === false) {
+      throw new BadRequestError("OAuth state 已使用", "OAUTH_STATE_REPLAYED");
+    }
+  } else {
+    const now = Date.now();
+    for (const [nonce, expiry] of consumedStates) {
+      if (expiry <= now) consumedStates.delete(nonce);
+    }
+    if (consumedStates.has(value.nonce)) {
+      throw new BadRequestError("OAuth state 已使用", "OAUTH_STATE_REPLAYED");
+    }
+    while (consumedStates.size >= MAX_CONSUMED_STATES) {
+      const oldest = consumedStates.keys().next().value;
+      if (oldest === undefined) break;
+      consumedStates.delete(oldest);
+    }
+    consumedStates.set(value.nonce, now + STATE_TTL_SECONDS * 1000);
   }
-  if (consumedStates.has(value.nonce)) {
-    throw new BadRequestError("OAuth state 已使用", "OAUTH_STATE_REPLAYED");
-  }
-  while (consumedStates.size >= MAX_CONSUMED_STATES) {
-    const oldest = consumedStates.keys().next().value;
-    if (oldest === undefined) break;
-    consumedStates.delete(oldest);
-  }
-  consumedStates.set(value.nonce, now + STATE_TTL_SECONDS * 1000);
   return {
     purpose: "oauth_state",
     nonce: value.nonce,

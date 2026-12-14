@@ -23,8 +23,11 @@ import {
   REPORT_CATEGORIES,
   type ReportCategory,
 } from "../../types/community.ts";
-import { reloadSingleKey } from "../../../../../shared/config/system-settings.ts";
-import { updateSetting } from "../../../../../shared/config/system-settings.ts";
+import {
+  notifySettingsChanged,
+  reloadSingleKey,
+  updateSetting,
+} from "../../../../../shared/config/system-settings.ts";
 import { nowIso } from "../../../../../shared/base/dates.ts";
 import { createNotification } from "../notifications.ts";
 import { invalidateBanCache } from "../../../../access/index.ts";
@@ -184,6 +187,9 @@ export async function createReport(
     ),
   ).limit(1);
   if (existing[0]) throw new ConflictError("已举报该内容");
+  if (typeof input.reason !== "string") {
+    throw new ValidationError("举报原因必须是字符串");
+  }
   const reason = input.reason.trim();
   if (!reason) throw new ValidationError("举报原因不能为空");
   if (reason.length > 500) throw new ValidationError("举报原因最多 500 个字符");
@@ -628,6 +634,7 @@ export async function getReportDetail(
       if (!(error instanceof NotFoundError)) throw error;
       return {
         ...row,
+        ...(moderator ? {} : { ban: null }),
         report: { ...row.report, content_snapshot: "" },
         post: null,
         comment: null,
@@ -646,6 +653,8 @@ export async function getReportDetail(
     (row.comment ? row.parent_post?.problem_id : null);
   const gatedType = row.post?.type ??
     (row.comment ? row.parent_post?.type : null);
+  // 非审核员不返回被举报者的封禁元数据（避免泄露 scope/期限），统一在服务层裁剪
+  const safeRow = moderator ? row : { ...row, ban: null };
   if (
     !moderator && gatedProblemId && gatedType === "solution" &&
     await isProblemInUnendedPublicContest(
@@ -655,13 +664,15 @@ export async function getReportDetail(
     )
   ) {
     return {
-      ...row,
-      report: { ...row.report, content_snapshot: "" },
-      post: row.post ? { ...row.post, content: "" } : row.post,
-      comment: row.comment ? { ...row.comment, content: "" } : row.comment,
+      ...safeRow,
+      report: { ...safeRow.report, content_snapshot: "" },
+      post: safeRow.post ? { ...safeRow.post, content: "" } : safeRow.post,
+      comment: safeRow.comment
+        ? { ...safeRow.comment, content: "" }
+        : safeRow.comment,
     };
   }
-  return row;
+  return safeRow;
 }
 
 /**
@@ -679,13 +690,31 @@ export async function createSanction(
   expiresAt?: string,
   scope?: CommunityScope,
 ) {
+  if (typeof reason !== "string" || !reason.trim()) {
+    throw new ValidationError("禁言理由不能为空");
+  }
+  let normalizedExpiresAt: string | null = null;
+  if (expiresAt !== undefined && expiresAt !== null && expiresAt !== "") {
+    if (typeof expiresAt !== "string") {
+      throw new ValidationError("禁言过期时间必须是有效的 ISO 时间字符串");
+    }
+    const parsedMs = Date.parse(expiresAt);
+    if (
+      !Number.isFinite(parsedMs) ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
+        .test(expiresAt.trim())
+    ) {
+      throw new ValidationError("禁言过期时间必须是有效的 ISO 8601 时间");
+    }
+    normalizedExpiresAt = new Date(parsedMs).toISOString();
+  }
   const db = communityDb(scope);
   const sanction = {
     id: crypto.randomUUID(),
     domain_id: communityDomainId(scope),
     user_id: userId,
-    reason,
-    expires_at: expiresAt ?? null,
+    reason: reason.trim(),
+    expires_at: normalizedExpiresAt,
     created_by: actorId,
     created_at: nowIso(),
     updated_at: nowIso(),
@@ -697,8 +726,8 @@ export async function createSanction(
     "community.sanction_created",
     {
       action: "community.sanction_created",
-      reason,
-      expires_at: expiresAt ?? null,
+      reason: sanction.reason,
+      expires_at: normalizedExpiresAt,
     },
     { type: "user", id: userId },
   );
@@ -822,9 +851,10 @@ export async function applyCommunityPreset(
     { action: "community.preset_applied", preset },
     { type: "community_preset", id: preset },
   );
-  // 事务提交后统一刷新内存缓存（事务模式下 updateSetting 跳过缓存刷新）
+  // 事务提交后统一刷新内存缓存并通知其他副本失效（事务模式下 updateSetting 跳过缓存刷新与广播）
   for (const key of Object.keys(PRESETS[preset])) {
     await reloadSingleKey(key);
   }
+  notifySettingsChanged();
   return getCommunityConfig();
 }

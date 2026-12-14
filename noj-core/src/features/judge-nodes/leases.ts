@@ -450,15 +450,25 @@ export interface PolledLeasePayload {
 export async function pollNextLeaseForNode(
   node: JudgeNodeRow,
 ): Promise<PolledLeasePayload | null> {
-  if (node.status !== "active" || node.runtime_overrides.draining === true) {
+  const db = getDb();
+  const [liveNode] = await db
+    .select()
+    .from(judgeNodes)
+    .where(eq(judgeNodes.id, node.id))
+    .limit(1);
+  if (
+    !liveNode ||
+    liveNode.status !== "active" ||
+    liveNode.token_hash !== node.token_hash ||
+    liveNode.runtime_overrides.draining === true
+  ) {
     return null;
   }
-
-  const db = getDb();
-  const cachedMap = await readCachedNodeHeartbeats([node.id]);
-  const cached = cachedMap.get(node.id);
+  const activeNode = liveNode;
+  const cachedMap = await readCachedNodeHeartbeats([activeNode.id]);
+  const cached = cachedMap.get(activeNode.id);
   const capabilities = {
-    ...node.reported_capabilities,
+    ...activeNode.reported_capabilities,
     ...(cached
       ? {
         pools: cached.pools,
@@ -467,7 +477,10 @@ export async function pollNextLeaseForNode(
       }
       : {}),
   };
-  const nodePools = effectiveNodePools(capabilities, node.runtime_overrides);
+  const nodePools = effectiveNodePools(
+    capabilities,
+    activeNode.runtime_overrides,
+  );
   if (nodePools.length === 0) return null;
 
   const compliance = evaluateNodeImageCompliance(
@@ -533,7 +546,7 @@ export async function pollNextLeaseForNode(
       )!,
     );
   }
-  if (node.scope === "global") {
+  if (activeNode.scope === "global") {
     const globalChecks: SQL[] = [
       ne(judgeTaskLeases.routing_mode, "dedicated_only"),
       or(
@@ -542,7 +555,7 @@ export async function pollNextLeaseForNode(
         lte(judgeTaskLeases.fallback_after_at, nowIso),
       )!,
     ];
-    if (node.owner_type !== "platform") {
+    if (activeNode.owner_type !== "platform") {
       globalChecks.push(eq(judgeTaskLeases.allow_global_external_nodes, true));
     }
     routingConditions.push(and(...globalChecks)!);
@@ -584,6 +597,26 @@ export async function pollNextLeaseForNode(
   }
 
   const claimed = await db.transaction(async (tx) => {
+    const [txNode] = await tx
+      .select({
+        status: judgeNodes.status,
+        token_hash: judgeNodes.token_hash,
+        runtime_overrides: judgeNodes.runtime_overrides,
+        scope: judgeNodes.scope,
+      })
+      .from(judgeNodes)
+      .where(eq(judgeNodes.id, activeNode.id))
+      .limit(1);
+    if (
+      !txNode ||
+      txNode.status !== "active" ||
+      txNode.token_hash !== node.token_hash ||
+      txNode.runtime_overrides.draining === true ||
+      txNode.scope !== activeNode.scope
+    ) {
+      return null;
+    }
+
     let cursor: {
       priorityRank: number;
       createdAt: string;
@@ -632,9 +665,9 @@ export async function pollNextLeaseForNode(
             directGrant.allowed_pools.includes(candidate.resource_pool) &&
             candidate.routing_mode !== "platform_only",
         );
-        const canServeByGlobal = node.scope === "global" &&
+        const canServeByGlobal = activeNode.scope === "global" &&
           candidate.routing_mode !== "dedicated_only" &&
-          (node.owner_type === "platform" ||
+          (activeNode.owner_type === "platform" ||
             candidate.allow_global_external_nodes) &&
           (candidate.routing_mode === "platform_only" ||
             candidate.fallback_after_at === null ||
@@ -950,14 +983,14 @@ export async function completeJudgeLease(
     rejudge_seq: Number(lease.task_payload.rejudge_seq ?? 0),
   };
 
-  // 自测协议 v3 要求 result_kind 为 graded 或 platform_error；前置拒绝畸形载荷，避免绕过落库事务误标租约 completed
+  // 评测协议 v3 要求所有任务（正式提交与自测）均提供合法 result_kind（graded 或 platform_error），
+  // 前置拒绝畸形载荷，避免绕过落库事务误标租约 completed
   if (
-    lease.task_kind === "self_test" &&
     normalizedResult.result_kind !== "graded" &&
     normalizedResult.result_kind !== "platform_error"
   ) {
     throw new BadRequestError(
-      "自测评测结果缺少合法的 result_kind（需为 graded 或 platform_error）",
+      "评测结果缺少合法的 result_kind（需为 graded 或 platform_error）",
     );
   }
 
@@ -1136,6 +1169,10 @@ export async function reclaimExpiredJudgeLeases(): Promise<{
       if (claimed.length === 0) continue;
 
       try {
+        const authoritativeVersionId =
+          typeof row.task_payload.problem_version_id === "string"
+            ? row.task_payload.problem_version_id
+            : undefined;
         await requireEvaluationCallbacks().handleResultMessage({
           submission_id: row.submission_id,
           task_kind: row.task_kind,
@@ -1143,6 +1180,9 @@ export async function reclaimExpiredJudgeLeases(): Promise<{
           ...(row.task_kind === "submission"
             ? { attempt_id: row.run_id }
             : { self_test_run_id: row.run_id }),
+          ...(authoritativeVersionId
+            ? { problem_version_id: authoritativeVersionId }
+            : {}),
           rejudge_seq: Number(row.task_payload.rejudge_seq ?? 0),
           evaluation_protocol_version: 3,
           result_kind: "platform_error",

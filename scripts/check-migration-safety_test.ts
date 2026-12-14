@@ -20,6 +20,31 @@ Deno.test("migration-safety: 一步式 NOT NULL 加列应被判定为不安全",
     ),
     true,
   );
+  // 省略 COLUMN、行尾注释含 default、多子句混排均不可绕过
+  assertEquals(
+    isUnsafeNotNullAddColumn(
+      `ALTER TABLE "t" ADD "x" text NOT NULL`,
+    ),
+    true,
+  );
+  assertEquals(
+    isUnsafeNotNullAddColumn(
+      `ALTER TABLE "t" ADD COLUMN "x" text NOT NULL -- no default`,
+    ),
+    true,
+  );
+  assertEquals(
+    isUnsafeNotNullAddColumn(
+      `ALTER TABLE "t" ADD COLUMN "a" text DEFAULT 'x', ADD COLUMN "b" text NOT NULL`,
+    ),
+    true,
+  );
+  assertEquals(
+    isUnsafeNotNullAddColumn(
+      `ALTER TABLE "t" ADD COLUMN "a" text DEFAULT 'x', ADD COLUMN "b" text DEFAULT 'y' NOT NULL`,
+    ),
+    false,
+  );
 });
 
 Deno.test("migration-safety: 带 DEFAULT 的加列是安全的", () => {

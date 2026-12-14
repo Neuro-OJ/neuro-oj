@@ -158,6 +158,9 @@ export async function isEmailSuppressed(email: string): Promise<boolean> {
 }
 
 export async function listEmailSuppressions(limit = 100) {
+  const safeLimit = Number.isFinite(limit)
+    ? Math.max(1, Math.min(Math.trunc(limit), 200))
+    : 100;
   return await getDb().select({
     id: emailSuppressions.id,
     recipient_masked: emailSuppressions.recipient_masked,
@@ -168,9 +171,7 @@ export async function listEmailSuppressions(limit = 100) {
     cleared_at: emailSuppressions.cleared_at,
     cleared_by: emailSuppressions.cleared_by,
   }).from(emailSuppressions).orderBy(desc(emailSuppressions.suppressed_at))
-    .limit(
-      Math.max(1, Math.min(limit, 200)),
-    );
+    .limit(safeLimit);
 }
 
 export async function clearEmailSuppression(id: string, clearedBy: string) {

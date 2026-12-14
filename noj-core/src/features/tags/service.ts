@@ -14,7 +14,7 @@
  * - 全部写操作写入审计（tags.create/update/delete/merge），
  *   审计主体与 IP 由调用方显式传入（不再依赖 RequestContext 隐式取值）
  */
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["noj", "catalog"]);
@@ -26,6 +26,7 @@ import {
   ConflictError,
   NotFoundError,
 } from "../../shared/base/errors.ts";
+import { DEFAULT_DOMAIN_ID } from "../../shared/workspace/types.ts";
 import { unendedPublicContestForProblem } from "../../modules/access/index.ts";
 import type { Actor } from "../../modules/access/index.ts";
 import { type AuditMeta, recordAudit } from "../../shared/audit/audit-log.ts";
@@ -100,8 +101,18 @@ export async function listTags(): Promise<TagResponse[]> {
       problems,
       and(
         eq(problems.id, problemTags.problem_id),
+        eq(problems.domain_id, DEFAULT_DOMAIN_ID),
         eq(problems.visibility, "public"),
-        sql`NOT (${unendedPublicContestForProblem(problems.id)})`,
+        isNotNull(problems.latest_version_id),
+        sql`NOT EXISTS (
+          SELECT 1 FROM domain_problem_bindings b
+          WHERE b.domain_id = ${DEFAULT_DOMAIN_ID}
+            AND b.problem_id = ${problems.id}
+            AND b.disabled_at IS NOT NULL
+        )`,
+        sql`NOT (${
+          unendedPublicContestForProblem(problems.id, sql`${DEFAULT_DOMAIN_ID}`)
+        })`,
       ),
     )
     .groupBy(tags.id)
@@ -139,8 +150,18 @@ export async function getTag(id: string): Promise<TagResponse> {
       problems,
       and(
         eq(problems.id, problemTags.problem_id),
+        eq(problems.domain_id, DEFAULT_DOMAIN_ID),
         eq(problems.visibility, "public"),
-        sql`NOT (${unendedPublicContestForProblem(problems.id)})`,
+        isNotNull(problems.latest_version_id),
+        sql`NOT EXISTS (
+          SELECT 1 FROM domain_problem_bindings b
+          WHERE b.domain_id = ${DEFAULT_DOMAIN_ID}
+            AND b.problem_id = ${problems.id}
+            AND b.disabled_at IS NOT NULL
+        )`,
+        sql`NOT (${
+          unendedPublicContestForProblem(problems.id, sql`${DEFAULT_DOMAIN_ID}`)
+        })`,
       ),
     )
     .where(eq(tags.id, id))

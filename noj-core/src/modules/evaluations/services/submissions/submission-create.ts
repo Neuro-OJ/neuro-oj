@@ -119,15 +119,6 @@ export async function createSubmission(
     );
   }
 
-  // 比赛内每道题提交次数上限（含 error 计数）
-  if (resolvedContestId) {
-    await assertContestSubmissionLimit(
-      resolvedContestId,
-      userId,
-      input.problem_id,
-    );
-  }
-
   // 读取最新题目配置（快照读，避免无事务包裹导致单语句 FOR UPDATE 锁即刻释放的伪锁缺陷）
   const lockedRows = domainExecution ? [domainExecution.problem] : await db
     .select()
@@ -263,6 +254,16 @@ export async function createSubmission(
     await validateJudgeImageWithKind(
       canonicalizeStoredOfficialImageRef(runtimeConfig.solution.image),
       "solution",
+    );
+  }
+
+  // 在所有权限、版本、语言与镜像预检通过后再扣减比赛题目提交额度，避免无效请求白白耗尽限额
+  if (resolvedContestId) {
+    await assertContestSubmissionLimit(
+      resolvedContestId,
+      userId,
+      input.problem_id,
+      id,
     );
   }
 

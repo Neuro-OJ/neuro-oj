@@ -5,7 +5,7 @@
  * checkpoint、迁移和排空逻辑单独放置，避免生命周期入口继续膨胀。
  */
 import { basename, dirname, join } from "@std/path";
-import { downloadReleaseFiles } from "../bootstrap.ts";
+import { downloadReleaseFiles, RELEASE_FILES } from "../bootstrap.ts";
 import {
   composePull,
   composeRun,
@@ -131,13 +131,24 @@ export interface UpgradeOutcome {
   filesCommitted?: boolean;
 }
 
-/** 计算暂存目录内候选发布文件摘要；忽略隐藏的临时文件与子目录。 */
+const RELEASE_DOTFILE_TARGETS: ReadonlySet<string> = new Set(
+  RELEASE_FILES.map((file) => file.target).filter((name) =>
+    name.startsWith(".")
+  ),
+);
+
+/** 计算暂存目录内候选发布文件摘要；保留已知点文件发布目标（如 `.env.prod.example`），忽略隐藏临时文件与子目录。 */
 export async function digestCandidateFiles(
   dir: string,
 ): Promise<UpgradeCandidateFile[]> {
   const files: UpgradeCandidateFile[] = [];
   for await (const entry of Deno.readDir(dir)) {
-    if (!entry.isFile || entry.name.startsWith(".")) continue;
+    if (!entry.isFile) continue;
+    if (
+      entry.name.startsWith(".") && !RELEASE_DOTFILE_TARGETS.has(entry.name)
+    ) {
+      continue;
+    }
     const bytes = await Deno.readFile(join(dir, entry.name));
     files.push({ name: entry.name, sha256: await sha256Hex(bytes) });
   }
@@ -162,42 +173,47 @@ export async function replaceFileAtomic(
   }
 }
 
-/** 逐个原子替换安装目录内的候选文件，并把旧文件备份到独立目录。 */
+interface CommittedCandidateFile {
+  name: string;
+  hadOriginal: boolean;
+}
+
+/** 逐个原子替换安装目录内的候选文件，并记录实际已写入列表与原文件存在标记，避免部分失败回滚误删未触及文件。 */
 async function commitCandidateFiles(
   installDir: string,
   stagedDir: string,
   files: UpgradeCandidateFile[],
   backupDir: string,
+  committed: CommittedCandidateFile[],
 ): Promise<void> {
   await Deno.mkdir(backupDir, { recursive: true });
   for (const file of files) {
     const target = join(installDir, file.name);
+    let hadOriginal = false;
     try {
       await Deno.copyFile(target, join(backupDir, file.name));
+      hadOriginal = true;
     } catch (error) {
       if (!(error instanceof Deno.errors.NotFound)) throw error;
     }
     await replaceFileAtomic(join(stagedDir, file.name), target);
+    committed.push({ name: file.name, hadOriginal });
   }
 }
 
-/** 恢复整组旧文件；备份缺失表示该文件原本不存在，删除新文件即可。 */
+/** 仅回滚本次实际已改动的候选文件；未触及的原文件绝不删除。 */
 async function restoreCandidateFiles(
   installDir: string,
   backupDir: string,
-  files: UpgradeCandidateFile[],
+  committed: CommittedCandidateFile[],
 ): Promise<void> {
-  for (const file of files) {
+  for (const file of [...committed].reverse()) {
     const target = join(installDir, file.name);
-    try {
-      await replaceFileAtomic(join(backupDir, file.name), target);
-    } catch (error) {
-      if (error instanceof Deno.errors.NotFound) {
-        await Deno.remove(target).catch(() => {});
-        continue;
-      }
-      throw error;
+    if (!file.hadOriginal) {
+      await Deno.remove(target).catch(() => {});
+      continue;
     }
+    await replaceFileAtomic(join(backupDir, file.name), target);
   }
 }
 
@@ -329,6 +345,10 @@ export async function upgradeWith(
     ctx.dir,
     `.upgrade-backup-${checkpoint.run_id}`,
   );
+  const envTarget = join(ctx.dir, PROD_ENV_FILE);
+  const envBackup = join(candidateBackupDir, PROD_ENV_FILE);
+  let envBackedUp = false;
+  const committedCandidates: CommittedCandidateFile[] = [];
   try {
     if (stagedFilesDir !== undefined) {
       await commitCandidateFiles(
@@ -336,10 +356,17 @@ export async function upgradeWith(
         stagedFilesDir,
         candidateFiles,
         candidateBackupDir,
+        committedCandidates,
       );
     }
     if (stagedEnvFile !== undefined) {
-      const envTarget = join(ctx.dir, PROD_ENV_FILE);
+      await Deno.mkdir(candidateBackupDir, { recursive: true });
+      try {
+        await Deno.copyFile(envTarget, envBackup);
+        envBackedUp = true;
+      } catch (copyErr) {
+        if (!(copyErr instanceof Deno.errors.NotFound)) throw copyErr;
+      }
       await replaceFileAtomic(stagedEnvFile, envTarget);
       await Deno.chmod(envTarget, 0o600);
     }
@@ -347,12 +374,22 @@ export async function upgradeWith(
       stagedEnvFile !== undefined;
   } catch (error) {
     let note = "；已恢复旧发布文件";
-    if (stagedFilesDir !== undefined) {
+    if (envBackedUp) {
+      try {
+        await replaceFileAtomic(envBackup, envTarget);
+        await Deno.chmod(envTarget, 0o600);
+      } catch (restoreErr) {
+        note = `；恢复旧环境文件失败：${
+          (restoreErr as Error).message
+        }（旧文件备份在 ${candidateBackupDir}）`;
+      }
+    }
+    if (committedCandidates.length > 0) {
       try {
         await restoreCandidateFiles(
           ctx.dir,
           candidateBackupDir,
-          candidateFiles,
+          committedCandidates,
         );
       } catch (restoreError) {
         note = `；恢复旧发布文件失败：${
@@ -367,6 +404,18 @@ export async function upgradeWith(
     );
   }
 
+  // 提交成功后切回安装目录正式文件路径，避免后续迁移与 compose up 引用将被清理的临时 staging 文件。
+  const activeTarget = filesCommitted
+    ? {
+      ...target,
+      composeOptions: {
+        ...target.composeOptions,
+        composeFile: prepared.composeFile,
+        envFile: prepared.envFile,
+      },
+    }
+    : target;
+
   // 迁移一旦开始，失败后不得自动回退旧程序：先落盘标记再执行迁移。
   // 候选文件已提交到安装目录，暂存目录不再需要保留；清空指针避免 --recover
   // 误以为还能复用一份已被消费的暂存副本。
@@ -376,7 +425,7 @@ export async function upgradeWith(
   });
   let migrationError: string | null;
   try {
-    migrationError = await runUpdateMigrations(opts, ctx, target);
+    migrationError = await runUpdateMigrations(opts, ctx, activeTarget);
   } catch (error) {
     migrationError = (error as Error).message;
   }
@@ -386,12 +435,12 @@ export async function upgradeWith(
 
   const wait = await waitForStack(
     opts.runner,
-    target.composeOptions,
+    activeTarget.composeOptions,
     (text) => emitHuman(text, ctx.io),
   );
   if (!wait.ok) {
     let error = wait.error ?? WAIT_FAILURE_HINT;
-    const drainExitError = await drainAfterUpgrade(opts, target, ctx);
+    const drainExitError = await drainAfterUpgrade(opts, activeTarget, ctx);
     if (drainExitError !== null) {
       ctx.error(drainExitError);
       error += "\n" + drainExitError;
@@ -400,12 +449,12 @@ export async function upgradeWith(
   }
   await checkpointAdvance("started");
 
-  const drainExitError = await drainAfterUpgrade(opts, target, ctx);
+  const drainExitError = await drainAfterUpgrade(opts, activeTarget, ctx);
   if (drainExitError !== null) {
     await checkpointFailure(drainExitError);
   }
   // 只有文件、配置、服务健康与退出维护全部成功才清理旧文件备份。
-  if (filesCommitted) {
+  if (filesCommitted && drainExitError === null) {
     await Deno.remove(candidateBackupDir, { recursive: true }).catch(() => {});
   }
   return {

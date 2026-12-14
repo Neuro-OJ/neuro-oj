@@ -122,7 +122,7 @@ export function unzipWithLimits(
   return files;
 }
 
-/** 读取 ZIP 文件，解压前验证路径与大小；选择器只解压需要预览的条目。 */
+/** 读取 ZIP 文件，解压前后均验证路径与实际字节上限；选择器只解压需要预览的条目。 */
 export function readEvaluationEntries(
   data: Uint8Array,
   includeContents = true,
@@ -131,8 +131,9 @@ export function readEvaluationEntries(
 ): Record<string, Uint8Array> {
   let count = 0;
   let total = 0;
+  let files: Record<string, Uint8Array>;
   try {
-    return unzipSync(data, {
+    files = unzipSync(data, {
       filter: (file) => {
         assertSafeEntryPath(file.name);
         count++;
@@ -153,6 +154,18 @@ export function readEvaluationEntries(
     if (error instanceof BadRequestError) throw error;
     throw new BadRequestError("评测包不是有效的 ZIP");
   }
+  // 二次防御：解压后复验实际字节数，防止伪造 ZIP central directory originalSize 绕过限制（Zip 炸弹）
+  let actualTotal = 0;
+  for (const content of Object.values(files)) {
+    if (content.length > MAX_FILE_SIZE) {
+      throw new BadRequestError("评测包超过条目数量或解压大小限制");
+    }
+    actualTotal += content.length;
+    if (actualTotal > MAX_TOTAL_SIZE) {
+      throw new BadRequestError("评测包超过条目数量或解压大小限制");
+    }
+  }
+  return files;
 }
 
 /**

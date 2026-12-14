@@ -104,8 +104,8 @@ type ClarificationRow = typeof contestClarifications.$inferSelect;
  * @returns 规范化后的内容
  * @throws {BadRequestError} 内容为空或超过长度限制时
  */
-function validateContent(content: string | undefined, label: string): string {
-  const value = content?.trim() ?? "";
+function validateContent(content: unknown, label: string): string {
+  const value = typeof content === "string" ? content.trim() : "";
   if (!value) {
     throw new BadRequestError(`${label}不能为空`);
   }
@@ -204,7 +204,15 @@ export async function createClarification(
   if (!await isParticipant(contestId, userId)) {
     throw new ForbiddenError("仅参赛者可提问");
   }
-  const problemId = input.problem_id?.trim() || null;
+  if (
+    input.problem_id !== undefined && input.problem_id !== null &&
+    typeof input.problem_id !== "string"
+  ) {
+    throw new BadRequestError("题目 ID 必须为字符串");
+  }
+  const problemId = typeof input.problem_id === "string"
+    ? input.problem_id.trim() || null
+    : null;
   if (problemId) {
     await assertProblemBelongsToContest(contestId, problemId);
   }

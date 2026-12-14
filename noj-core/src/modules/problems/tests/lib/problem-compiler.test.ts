@@ -242,12 +242,40 @@ Deno.test("isForbiddenSubmissionEntry & forbidSubmissions 拒绝参考解入包"
   assertEquals(isForbiddenSubmissionEntry("submission.py"), true);
   assertEquals(isForbiddenSubmissionEntry("submission.cc"), true);
   assertEquals(isForbiddenSubmissionEntry("submissions/good.py"), true);
+  assertEquals(isForbiddenSubmissionEntry("././SUBMISSIONS/Good.py"), true);
   assertEquals(isForbiddenSubmissionEntry("sub/submission_ref.py"), true);
   assertEquals(
     isForbiddenSubmissionEntry("data/submission-files/in.txt"),
     false,
   );
   assertEquals(isForbiddenSubmissionEntry("template.py"), false);
+
+  // prediction judge 自定义列名：拒绝换行注入，并生成安全列名映射代码
+  assertThrows(
+    () =>
+      compileProblemBundle({
+        entries: entriesOf({
+          "README.md":
+            '---\ntitle: pred\nsubmission_mode: prediction\njudge:\n  value_col: "val\\ninject"\n---\n# pred\n',
+          "labels.csv": "id,label\n1,a\n",
+        }),
+      }),
+    BadRequestError,
+    "judge.value_col",
+  );
+  const predCompiled = compileProblemBundle({
+    entries: entriesOf({
+      "README.md":
+        "---\ntitle: pred\nsubmission_mode: prediction\njudge:\n  labels: labels.csv\n  id_col: sample_id\n  label_col: target\n  value_col: 'pred\"{evil}'\n---\n# pred\n",
+      "labels.csv": "sample_id,target\n1,a\n",
+    }),
+  });
+  const evalPy = new TextDecoder().decode(predCompiled.entries["evaluate.py"]);
+  assertEquals(evalPy.includes("VALUE_COL ="), true);
+  assertEquals(evalPy.includes("if VALUE_COL not in preds.columns:"), true);
+  assertEquals(evalPy.includes("{VALUE_COL!r}"), true);
+  assertEquals(evalPy.includes('"value": row[VALUE_COL]'), true);
+  assertEquals(evalPy.includes('"id": row[ID_COL]'), true);
 
   assertThrows(
     () =>

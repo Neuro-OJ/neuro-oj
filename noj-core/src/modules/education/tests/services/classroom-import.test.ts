@@ -250,3 +250,41 @@ Deno.test("批量入班：学生不可枚举账号，域教练只能接收本域
   assertEquals(result.summary.errors, 40);
   assertEquals((await f.db.select().from(domainInvitations)).length, 0);
 });
+
+Deno.test("批量入班：导入预览严禁泄露非本域用户的邮箱、ID、用户名与封禁状态", async () => {
+  const f = await educationFixture();
+  const outsiderId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await f.db.insert(users).values({
+    id: outsiderId,
+    username: "outsider_secret_user",
+    email: "outsider_secret@private.example",
+    password_hash: "x",
+    role: "user",
+    created_at: now,
+    updated_at: now,
+  });
+
+  // 按外部用户名探测：不得返回其 email / user_id / matched_username
+  const byName = await previewClassroomImport(
+    f.school.slug,
+    f.classroom.id,
+    f.owner,
+    "username\noutsider_secret_user",
+  );
+  assertEquals(byName.rows[0].email, "");
+  assertEquals(byName.rows[0].user_id, null);
+  assertEquals(byName.rows[0].matched_username, null);
+  assertEquals(byName.rows[0].action, "error");
+
+  // 按外部邮箱探测：仅按普通邀请处理，不得泄露平台内已有账号的 user_id / username
+  const byEmail = await previewClassroomImport(
+    f.school.slug,
+    f.classroom.id,
+    f.owner,
+    "email\noutsider_secret@private.example",
+  );
+  assertEquals(byEmail.rows[0].action, "invite");
+  assertEquals(byEmail.rows[0].user_id, null);
+  assertEquals(byEmail.rows[0].matched_username, null);
+});

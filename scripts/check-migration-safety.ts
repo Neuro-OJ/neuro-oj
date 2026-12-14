@@ -71,36 +71,184 @@ export function splitSqlStatements(chunk: string): string[] {
   return out;
 }
 
-/** 按 drizzle 的语句分隔标记切分迁移文件，并剥离 `--` 行注释 */
+/**
+ * 剥离 SQL 中的 `-- ...` 行尾注释与块注释，同时保留单引号串、
+ * 双引号标识符与 `$$...$$` 美元引用字符串中的原始内容。
+ */
+export function stripSqlComments(sql: string): string {
+  let out = "";
+  let inSingle = false;
+  let inDouble = false;
+  let inDollar = false;
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    const next = sql[i + 1];
+    if (inDollar) {
+      if (ch === "$" && next === "$") {
+        out += "$$";
+        inDollar = false;
+        i += 2;
+        continue;
+      }
+      out += ch;
+      i++;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'" && next === "'") {
+        out += "''";
+        i += 2;
+        continue;
+      }
+      if (ch === "'") inSingle = false;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '"' && next === '"') {
+        out += '""';
+        i += 2;
+        continue;
+      }
+      if (ch === '"') inDouble = false;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === "$" && next === "$") {
+      inDollar = true;
+      out += "$$";
+      i += 2;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === "-" && next === "-") {
+      while (i < sql.length && sql[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < sql.length && !(sql[i] === "*" && sql[i + 1] === "/")) i++;
+      if (i < sql.length) i += 2;
+      out += " ";
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** 按顶层逗号切分多子句 ALTER TABLE（跳过括号内与字符串字面量内的逗号）。 */
+function splitTopLevelCommas(body: string): string[] {
+  const parts: string[] = [];
+  let buf = "";
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]!;
+    const next = body[i + 1];
+    if (inSingle) {
+      buf += ch;
+      if (ch === "'" && next === "'") {
+        buf += next;
+        i++;
+      } else if (ch === "'") {
+        inSingle = false;
+      }
+      continue;
+    }
+    if (inDouble) {
+      buf += ch;
+      if (ch === '"' && next === '"') {
+        buf += next;
+        i++;
+      } else if (ch === '"') {
+        inDouble = false;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      buf += ch;
+    } else if (ch === '"') {
+      inDouble = true;
+      buf += ch;
+    } else if (ch === "(") {
+      depth++;
+      buf += ch;
+    } else if (ch === ")") {
+      if (depth > 0) depth--;
+      buf += ch;
+    } else if (ch === "," && depth === 0) {
+      parts.push(buf.trim());
+      buf = "";
+    } else {
+      buf += ch;
+    }
+  }
+  if (buf.trim()) parts.push(buf.trim());
+  return parts;
+}
+
+/** 按 drizzle 的语句分隔标记切分迁移文件，并剥离 `--` 与块注释 */
 export function splitMigrationStatements(
   file: string,
   content: string,
 ): MigrationStatement[] {
-  const withoutComments = content
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("--"))
-    .join("\n");
-  return withoutComments
-    .split(STATEMENT_BREAKPOINT)
-    .map((s) => s.trim().replace(/;+$/, "").trim())
-    .filter((s) => s.length > 0)
-    .map((text) => ({ file, text }));
+  const rawChunks = content.split(STATEMENT_BREAKPOINT);
+  const statements: MigrationStatement[] = [];
+  for (const chunk of rawChunks) {
+    const cleaned = stripSqlComments(chunk).trim().replace(/;+$/, "").trim();
+    if (cleaned.length > 0) {
+      statements.push({ file, text: cleaned });
+    }
+  }
+  return statements;
 }
 
 /**
  * 判断单条语句是否为"不安全的加列"。
  *
- * 不安全 = `ALTER TABLE ... ADD COLUMN ... NOT NULL` 且没有 `DEFAULT`。
- * 带 DEFAULT 的加列在 PG 11+ 是安全的（元数据默认值，不回写全表）；
- * 三步式写法中加列语句本身不带 NOT NULL，因此不会被误报。
+ * 不安全 = `ALTER TABLE ... ADD [COLUMN] ... NOT NULL` 且该子句没有 `DEFAULT`。
+ * 兼容行尾注释、块注释、多子句逗号分隔的 ALTER TABLE 与省略 COLUMN 关键字的写法。
  */
 export function isUnsafeNotNullAddColumn(statement: string): boolean {
-  if (!/^\s*ALTER\s+TABLE/i.test(statement)) return false;
-  if (!/ADD\s+COLUMN/i.test(statement)) return false;
-  if (!/NOT\s+NULL/i.test(statement)) return false;
-  // 带 DEFAULT 即安全
-  if (/\bDEFAULT\b/i.test(statement)) return false;
-  return true;
+  const cleaned = stripSqlComments(statement).trim();
+  const header = /^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:"[^"]+"|[^\s,]+)(?:\.(?:"[^"]+"|[^\s,]+))?\s+([\s\S]+)$/i
+    .exec(cleaned);
+  if (!header) return false;
+  const clauses = splitTopLevelCommas(header[1]!);
+  for (const clause of clauses) {
+    // 排除 ADD CONSTRAINT / ADD CHECK / ADD FOREIGN KEY / ADD PRIMARY KEY / ADD UNIQUE
+    if (
+      /^\s*ADD\s+(?:CONSTRAINT|CHECK|FOREIGN|PRIMARY|UNIQUE|EXCLUDE)\b/i.test(
+        clause,
+      )
+    ) {
+      continue;
+    }
+    if (!/^\s*ADD(?:\s+COLUMN)?\b/i.test(clause)) continue;
+    const withoutStrings = stripSqlStringLiterals(clause);
+    if (!/\bNOT\s+NULL\b/i.test(withoutStrings)) continue;
+    if (/\bDEFAULT\b/i.test(withoutStrings)) continue;
+    return true;
+  }
+  return false;
 }
 
 /**

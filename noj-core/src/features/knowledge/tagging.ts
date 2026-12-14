@@ -185,16 +185,20 @@ export async function loadTagCandidates(
     name: knowledgeNodes.name,
     pack_id: knowledgeNodes.pack_id,
   }).from(knowledgeNodes).where(eq(knowledgeNodes.status, "active"));
-  // 只保留当前生效包（全表至多一行 active）下的节点；无 active 包时为空。
-  const [pack] = await db.execute(
-    sql`SELECT id, version FROM knowledge_packs WHERE active = true LIMIT 1`,
+  // 纳入全部当前生效包（基础包 + 扩展包）下的 active 节点，避免激活扩展包时漏掉其他生效包节点。
+  const packs = await db.execute(
+    sql`SELECT id, version FROM knowledge_packs WHERE active = true ORDER BY id ASC`,
   ) as unknown as { id: string; version: string }[];
-  const nodes = pack
-    ? rows.filter((row) => row.pack_id === pack.id)
+  const activePackIds = new Set(packs.map((pack) => pack.id));
+  const nodes = activePackIds.size > 0
+    ? rows.filter((row) => activePackIds.has(row.pack_id))
       .map((row) => ({ id: row.id, name: row.name }))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     : [];
-  return { packVersion: pack ? `${pack.id}@${pack.version}` : null, nodes };
+  const packVersion = packs.length > 0
+    ? packs.map((pack) => `${pack.id}@${pack.version}`).join("+")
+    : null;
+  return { packVersion, nodes };
 }
 
 /**
@@ -579,8 +583,8 @@ export const knowledgeTagHandler: TaskHandler = async (
       });
     } catch (error) {
       if (isThrottleError(error)) {
-        // 限流：抛出交由任务框架退避重试，不写终态记录。
-        return { status: "rate_limited" } as TagTaskOutcome;
+        // 限流：抛出交由任务框架退避重试，不写终态记录（不得正常返回导致任务被误标 succeeded）。
+        throw error;
       }
       if (isBudgetError(error)) {
         await recordRun({

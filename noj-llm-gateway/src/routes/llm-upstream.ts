@@ -6,7 +6,9 @@ import { calcBilledUsage, type UpstreamUsage } from "../billing.ts";
 import { settleUsage } from "../limits.ts";
 import { logger } from "../logger.ts";
 import { inc } from "../metrics.ts";
-import { fetchPinned } from "../upstream-guard.ts";
+import { buildChatUrl, fetchPinned } from "../upstream-guard.ts";
+
+export { buildChatUrl };
 import { recordUsage } from "../usage.ts";
 import {
   buildSettledUsageEntry,
@@ -62,14 +64,6 @@ export async function readUpstreamBodyWithLimit(
     }
     throw err;
   }
-}
-
-/** 根据 Provider base_url 拼接 OpenAI 兼容 Chat Completions 地址。 */
-export function buildChatUrl(baseUrl: string): string {
-  const base = baseUrl.replace(/\/+$/, "");
-  if (base.endsWith("/chat/completions")) return base;
-  if (base.endsWith("/v1")) return `${base}/chat/completions`;
-  return `${base}/v1/chat/completions`;
 }
 
 /** 给流式上游请求补齐最终 usage 选项，但保留调用方其它 stream_options。 */
@@ -193,6 +187,8 @@ export async function handleNonStreamingResponse(
     await call.providerSlot.settle(billedUsage.totalTokens).catch(
       () => undefined,
     );
+  } else if (!upstreamRes.ok) {
+    await call.providerSlot.release().catch(() => undefined);
   }
   const actualCost = estimateCost(
     billedUsage.billedTotalTokens,

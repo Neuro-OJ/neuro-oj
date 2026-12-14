@@ -24,6 +24,11 @@ export default defineNuxtRouteMiddleware(async (_to, _from) => {
     return navigateTo('/login');
   }
 
+  // 强制改密用户必须先改密（与 middleware/auth.ts 口径一致，避免进入后台后所有接口 403）
+  if (user.value?.must_change_password) {
+    return navigateTo('/change-password');
+  }
+
   // 非管理员 → 重定向首页（不给提示，静默拦截）
   if (!isAdminUser(user.value)) {
     return navigateTo('/');

@@ -12,11 +12,12 @@ export interface CidrRange {
   mask: number;
 }
 
+const BARE_IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/;
 
-/** 字符串 IPv4 转 32-bit unsigned int。非法 IP 返 null。 */
+/** 字符串 IPv4 转 32-bit unsigned int。仅接受裸 IPv4，非法或含掩码后缀返 null。 */
 export function ipv4ToInt(ip: string): number | null {
-  const match = IPV4_RE.exec(ip);
+  const match = BARE_IPV4_RE.exec(ip);
   if (!match) return null;
   const octets = [match[1], match[2], match[3], match[4]].map((part) =>
     parseInt(part!, 10)

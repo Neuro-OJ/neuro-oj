@@ -351,6 +351,72 @@ Deno.test({
   },
 });
 
+Deno.test({
+  name:
+    "problems route: GET /api/v1/problems/:id/template?version_id= 禁止跨题或越权读取 UI 题保密模板",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const db = getDb();
+    const baseRuntimeConfig = {
+      evaluator: {
+        image: "noj-evaluator-python",
+        command: "python3 /workspace/evaluate.py",
+        time_limit_ms: 5000,
+        memory_limit_mb: 512,
+      },
+      solution: {
+        image: "noj-solution-python",
+        call_timeout_ms: 2000,
+        memory_limit_mb: 512,
+      },
+    };
+    const codeProblem = await createProblem({
+      title: "公开代码题",
+      description: "desc",
+      visibility: "public",
+      submission_mode: "code",
+      runtime_config: baseRuntimeConfig,
+    });
+    await db
+      .update(problems)
+      .set({ template_content: "PUBLIC_CODE_TEMPLATE" })
+      .where(eq(problems.id, codeProblem.id));
+    await publishBaselineVersionForTest(codeProblem.id);
+    const uiProblem = await createProblem({
+      title: "公开 UI 题",
+      description: "desc",
+      visibility: "public",
+      submission_mode: "ui",
+      runtime_config: baseRuntimeConfig,
+    });
+    await db
+      .update(problems)
+      .set({ template_content: "SECRET_UI_EVALUATOR_SCRIPT" })
+      .where(eq(problems.id, uiProblem.id));
+    const uiVersionId = await publishBaselineVersionForTest(uiProblem.id);
+    const app = createApp();
+    const token = await createUserToken();
+
+    // 正常读取 code 题自身模板返回 200
+    const ownRes = await jsonRequest(
+      app,
+      `/api/v1/problems/${codeProblem.id}/template`,
+      { token },
+    );
+    assertEquals(ownRes.status, 200);
+    assertEquals((await ownRes.json()).data.content, "PUBLIC_CODE_TEMPLATE");
+
+    // 传入另一道 UI 题的 version_id 必须返回 404，绝不可泄露其保密脚本
+    const idorRes = await jsonRequest(
+      app,
+      `/api/v1/problems/${codeProblem.id}/template?version_id=${uiVersionId}`,
+      { token },
+    );
+    assertEquals(idorRes.status, 404);
+  },
+});
+
 import { resetDbForTest } from "../default-fixture.ts";
 
 import { publishBaselineVersionForTest } from "../../../../../tests/helper.ts";

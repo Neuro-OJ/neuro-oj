@@ -80,6 +80,8 @@ export function buildContestTimeline(input: {
   participants: readonly ContestTimelineParticipant[];
   submissions: readonly RawContestTimelineSubmission[];
   limit?: number;
+  /** SQL 层下推 LIMIT 时透传的原始事件总数；缺省取过滤后的 submissions.length。 */
+  total_events?: number;
 }): ContestTimelineResponse {
   const startMs = Date.parse(input.start_time);
   const endMs = Date.parse(input.end_time);
@@ -167,14 +169,17 @@ export function buildContestTimeline(input: {
     }
   }
 
+  const totalEvents = input.total_events !== undefined
+    ? Math.max(input.total_events, valid.length)
+    : valid.length;
   return {
     contest_id: input.contest_id,
     type: input.type,
     start_time: input.start_time,
     end_time: input.end_time,
     penalty_minutes: input.penalty_minutes,
-    total_events: valid.length,
-    truncated: valid.length > limit,
+    total_events: totalEvents,
+    truncated: totalEvents > limit,
     problems: [...input.problems],
     participants: [...input.participants],
     events,

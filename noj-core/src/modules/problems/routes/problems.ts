@@ -413,6 +413,19 @@ router.get("/:id/template", authMiddleware, async (c) => {
     return c.json({ error: "该题目没有初始代码模板" }, 404);
   }
   const requestedTemplateVersionId = c.req.query("version_id")?.trim() || null;
+  if (requestedTemplateVersionId) {
+    const requestedVersion = await getProblemVersionOrThrow(
+      problem.id,
+      requestedTemplateVersionId,
+    );
+    const requestedContent = requestedVersion.content as ProblemContentV1;
+    if (
+      requestedContent.kind === "ai" &&
+      requestedContent.submission_mode === "ui"
+    ) {
+      return c.json({ error: "该题目没有初始代码模板" }, 404);
+    }
+  }
   const tpl = await resolveProblemTemplate({
     id: problem.id,
     number: problem.number,

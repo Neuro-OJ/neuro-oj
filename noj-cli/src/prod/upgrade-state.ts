@@ -7,10 +7,17 @@
  */
 
 import { dirname, join } from "@std/path";
+import { RELEASE_FILES } from "./bootstrap.ts";
 import { validateReleaseTag } from "./release.ts";
 
 export const UPGRADE_STATE_SCHEMA_VERSION = 1 as const;
 export const UPGRADE_STATE_FILE = "upgrade-state.json";
+
+const ALLOWED_DOT_CANDIDATE_FILES: ReadonlySet<string> = new Set(
+  RELEASE_FILES.map((file) => file.target).filter((name) =>
+    name.startsWith(".")
+  ),
+);
 
 export const UPGRADE_PHASES = [
   "resolved",
@@ -178,8 +185,9 @@ export function validateUpgradeState(value: unknown): UpgradeState {
       const name = stringValue(item.name, "files.name");
       const sha256 = stringValue(item.sha256, "files.sha256");
       if (
-        name === "" || name.includes("/") || name.includes("\\") ||
-        name.startsWith(".")
+        name === "" || name === "." || name === ".." ||
+        name.includes("/") || name.includes("\\") ||
+        (name.startsWith(".") && !ALLOWED_DOT_CANDIDATE_FILES.has(name))
       ) {
         throw new Error(`升级 checkpoint 文件名非法：${name}`);
       }

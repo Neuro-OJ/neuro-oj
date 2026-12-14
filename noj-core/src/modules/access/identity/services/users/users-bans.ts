@@ -89,13 +89,25 @@ export async function banUser(
     throw new BadRequestError("不能封禁自己");
   }
 
-  if (bannedUntil) {
-    const t = Date.parse(bannedUntil);
-    if (Number.isNaN(t)) {
+  if (reason !== undefined && typeof reason !== "string") {
+    throw new ValidationError("reason 必须是字符串");
+  }
+
+  let normalizedBannedUntil: string | null = null;
+  if (bannedUntil !== undefined && bannedUntil !== null) {
+    if (typeof bannedUntil !== "string") {
       throw new ValidationError("banned_until 必须是有效 ISO 8601 字符串");
     }
-    if (t <= Date.now()) {
-      throw new ValidationError("banned_until 必须晚于当前时间");
+    const trimmed = bannedUntil.trim();
+    if (trimmed !== "") {
+      const t = Date.parse(trimmed);
+      if (Number.isNaN(t)) {
+        throw new ValidationError("banned_until 必须是有效 ISO 8601 字符串");
+      }
+      if (t <= Date.now()) {
+        throw new ValidationError("banned_until 必须晚于当前时间");
+      }
+      normalizedBannedUntil = new Date(t).toISOString();
     }
   }
   if (scope !== "platform" && scope !== "social") {
@@ -149,7 +161,7 @@ export async function banUser(
       user_id: targetUserId,
       reason: reason ?? "",
       scope,
-      banned_until: bannedUntil ?? null,
+      banned_until: normalizedBannedUntil,
       banned_at: now,
       updated_at: now,
       banned_by: currentUserId,
@@ -160,7 +172,7 @@ export async function banUser(
       {
         action: "users.ban",
         reason: reason ?? "",
-        until: bannedUntil ?? null,
+        until: normalizedBannedUntil,
         scope,
       },
       { type: "users", id: targetUserId },
@@ -187,7 +199,7 @@ export async function banUser(
         {
           scope,
           reason: reason ?? "",
-          banned_until: bannedUntil ?? null,
+          banned_until: normalizedBannedUntil,
           banned_at: now,
           message: scope === "social"
             ? "你已被限制社区发布"
@@ -201,7 +213,7 @@ export async function banUser(
     existing,
     {
       reason: reason ?? "",
-      banned_until: bannedUntil ?? null,
+      banned_until: normalizedBannedUntil,
       scope,
       updated_at: now,
     },

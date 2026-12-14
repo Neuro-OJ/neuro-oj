@@ -262,20 +262,31 @@ export async function listProblems(
       AND b.disabled_at IS NOT NULL
   )`);
 
-  // 按标签筛选——先查关联表拿到题目 ID，再通过 inArray 下推到 SQL WHERE 层
+  // 按标签筛选：算法标签（kind='algorithm'）须遵守 spoiler 门控，仅管理员/题主/已通过者可按其反查
   if (query.tag) {
-    const tagRows = await db
-      .select({ problem_id: problemTags.problem_id })
-      .from(problemTags)
-      .where(eq(problemTags.tag_id, query.tag));
-
-    if (tagRows.length === 0) {
-      // 标签下无题目，直接返回空（无需进一步查询）
-      return { items: [], total: 0, page, limit };
-    }
-
-    const problemIds = tagRows.map((r) => r.problem_id);
-    conditions.push(inArray(problems.id, problemIds));
+    const canSeeAllAlgorithmTags = Boolean(viewer.isAdmin) || canManageAny;
+    const algorithmVisible = canSeeAllAlgorithmTags
+      ? sql`TRUE`
+      : viewer.userId
+      ? sql`(${problems.owner_id} = ${viewer.userId} OR EXISTS (
+        SELECT 1 FROM submissions s
+        WHERE s.problem_id = ${problems.id}
+          AND s.user_id = ${viewer.userId}
+          AND s.is_accepted = true
+      ) OR EXISTS (
+        SELECT 1 FROM objective_submissions os
+        WHERE os.paper_id = ${problems.id}
+          AND os.user_id = ${viewer.userId}
+          AND os.is_accepted = true
+      ))`
+      : sql`FALSE`;
+    conditions.push(sql`EXISTS (
+      SELECT 1 FROM problem_tags pt
+      JOIN tags t ON t.id = pt.tag_id
+      WHERE pt.problem_id = ${problems.id}
+        AND pt.tag_id = ${query.tag}
+        AND (t.kind = 'problem' OR ${algorithmVisible})
+    )`);
   }
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;

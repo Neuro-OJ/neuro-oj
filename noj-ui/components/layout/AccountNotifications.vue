@@ -66,7 +66,7 @@ useSeoMeta({ title: '通知' });
           <span class="min-w-0 flex-1">
             <span class="flex flex-wrap items-center gap-2 font-medium"><span v-if="item.actor" class="text-text">{{ item.actor.username }}</span><span>{{ notificationTypeLabel(item.notification.type) }}</span><UBadge v-if="!item.notification.read_at" size="sm" variant="subtle">未读</UBadge></span>
             <span v-if="notificationSummary(item)" class="mt-0.5 block truncate text-xs text-text-secondary">{{ notificationSummary(item) }}</span>
-            <span class="mt-1 block text-xs text-text-muted">{{ item.domain?.name ?? '账号通知' }} · {{ new Date(item.notification.created_at).toLocaleString() }}</span>
+            <span class="mt-1 block text-xs text-text-muted">{{ item.domain?.name ?? '账号通知' }} · <NuxtTime :datetime="item.notification.created_at" locale="zh-CN" date-style="medium" time-style="short" /></span>
           </span>
           <UIcon name="i-lucide-chevron-right" class="mt-1 size-4 text-text-muted" />
         </button>

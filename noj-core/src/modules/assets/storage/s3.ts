@@ -320,6 +320,7 @@ export class S3StorageProvider implements StorageProvider {
     if (parsed.provider !== "s3") {
       throw new Error(`s3 provider 拒绝 ${parsed.provider} URL`);
     }
+    validateStorageKey(parsed.key);
     try {
       const response = await this.client.send(
         new HeadObjectCommand({ Bucket: this.bucket, Key: parsed.key }),

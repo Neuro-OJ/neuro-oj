@@ -24,7 +24,9 @@ export async function aggregateView(reader: CoreReader, input: {
     ]);
     if (viewerResult.status === 'rejected') throw viewerResult.reason;
     viewer = viewerResult.value.data;
-    if (viewer?.must_change_password) throw new BffError(401, { error: '请先修改密码', code: 'MUST_CHANGE_PASSWORD' });
+    if (viewer?.must_change_password) {
+      throw new BffError(403, { error: '请先修改密码', code: 'PASSWORD_CHANGE_REQUIRED' });
+    }
     if (workspaceResult.status === 'rejected') throw workspaceResult.reason;
     workspaceResponse = workspaceResult.value;
   } else {

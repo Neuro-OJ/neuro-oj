@@ -2,6 +2,7 @@ import { logger } from "../../../shared/base/logging.ts";
 import type { ManagedTask } from "../../../shared/runtime/managed-task.ts";
 import { startPeriodicTask } from "../../../shared/runtime/managed-task.ts";
 import {
+  domainReferencesStorageUrl,
   listDomainStorageBaselineObjects,
   listDomainStorageReconciliationDomains,
   listExpiredDomainStorageUploads,
@@ -10,7 +11,6 @@ import {
   settleDomainStorageUpload,
 } from "./storage-quota.ts";
 import {
-  collectStorageReferences,
   deleteStorageObject,
   registerLegacyStorageObject,
   verifyStorageObject,
@@ -40,12 +40,16 @@ export async function reconcileDomainStorageBatch(limit = 100) {
     await run(async () => {
       const url = upload.storage_url!;
       const state = await verifyStorageObject(url);
-      const references = await collectStorageReferences(url);
-      if (state === "ready" && references.total > 0) {
+      const domainHasRef = await domainReferencesStorageUrl(
+        upload.domain_id,
+        url,
+      );
+      if (state === "ready" && domainHasRef) {
         await settleDomainStorageUpload(upload.domain_id, upload.id, url);
       } else {
-        const deleted = await deleteStorageObject(url);
-        if (deleted.outcome === "referenced") return;
+        // 尽力清理全局无引用物理对象；无论其他域是否仍引用同一内容寻址对象或物理文件已缺失，
+        // 本域的过期预约必须释放，防止 reserved 额度永久泄漏与批次饿死。
+        await deleteStorageObject(url);
         await releaseDomainStorageUpload(upload.domain_id, upload.id);
       }
       recovered++;

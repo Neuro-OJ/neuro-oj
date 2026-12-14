@@ -101,7 +101,7 @@ useSeoMeta({ title: 'LLM 用量统计 - 域设置' });
                 </UBadge>
               </p>
               <p class="text-xs text-text-muted mt-1">
-                {{ new Date(entry.created_at).toLocaleString() }} · 用户: {{ entry.user_id }} · 题目: {{ entry.problem_id || '直接调用' }}
+                <NuxtTime :datetime="entry.created_at" locale="zh-CN" date-style="medium" time-style="short" /> · 用户: {{ entry.user_id }} · 题目: {{ entry.problem_id || '直接调用' }}
               </p>
             </div>
             <div class="text-right text-xs text-text-secondary">

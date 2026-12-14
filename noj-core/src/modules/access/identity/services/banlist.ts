@@ -23,7 +23,8 @@ import {
   isValidIpOrCidr,
   parseCidr,
 } from "../../../../shared/security/cidr.ts";
-import { getCached, invalidateBanCache } from "./security/banCache.ts";
+import { getCached } from "./security/banCache.ts";
+import { invalidateIpBanCache } from "./security/auth-cache.ts";
 import { logAudit } from "../../../platform/index.ts";
 
 /** IP 黑名单条目。 */
@@ -91,23 +92,46 @@ export async function listIpBans(
   };
 }
 
+/** 按主键查询单条 IP 黑名单记录（供管理端乐观锁读取，避免拉取全页列表）。 */
+export async function getIpBanById(id: string): Promise<IpBan | null> {
+  const db = getDb();
+  const [row] = await db.select().from(ipBans)
+    .where(eq(ipBans.id, id))
+    .limit(1);
+  return row ?? null;
+}
+
 /** 新增 IP 黑名单。 */
 export async function addIpBan(
   input: AddIpBanInput,
   actorId: string,
 ): Promise<IpBan> {
+  if (typeof input.ip_or_cidr !== "string") {
+    throw new ValidationError("ip_or_cidr 必须是字符串");
+  }
   const trimmed = input.ip_or_cidr.trim();
   if (!isValidIpOrCidr(trimmed)) {
     throw new ValidationError(
       "IP/CIDR 格式无效，或不能是 0.0.0.0/0（会封禁整个 IPv4 互联网）",
     );
   }
+  if (input.reason !== undefined && typeof input.reason !== "string") {
+    throw new ValidationError("reason 必须是字符串");
+  }
 
-  // 校验 expires_at（如提供）必须是有效 ISO 8601
-  if (input.expires_at) {
-    const t = Date.parse(input.expires_at);
-    if (Number.isNaN(t)) {
+  // 校验并统一归一化 expires_at 为 UTC ISO 8601，保证文本比较语义一致
+  let normalizedExpiresAt: string | null = null;
+  if (input.expires_at !== undefined && input.expires_at !== null) {
+    if (typeof input.expires_at !== "string") {
       throw new ValidationError("expires_at 必须是有效 ISO 8601 字符串");
+    }
+    const expiresTrimmed = input.expires_at.trim();
+    if (expiresTrimmed !== "") {
+      const t = Date.parse(expiresTrimmed);
+      if (Number.isNaN(t)) {
+        throw new ValidationError("expires_at 必须是有效 ISO 8601 字符串");
+      }
+      normalizedExpiresAt = new Date(t).toISOString();
     }
   }
 
@@ -126,21 +150,21 @@ export async function addIpBan(
     id,
     ip_or_cidr: trimmed,
     reason: input.reason ?? "",
-    expires_at: input.expires_at ?? null,
+    expires_at: normalizedExpiresAt,
     created_at: now,
     updated_at: now,
     created_by: actorId,
   });
 
-  // 失效 ip_bans 全表缓存
-  invalidateBanCache({ ipOrCidr: trimmed });
+  // 失效本地及全部其它副本的 ip_bans 全表缓存
+  invalidateIpBanCache(trimmed);
   await logAudit(
     "ip_ban.create",
     {
       action: "ip_ban.create",
       ip_or_cidr: trimmed,
       reason: input.reason ?? "",
-      expires_at: input.expires_at ?? null,
+      expires_at: normalizedExpiresAt,
     },
     { type: "ip_bans", id },
   );
@@ -149,7 +173,7 @@ export async function addIpBan(
     id,
     ip_or_cidr: trimmed,
     reason: input.reason ?? "",
-    expires_at: input.expires_at ?? null,
+    expires_at: normalizedExpiresAt,
     created_at: now,
     updated_at: now,
     created_by: actorId,
@@ -170,7 +194,7 @@ export async function removeIpBan(
   }
   await db.delete(ipBans).where(eq(ipBans.id, id));
 
-  invalidateBanCache({ ipOrCidr: existing[0]!.ip_or_cidr });
+  invalidateIpBanCache(existing[0]!.ip_or_cidr);
   await logAudit(
     "ip_ban.delete",
     { action: "ip_ban.delete", ip_or_cidr: existing[0]!.ip_or_cidr },
@@ -178,35 +202,37 @@ export async function removeIpBan(
   );
 }
 
+async function fetchUnexpiredIpBanStrings(): Promise<string[]> {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const rows = await db.select({
+    ip_or_cidr: ipBans.ip_or_cidr,
+  })
+    .from(ipBans)
+    .where(
+      or(
+        isNull(ipBans.expires_at),
+        sql`${ipBans.expires_at} > ${now}`,
+      ),
+    );
+  return rows.map((r) => r.ip_or_cidr);
+}
+
 /**
  * 获取所有未过期 ip_or_cidr（60s LRU 缓存）。
  * 已过期条目（expires_at < now）被自动过滤，避免过期封禁继续生效。
  */
 export function getBannedRanges(): Promise<string[]> {
-  return getCached("ip_bans:all", async () => {
-    const db = getDb();
-    const now = new Date().toISOString();
-    const rows = await db.select({
-      ip_or_cidr: ipBans.ip_or_cidr,
-    })
-      .from(ipBans)
-      .where(
-        or(
-          isNull(ipBans.expires_at),
-          sql`${ipBans.expires_at} > ${now}`,
-        ),
-      );
-    return rows.map((r) => r.ip_or_cidr);
-  });
+  return getCached("ip_bans:all", fetchUnexpiredIpBanStrings);
 }
 
 /**
  * 获取预解析后的未过期 CIDR 范围列表（给 banlistMiddleware 热路径用，60s 缓存）。
- * 避免每次写请求重复对全部黑名单字符串做正则解析。
+ * 直接回源数据库而非复用 `ip_bans:all` 缓存，避免两级 60s TTL 叠加成 120s 过期滞后。
  */
 export function getBannedCidrRanges(): Promise<CidrRange[]> {
   return getCached("ip_bans:parsed", async () => {
-    const rawRanges = await getBannedRanges();
+    const rawRanges = await fetchUnexpiredIpBanStrings();
     const parsed: CidrRange[] = [];
     for (const raw of rawRanges) {
       const range = parseCidr(raw);

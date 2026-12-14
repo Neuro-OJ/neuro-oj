@@ -119,6 +119,62 @@ impl SupportPackageCache {
         Ok(Some(path))
     }
 
+    /// 命中缓存时在持有临界区的情况下以硬链接（跨设备回退复制）检出到任务独立工作目录。
+    ///
+    /// 并发评测触发 LRU 淘汰删除缓存目录条目时，已硬链接到 `work_dir` 的独立目录项仍指向原 inode，
+    /// 彻底避免先取缓存路径、后开文件导致的 `ENOENT` TOCTOU 竞态。
+    pub async fn checkout_to_dir(
+        &self,
+        checksum: &str,
+        work_dir: &Path,
+    ) -> Result<Option<PathBuf>> {
+        if checksum.is_empty() {
+            return Ok(None);
+        }
+        validate_checksum_key(checksum)?;
+
+        let _guard = self.lock.lock().await;
+
+        let path = self.cache_path(checksum);
+        if !fs::try_exists(&path).await.unwrap_or(false) {
+            return Ok(None);
+        }
+
+        let _ = self.touch(&path).await;
+
+        let dest = work_dir.join(format!("support-cache-{}.zip", uuid::Uuid::new_v4()));
+        match fs::hard_link(&path, &dest).await {
+            Ok(()) => {
+                info!(
+                    "支持包缓存命中（硬链接检出）: checksum={}, dest={:?}",
+                    checksum, dest
+                );
+                Ok(Some(dest))
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => {
+                // 跨文件系统或不支持硬链接时回退为流式复制
+                match fs::copy(&path, &dest).await {
+                    Ok(_) => {
+                        info!(
+                            "支持包缓存命中（复制检出）: checksum={}, dest={:?}",
+                            checksum, dest
+                        );
+                        Ok(Some(dest))
+                    }
+                    Err(copy_err) if copy_err.kind() == std::io::ErrorKind::NotFound => {
+                        let _ = fs::remove_file(&dest).await;
+                        Ok(None)
+                    }
+                    Err(copy_err) => {
+                        let _ = fs::remove_file(&dest).await;
+                        Err(copy_err).context("检出支持包缓存文件失败")
+                    }
+                }
+            }
+        }
+    }
+
     /// 写入缓存（仅测试使用，生产请用 [`set_from_file`]）。
     ///
     /// 写入后检查是否超出上限，超出时按 LRU 淘汰。
@@ -526,5 +582,32 @@ mod tests {
         let verifier = SupportPackageCache::new(tmp.path(), 2, 1).await.unwrap();
         let entries = verifier.scan_entries().await.unwrap();
         assert_eq!(entries.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_checkout_to_dir_survives_cache_eviction() {
+        let cache_dir = TempDir::new().unwrap();
+        let work_dir = TempDir::new().unwrap();
+        let cache = SupportPackageCache::new(cache_dir.path(), 1, 10)
+            .await
+            .unwrap();
+        let cs_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let cs_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+        cache.set(cs_a, b"payload-a").await.unwrap();
+        let checked_out = cache
+            .checkout_to_dir(cs_a, work_dir.path())
+            .await
+            .unwrap()
+            .expect("should check out cached file");
+
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        // 插入新条目触发 LRU 淘汰，缓存目录中的 cs_a 被删除
+        cache.set(cs_b, b"payload-b").await.unwrap();
+        assert!(cache.get_path(cs_a).await.unwrap().is_none());
+
+        // 已检出到 work_dir 的文件仍可读且内容完整
+        let data = tokio::fs::read(&checked_out).await.unwrap();
+        assert_eq!(data, b"payload-a");
     }
 }

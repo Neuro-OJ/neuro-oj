@@ -67,6 +67,13 @@ async function computeFormatRanking(
       LEFT JOIN evaluation_attempts latest ON latest.id = coalesce(s.active_attempt_id, s.latest_attempt_id)
       WHERE s.contest_id = ${contestId}
         AND s.created_at >= ${contest.start_time} AND s.created_at <= ${contest.end_time}
+        AND (
+          s.contest_effective_attempt_id IS NOT NULL
+          OR s.active_attempt_id IS NOT NULL
+          OR s.status IN ('pending', 'judging', 'error')
+          OR latest.state IN ('queued', 'judging', 'error')
+          OR latest.result_kind = 'platform_error'
+        )
       UNION ALL
       SELECT s.id, s.user_id, s.paper_id, s.created_at, s.receipt_sequence::text,
         CASE WHEN formal.id IS NOT NULL THEN 'graded'
@@ -80,6 +87,12 @@ async function computeFormatRanking(
       LEFT JOIN evaluation_attempts latest ON latest.id = coalesce(s.active_attempt_id, s.latest_attempt_id)
       WHERE s.contest_id = ${contestId}
         AND s.created_at >= ${contest.start_time} AND s.created_at <= ${contest.end_time}
+        AND (
+          s.contest_effective_attempt_id IS NOT NULL
+          OR s.active_attempt_id IS NOT NULL
+          OR latest.state IN ('queued', 'judging', 'error')
+          OR latest.result_kind = 'platform_error'
+        )
     `),
   ]);
   const rows = unwrapRows<

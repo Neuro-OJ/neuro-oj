@@ -67,43 +67,78 @@ impl Drop for DownloadedPackage {
     }
 }
 
-/// 校验 S3 下载 URL 的 Host，拦截环回地址、链路本地地址与云元数据服务器（SSRF 防御，SE-02）。
+/// 校验 S3 下载 URL 的 Host，拦截环回地址、链路本地地址、ULA 与云元数据服务器（SSRF 防御，SE-02）。
 fn validate_s3_host_not_ssrf(host: &str) -> Result<()> {
-    let lower_host = host.to_lowercase();
-    // 拦截常见云元数据端点域名
-    if lower_host == "instance-data"
+    let trimmed = host.trim();
+    // url::Url::host_str() 对 IPv6 字面量会返回带方括号形式（例如 "[::1]"），先去括号再解析。
+    let bare = trimmed
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(trimmed);
+    let lower_host = bare.trim_end_matches('.').to_ascii_lowercase();
+    // 拦截 localhost 及常见云元数据端点域名
+    if lower_host == "localhost"
+        || lower_host.ends_with(".localhost")
+        || lower_host == "instance-data"
         || lower_host == "metadata.google.internal"
         || lower_host.starts_with("metadata.")
         || lower_host.ends_with(".metadata.google.internal")
     {
-        bail!("S3 下载目标禁止访问云元数据服务: {}", host);
+        bail!("S3 下载目标禁止访问本机或云元数据服务: {}", host);
     }
 
-    // 若 host 为 IP 地址，拦截环回与链路本地/云元数据 IP
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        match ip {
-            std::net::IpAddr::V4(ipv4) => {
-                if ipv4.is_loopback() {
-                    bail!("S3 下载目标禁止访问环回地址: {}", ipv4);
-                }
-                if ipv4.is_link_local() {
-                    bail!("S3 下载目标禁止访问链路本地/云元数据地址: {}", ipv4);
-                }
-                if ipv4.is_unspecified() || ipv4.is_broadcast() {
-                    bail!("S3 下载目标非法 IP: {}", ipv4);
-                }
-            }
-            std::net::IpAddr::V6(ipv6) => {
-                if ipv6.is_loopback() {
-                    bail!("S3 下载目标禁止访问环回地址: {}", ipv6);
-                }
-                if ipv6.is_unspecified() {
-                    bail!("S3 下载目标非法 IP: {}", ipv6);
-                }
-            }
-        }
+    // 若 host 为 IP 地址，拦截环回、链路本地/云元数据、ULA 与 IPv4 映射 IPv6
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        validate_s3_ip_not_ssrf(ip)?;
     }
     Ok(())
+}
+
+fn validate_s3_ipv4_not_ssrf(ipv4: std::net::Ipv4Addr) -> Result<()> {
+    if ipv4.is_loopback() {
+        bail!("S3 下载目标禁止访问环回地址: {}", ipv4);
+    }
+    if ipv4.is_link_local() {
+        bail!("S3 下载目标禁止访问链路本地/云元数据地址: {}", ipv4);
+    }
+    if ipv4.is_unspecified() || ipv4.is_broadcast() {
+        bail!("S3 下载目标非法 IP: {}", ipv4);
+    }
+    Ok(())
+}
+
+fn validate_s3_ip_not_ssrf(ip: std::net::IpAddr) -> Result<()> {
+    match ip {
+        std::net::IpAddr::V4(ipv4) => validate_s3_ipv4_not_ssrf(ipv4),
+        std::net::IpAddr::V6(ipv6) => {
+            if let Some(mapped_v4) = ipv6.to_ipv4_mapped() {
+                return validate_s3_ipv4_not_ssrf(mapped_v4);
+            }
+            if ipv6.is_loopback() {
+                bail!("S3 下载目标禁止访问环回地址: {}", ipv6);
+            }
+            if ipv6.is_unspecified() {
+                bail!("S3 下载目标非法 IP: {}", ipv6);
+            }
+            let seg0 = ipv6.segments()[0];
+            // fe80::/10 链路本地地址
+            if (seg0 & 0xffc0) == 0xfe80 {
+                bail!("S3 下载目标禁止访问 IPv6 链路本地地址: {}", ipv6);
+            }
+            // fc00::/7 唯一本地地址（含 AWS IPv6 IMDS fd00:ec2::254）
+            if (seg0 & 0xfe00) == 0xfc00 {
+                bail!("S3 下载目标禁止访问 IPv6 唯一本地/元数据地址: {}", ipv6);
+            }
+            Ok(())
+        }
+    }
+}
+
+fn validate_s3_url_not_ssrf(parsed_url: &Url) -> Result<()> {
+    let host_str = parsed_url
+        .host_str()
+        .context("无效的 S3 下载 URL（缺少主机名）")?;
+    validate_s3_host_not_ssrf(host_str)
 }
 
 /// 生成 WorkDir 下的唯一临时 zip 路径。
@@ -247,9 +282,7 @@ pub async fn fetch_support_package_to_path_with_auth(
 
             // SE-02：SSRF 防御——校验 S3 Host，拦截云元数据服务、环回地址与未授权私有地址。
             let parsed_url = Url::parse(&decoded_url).context("无效的 S3 下载 URL")?;
-            if let Some(host_str) = parsed_url.host_str() {
-                validate_s3_host_not_ssrf(host_str)?;
-            }
+            validate_s3_url_not_ssrf(&parsed_url)?;
 
             let path = temp_package_path(dest_dir);
             let computed_sha256 =
@@ -833,18 +866,43 @@ mod tests {
 
     #[test]
     fn test_validate_s3_host_not_ssrf() {
-        // 环回与未指定
+        // 环回与未指定（含方括号 IPv6 字面量与 localhost）
         assert!(validate_s3_host_not_ssrf("127.0.0.1").is_err());
         assert!(validate_s3_host_not_ssrf("127.0.1.1").is_err());
         assert!(validate_s3_host_not_ssrf("::1").is_err());
+        assert!(validate_s3_host_not_ssrf("[::1]").is_err());
         assert!(validate_s3_host_not_ssrf("0.0.0.0").is_err());
+        assert!(validate_s3_host_not_ssrf("localhost").is_err());
+        assert!(validate_s3_host_not_ssrf("localhost.").is_err());
+        assert!(validate_s3_host_not_ssrf("sub.localhost").is_err());
 
-        // 云元数据 IMDS (169.254.169.254 & 链路本地)
+        // 云元数据 IMDS、链路本地、IPv6 ULA 与 IPv4-mapped IPv6
         assert!(validate_s3_host_not_ssrf("169.254.169.254").is_err());
         assert!(validate_s3_host_not_ssrf("169.254.1.1").is_err());
+        assert!(validate_s3_host_not_ssrf("[::ffff:127.0.0.1]").is_err());
+        assert!(validate_s3_host_not_ssrf("[::ffff:169.254.169.254]").is_err());
+        assert!(validate_s3_host_not_ssrf("[fe80::1]").is_err());
+        assert!(validate_s3_host_not_ssrf("[fd00:ec2::254]").is_err());
         assert!(validate_s3_host_not_ssrf("instance-data").is_err());
         assert!(validate_s3_host_not_ssrf("metadata.google.internal").is_err());
+        assert!(validate_s3_host_not_ssrf("metadata.google.internal.").is_err());
         assert!(validate_s3_host_not_ssrf("metadata.aliyun.com").is_err());
+
+        // 完整 URL 解析路径（Url::host_str() 会对 IPv6 保留方括号）
+        assert!(validate_s3_url_not_ssrf(&Url::parse("https://[::1]/a.zip").unwrap()).is_err());
+        assert!(validate_s3_url_not_ssrf(
+            &Url::parse("https://[::ffff:169.254.169.254]/a.zip").unwrap()
+        )
+        .is_err());
+        assert!(
+            validate_s3_url_not_ssrf(&Url::parse("https://[fd00:ec2::254]/a.zip").unwrap())
+                .is_err()
+        );
+        assert!(validate_s3_url_not_ssrf(&Url::parse("https://localhost/a.zip").unwrap()).is_err());
+        assert!(
+            validate_s3_url_not_ssrf(&Url::parse("https://s3.amazonaws.com/a.zip").unwrap())
+                .is_ok()
+        );
 
         // 合法公网/对象存储域名放行
         assert!(validate_s3_host_not_ssrf("s3.amazonaws.com").is_ok());

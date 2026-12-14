@@ -41,8 +41,14 @@ export async function listRejudgeJobItems(
   } = {},
 ): Promise<{ data: JobItemView[]; total: number }> {
   const db = getDb();
-  const page = Math.max(1, options.page ?? 1);
-  const perPage = Math.min(100, Math.max(1, options.perPage ?? 20));
+  const rawPage = options.page ?? 1;
+  const rawPerPage = options.perPage ?? 20;
+  const page = Number.isFinite(rawPage)
+    ? Math.min(100_000, Math.max(1, Math.trunc(rawPage)))
+    : 1;
+  const perPage = Number.isFinite(rawPerPage)
+    ? Math.min(100, Math.max(1, Math.trunc(rawPerPage)))
+    : 20;
   const where = options.status
     ? and(
       eq(submissionJobItems.job_id, jobId),

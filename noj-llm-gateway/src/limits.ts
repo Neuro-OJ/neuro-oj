@@ -416,7 +416,11 @@ function checkLimitResult(result: string, counters: CounterSpec[]): void {
     if (counter && detail.code === "limit_exceeded") {
       const parts = counter.key.split(":");
       throw new QuotaLimitError({
-        scope: ["attempt", "sub"].includes(parts[3]) ? "evaluation" : parts[3],
+        scope: parts[1] === "global"
+          ? "global"
+          : ["attempt", "sub"].includes(parts[3])
+          ? "evaluation"
+          : parts[3],
         window: parts.includes("day")
           ? "day"
           : parts.includes("month")
@@ -490,11 +494,13 @@ local incs = meta.incs
 local ttls = meta.ttls
 
 for i = 1, #KEYS do
-  local new = redis.call('INCRBY', KEYS[i], tonumber(incs[i]))
+  local inc = tonumber(incs[i])
+  local ttl = tonumber(ttls[i])
+  local new = redis.call('INCRBY', KEYS[i], inc)
   if new < 0 then
-    redis.call('SET', KEYS[i], '0')
-  elseif new == tonumber(incs[i]) then
-    redis.call('EXPIRE', KEYS[i], tonumber(ttls[i]))
+    redis.call('SET', KEYS[i], '0', 'EX', ttl)
+  elseif new == inc or redis.call('TTL', KEYS[i]) == -1 then
+    redis.call('EXPIRE', KEYS[i], ttl)
   end
 end
 

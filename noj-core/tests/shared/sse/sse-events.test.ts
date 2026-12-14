@@ -34,5 +34,8 @@ Deno.test({
     assertEquals(replay.length, 1);
     assertEquals(replay[0].id, id);
     assertEquals(replay[0].payload, { type: "notice", domain_id: "school" });
+    // 超出 PG INT4 上限的游标不得触发 22003 报错，直接返回空列表
+    assertEquals(await replaySseEvents([channel], 9_999_999_999), []);
+    assertEquals(await replaySseEvents([channel], 2_147_483_647), []);
   },
 });

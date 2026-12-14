@@ -57,6 +57,10 @@ interface HistoryRow {
   contest_created_by: string | null;
   contest_start: string | null;
   contest_end: string | null;
+  contest_ranking_visibility: string | null;
+  contest_has_freeze: boolean;
+  contest_has_official_snapshot: boolean;
+  viewer_is_contest_participant: boolean;
   language: string;
   code: string | null;
   answers: Record<string, unknown> | null;
@@ -190,6 +194,30 @@ function projectHistory(
   }
   return item;
 }
+function shouldHideOtherContestResult(
+  row: HistoryRow,
+  organizer: boolean,
+): boolean {
+  if (organizer || !row.contest_id || !row.contest_type) return false;
+  if (row.contest_end && Date.parse(row.contest_end) > Date.now()) {
+    return true;
+  }
+  if (row.contest_ranking_visibility === "hidden") return true;
+  if (
+    row.contest_ranking_visibility === "participants" &&
+    !row.viewer_is_contest_participant
+  ) {
+    return true;
+  }
+  if (
+    (row.contest_has_freeze || row.contest_type === "oi") &&
+    !row.contest_has_official_snapshot
+  ) {
+    return true;
+  }
+  return false;
+}
+
 async function readHistory(
   actorId: string,
   options: {
@@ -203,6 +231,9 @@ async function readHistory(
     username?: string;
     visibleOnly?: boolean;
     platformAdmin?: boolean;
+    isDomainMember?: boolean;
+    canManageContests?: boolean;
+    canManageOwnContests?: boolean;
     submissionMode?: string;
     upgradable?: boolean;
   },
@@ -220,12 +251,27 @@ async function readHistory(
     domainProblemBindingAvailableWhere(
       sql`owned.domain_problem_binding_id`,
       domainId,
-      { member: true },
+      { member: options.isDomainMember ?? true },
     )
   }))`;
   const submissionMode =
     sql`CASE WHEN owned.kind='objective' THEN 'objective' WHEN source_problem.submission_mode='code' AND source_problem.llm_config IS NOT NULL THEN 'llm' ELSE source_problem.submission_mode END`;
-  const visible = sql`(owned.user_id=${actorId} OR ${available})`;
+  const viewerCanManageRowContest = sql`(${!!options
+    .platformAdmin} OR ${!!options
+    .canManageContests} OR (${!!options
+    .canManageOwnContests} AND contest.created_by=${actorId}))`;
+  const viewerIsContestParticipant = options.isDomainMember === false
+    ? sql`FALSE`
+    : sql`EXISTS(SELECT 1 FROM contest_participants cp
+   WHERE cp.contest_id=contest.id AND cp.user_id=${actorId})`;
+  // 未结束竞赛中，他人提交不得对非参赛者/非组织者暴露（防保密赛题标题、题号与作答动态泄露）。
+  const contestRowVisible =
+    sql`(owned.contest_id IS NULL OR contest.end_time IS NULL
+   OR contest.end_time::timestamptz <= NOW()
+   OR ${viewerCanManageRowContest}
+   OR ${viewerIsContestParticipant})`;
+  const visible =
+    sql`(owned.user_id=${actorId} OR (${available} AND ${contestRowVisible}))`;
   const where = sql`${
     options.visibleOnly ? visible : sql`owned.user_id=${actorId}`
   }
@@ -255,7 +301,8 @@ async function readHistory(
   const joins = sql`FROM ${ownedSources}
   LEFT JOIN domains history_domain ON history_domain.id=${domainId}
   JOIN problems source_problem ON source_problem.id=owned.problem_id
-  JOIN users submitter ON submitter.id=owned.user_id`;
+  JOIN users submitter ON submitter.id=owned.user_id
+  LEFT JOIN contests contest ON contest.id=owned.contest_id`;
   const db = getDb();
   const [count] = unwrapRows<{ count: number }>(
     await db.execute(
@@ -279,11 +326,14 @@ async function readHistory(
   coalesce(source_problem.domain_id,${DEFAULT_DOMAIN_ID}) AS source_domain_id,coalesce(source_domain.slug,'main') AS source_domain_slug,
   source_problem.number,source_problem.title AS problem_title,
   contest.type AS contest_type,contest.created_by AS contest_created_by,contest.start_time AS contest_start,contest.end_time AS contest_end,
+  contest.ranking_visibility AS contest_ranking_visibility,
+  (contest.freeze_start_time IS NOT NULL OR coalesce(contest.freeze_duration_seconds, 0) > 0) AS contest_has_freeze,
+  EXISTS(SELECT 1 FROM contest_ranking_snapshots crs WHERE crs.contest_id=contest.id) AS contest_has_official_snapshot,
+  ${viewerIsContestParticipant} AS viewer_is_contest_participant,
   attempt.result_status,attempt.score,attempt.details->'oi'->>'verdict' AS verdict,attempt.time_ms,attempt.memory_kb
   ${joins}
   LEFT JOIN domains source_domain ON source_domain.id=source_problem.domain_id
   LEFT JOIN problem_versions version ON version.id=owned.submitted_version_id
-  LEFT JOIN contests contest ON contest.id=owned.contest_id
   LEFT JOIN evaluation_attempts attempt ON attempt.id=${
         options.visibleOnly
           ? sql`CASE WHEN owned.kind='objective' THEN coalesce(owned.effective_attempt_id,owned.latest_attempt_id) ELSE coalesce(owned.latest_attempt_id,owned.effective_attempt_id) END`
@@ -337,19 +387,25 @@ export async function listVisibleDomainSubmissionHistory(
       ? undefined
       : mode,
     platformAdmin: access.platformAdmin,
+    isDomainMember: access.membership !== null,
+    canManageContests: access.context.domainPermissions.has("contest:manage"),
+    canManageOwnContests: access.context.domainPermissions.has(
+      "contest:manage_own",
+    ),
   });
   const data = rows.map((row) => {
     const organizer = access.platformAdmin ||
       access.context.domainPermissions.has("contest:manage") ||
-      row.contest_id && row.contest_created_by === actorId &&
-        access.context.domainPermissions.has("contest:manage_own");
+      Boolean(
+        row.contest_id && row.contest_created_by === actorId &&
+          access.context.domainPermissions.has("contest:manage_own"),
+      );
     const projected = projectHistory(
       organizer ? { ...row, contest_start: null, contest_end: null } : row,
     );
     if (row.user_id !== actorId) projected.assignment_origin = null;
     if (
-      !organizer && row.user_id !== actorId && row.contest_type &&
-      row.contest_end && Date.parse(row.contest_end) > Date.now()
+      row.user_id !== actorId && shouldHideOtherContestResult(row, organizer)
     ) {
       projected.result_visibility = "hidden";
       projected.status = "submitted";
@@ -406,13 +462,20 @@ export async function getDomainObjectiveSubmissionHistory(
     visibleOnly: true,
     domainId: access.domain.id,
     platformAdmin: access.platformAdmin,
+    isDomainMember: access.membership !== null,
+    canManageContests: access.context.domainPermissions.has("contest:manage"),
+    canManageOwnContests: access.context.domainPermissions.has(
+      "contest:manage_own",
+    ),
   });
   const row = rows[0];
   if (!row) throw new NotFoundError("提交不存在");
   const organizer = access.platformAdmin ||
     access.context.domainPermissions.has("contest:manage") ||
-    row.contest_created_by === actorId &&
-      access.context.domainPermissions.has("contest:manage_own");
+    Boolean(
+      row.contest_created_by === actorId &&
+        access.context.domainPermissions.has("contest:manage_own"),
+    );
   const running = row.contest_end !== null &&
     Date.parse(row.contest_end) > Date.now();
   const teacher = row.user_id !== actorId &&
@@ -444,8 +507,7 @@ export async function getDomainObjectiveSubmissionHistory(
   );
   if (row.user_id !== actorId) item.assignment_origin = null;
   if (
-    !organizer && row.user_id !== actorId && row.contest_type &&
-    running
+    row.user_id !== actorId && shouldHideOtherContestResult(row, organizer)
   ) {
     item.result_visibility = "hidden";
     item.status = "submitted";

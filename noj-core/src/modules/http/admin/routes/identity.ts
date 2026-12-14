@@ -42,6 +42,7 @@ import { setPlatformRole } from "../../../access/identity/services/admin-platfor
 import { adminDeleteAccount } from "../../../access/identity/services/account-deletion.ts";
 import {
   addIpBan,
+  getIpBanById,
   listIpBans,
   removeIpBan,
 } from "../../../access/identity/services/banlist.ts";
@@ -282,7 +283,8 @@ router.put(
     return rows[0]?.updated_at;
   }),
   async (c) => {
-    const body = await parseJsonBody<{ email?: string; bio?: string }>(c);
+    const body = await parseJsonBody<{ email?: unknown; bio?: unknown }>(c);
+    assertObjectBody(body);
 
     if (body.email === undefined && body.bio === undefined) {
       throw new BadRequestError("至少需要提供一个可更新字段（email 或 bio）");
@@ -290,15 +292,23 @@ router.put(
 
     if (
       body.email !== undefined &&
-      !/^(?!\.)(?!.*\.\.)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(
-        body.email,
-      )
+      (typeof body.email !== "string" ||
+        !/^(?!\.)(?!.*\.\.)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
+          .test(
+            body.email,
+          ))
     ) {
       throw new BadRequestError("邮箱格式不正确");
     }
+    if (body.bio !== undefined && typeof body.bio !== "string") {
+      throw new BadRequestError("bio 必须是字符串");
+    }
 
     const targetUserId = await resolveUserId(c.req.param("id")! as string);
-    const user = await adminUpdateUserProfile(targetUserId, body);
+    const user = await adminUpdateUserProfile(targetUserId, {
+      email: body.email as string | undefined,
+      bio: body.bio as string | undefined,
+    });
     return c.json({ data: user }, 200);
   },
 );
@@ -315,6 +325,7 @@ router.patch("/users/:id/ban", async (c) => {
     banned_until?: string | null;
     scope?: "platform" | "social";
   }>(c);
+  assertObjectBody(body);
   const user = await banUser(
     targetUserId,
     body.reason,
@@ -356,6 +367,7 @@ router.get("/users/:id/bans", async (c) => {
 /** 管理员注销用户；固定确认词降低误操作风险。 */
 router.delete("/users/:id", async (c) => {
   const body = await parseJsonBody<{ confirmation?: string }>(c);
+  assertObjectBody(body);
   if (body.confirmation !== "DELETE") {
     throw new ValidationError("请输入确认词 DELETE");
   }
@@ -393,7 +405,8 @@ router.post("/blacklist", async (c) => {
     reason?: string;
     expires_at?: string | null;
   }>(c);
-  if (!body.ip_or_cidr) {
+  assertObjectBody(body);
+  if (typeof body.ip_or_cidr !== "string" || !body.ip_or_cidr.trim()) {
     throw new ValidationError("缺少必填字段：ip_or_cidr");
   }
   const ban = await addIpBan(body, c.get("userId"));
@@ -408,8 +421,7 @@ router.delete(
   "/blacklist/:id",
   adminVersionMiddleware(async (c) => {
     const id = c.req.param("id")! as string;
-    const res = await listIpBans({ page: 1, perPage: 100 });
-    return res.data.find((b) => b.id === id)?.updated_at;
+    return (await getIpBanById(id))?.updated_at;
   }),
   async (c) => {
     const id = c.req.param("id")! as string;

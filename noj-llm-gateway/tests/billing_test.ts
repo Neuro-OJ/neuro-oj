@@ -57,4 +57,24 @@ Deno.test("billing: 上游负数 token 按 0 处理", () => {
   assertEquals(r.completionTokens, 0);
   assertEquals(r.billedPromptTokens, 0);
   assertEquals(r.billedTotalTokens, 0);
+  assertEquals(r.totalTokens, 0);
+});
+
+Deno.test("billing: 非数字/NaN 上游 usage 字段安全回退而不产出 NaN", () => {
+  const r = calcBilledUsage(
+    {
+      prompt_tokens: "bad" as unknown as number,
+      completion_tokens: Number.NaN,
+      total_tokens: {} as unknown as number,
+      prompt_tokens_details: { cached_tokens: Number.POSITIVE_INFINITY },
+    },
+    42,
+    7,
+  );
+  assertEquals(r.promptTokens, 42);
+  assertEquals(r.completionTokens, 7);
+  assertEquals(r.cachedPromptTokens, 0);
+  assertEquals(r.billedPromptTokens, 42);
+  assertEquals(r.billedTotalTokens, 49);
+  assertEquals(r.totalTokens, 49);
 });

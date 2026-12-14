@@ -29,7 +29,6 @@ import {
   featureForType,
   hasAcceptedSolution,
   publicationStatus,
-  resolveProblemId,
 } from "./community-post-common.ts";
 import {
   authorProjection,
@@ -162,10 +161,12 @@ export async function createPost(
       }
       throw new ValidationError("板块不存在或已归档");
     }
-    if (input.problem_id) {
-      const resolvedProblemId = await resolveProblemId(input.problem_id);
-      if (!resolvedProblemId) throw new ValidationError("题目不存在");
-      input.problem_id = resolvedProblemId;
+    if (
+      input.problem_id !== undefined && input.problem_id !== null &&
+      input.problem_id !== ""
+    ) {
+      // 数据库 CHECK 约束明确要求 discussion.problem_id IS NULL，前置拒绝避免 500 与跨域题号探测
+      throw new ValidationError("讨论帖不支持关联题目");
     }
   }
   // ── 公开赛保密写入门控（审计 VULN-02）──

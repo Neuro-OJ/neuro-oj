@@ -16,9 +16,14 @@
  */
 import { and, count, eq, inArray, ne } from "drizzle-orm";
 import type { UserActor } from "../../shared/access/actor.ts";
-import { loadDomainProblemProtection } from "../../modules/access/index.ts";
+import {
+  loadDomainProblemProtection,
+  loadWorkspace,
+} from "../../modules/access/index.ts";
 import { getDb } from "../../shared/db/connection.ts";
 import {
+  domainProblemBindings,
+  domains,
   knowledgeNodes,
   problemKnowledge,
   problems,
@@ -153,6 +158,7 @@ async function requireProblem(problemId: string) {
     title: row.title,
     domain_id: row.domain_id,
     owner_id: row.owner_id,
+    latest_version_id: row.latest_version_id,
   };
 }
 
@@ -248,24 +254,57 @@ function buildView(
 /**
  * 读取题目归类。
  *
+ * 强制校验：
+ * - 非编辑者/管理员必须对题目所属工作空间具备读权限（防止私有域题目存在性与知识点泄露）；
+ * - 非编辑者/管理员不可读取未发布草稿或已在所属域禁用的题目；
+ * - 比赛保密保护期内非编辑者/管理员返回 null（路由转 404）。
+ *
  * @param viewer 查看者；`userId` 为空表示未登录
- * @returns 题目不存在 → 404；保密保护期且无编辑权限 → null（路由转 404）
+ * @returns 题目不存在 → 404；无权访问/未发布/保护期 → null（路由转 404）
  */
 export async function readProblemKnowledge(
   problemId: string,
   viewer: KnowledgeViewer,
 ): Promise<ProblemKnowledgeView | null> {
   const row = await requireProblem(problemId);
-  // 保护期内只有编辑者（与平台管理员）能看到知识点（design.md 第 11 节）。
-  if (await isProtected(row)) {
-    const allowed = viewer.is_admin === true ||
-      (viewer.userId
-        ? await canEditProblem(row, {
-          kind: "user",
-          userId: viewer.userId,
-        } as UserActor)
-        : false);
-    if (!allowed) return null;
+  const canEdit = viewer.is_admin === true ||
+    (viewer.userId
+      ? await canEditProblem(row, {
+        kind: "user",
+        userId: viewer.userId,
+      } as UserActor)
+      : false);
+  if (!canEdit) {
+    // 1. 校验所属工作空间读权限（私有域非成员/游客不得探测题目存在性或知识点）
+    if (row.domain_id) {
+      const [domain] = await getDb().select({ slug: domains.slug })
+        .from(domains)
+        .where(eq(domains.id, row.domain_id))
+        .limit(1);
+      if (!domain) return null;
+      try {
+        await loadWorkspace(
+          domain.slug,
+          viewer.userId
+            ? ({ kind: "user", userId: viewer.userId } as UserActor)
+            : { kind: "guest" },
+        );
+      } catch {
+        return null;
+      }
+      // 2. 校验源域绑定未禁用
+      const [binding] = await getDb().select({
+        disabled_at: domainProblemBindings.disabled_at,
+      }).from(domainProblemBindings).where(and(
+        eq(domainProblemBindings.domain_id, row.domain_id),
+        eq(domainProblemBindings.problem_id, row.id),
+      )).limit(1);
+      if (binding?.disabled_at) return null;
+    }
+    // 3. 校验题目已发布（草稿不对非编辑者暴露）
+    if (!row.latest_version_id) return null;
+    // 4. 校验比赛保密保护期（design.md 第 11 节）
+    if (await isProtected(row)) return null;
   }
   const rows = (await loadMappingRows([problemId])).map(toEntry);
   return buildView(problemId, rows);

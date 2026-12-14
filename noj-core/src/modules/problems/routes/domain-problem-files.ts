@@ -17,12 +17,18 @@ import {
   listDraftOiFiles,
   loadOiDataFromDraft,
   loadOiFileFromDraft,
+  MAX_OI_FILE_COUNT,
+  MAX_OI_FILE_SIZE,
+  MAX_OI_TOTAL_SIZE,
 } from "../services/versioning/oi-draft.ts";
 import { validateOiDataPath } from "../services/oi-data.ts";
 import { parseOiArchive } from "../services/oi-archive.ts";
 import { MAX_SUPPORT_PACKAGE_SIZE } from "../services/support-package.ts";
 import type { ProblemDraftContent } from "../types/problem-content.ts";
-import { assertObjectBody } from "../../../shared/http/request.ts";
+import {
+  assertDeclaredBodyWithin,
+  assertObjectBody,
+} from "../../../shared/http/request.ts";
 
 /** 隐藏数据只供本域源题编辑者使用，引用域没有文件编辑或下载入口。 */
 export const domainProblemFilesRouter = new Hono<AuthEnv>();
@@ -106,6 +112,7 @@ domainProblemFilesRouter.post(`${prefix}/save`, async (c) => {
     throw new BadRequestError("草稿 revision 无效");
   }
   await enforceProblemImportRateLimit(c, actor.userId);
+  assertDeclaredBodyWithin(c, MAX_OI_TOTAL_SIZE + 8 * 1024 * 1024, "OI 数据");
   const form = await c.req.parseBody({ all: true });
   if (
     typeof form.metadata !== "string" || form.metadata.length > 4 * 1024 * 1024
@@ -176,9 +183,19 @@ domainProblemFilesRouter.post(`${prefix}/save`, async (c) => {
       : Array.isArray(form.data_files)
       ? form.data_files
       : [form.data_files];
+    if (files.length > MAX_OI_FILE_COUNT) {
+      throw new BadRequestError(
+        `单次上传数据文件数量超过上限（最多 ${MAX_OI_FILE_COUNT} 个）`,
+      );
+    }
+    let pendingBytes = 0;
     for (const [index, file] of files.entries()) {
-      if (!(file instanceof File) || file.size > 64 * 1024 * 1024) {
+      if (!(file instanceof File) || file.size > MAX_OI_FILE_SIZE) {
         throw new BadRequestError("数据文件超过 64 MiB 或格式非法");
+      }
+      pendingBytes += file.size;
+      if (pendingBytes > MAX_OI_TOTAL_SIZE) {
+        throw new BadRequestError("OI 数据总大小超过 512 MiB 上限");
       }
       const path = metadata.upload_paths?.[index] ?? file.name;
       validateOiDataPath(path);

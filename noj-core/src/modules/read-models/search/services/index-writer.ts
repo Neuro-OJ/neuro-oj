@@ -117,7 +117,7 @@ export async function buildProblemEntry(
            COALESCE((
              SELECT string_agg(t.name, ' ' ORDER BY t.name)
              FROM problem_tags pt JOIN tags t ON t.id = pt.tag_id
-             WHERE pt.problem_id = p.id
+             WHERE pt.problem_id = p.id AND t.kind = 'problem'
            ), '') AS tags
     FROM problems p
     LEFT JOIN domains source ON source.id = p.domain_id

@@ -87,8 +87,10 @@ let purifyPromise: Promise<typeof import('dompurify').default> | null = null;
  */
 interface DomNodeLike {
   nodeName: string;
+  attributes?: ArrayLike<{ name: string }>;
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
   remove(): void;
   replaceWith(node: unknown): void;
   ownerDocument: { createElement(tag: string): DomNodeLike } | null;
@@ -120,6 +122,25 @@ export async function sanitizeHtmlAsync(
     purify.removeHook('afterSanitizeAttributes');
     const applyImagePolicy = (raw: unknown): void => {
       const node = raw as DomNodeLike;
+      if (node.nodeName === 'INPUT') {
+        // 仅允许 Markdown 任务列表的只读 checkbox，禁止 <input type="image" src="..."> 绕过外链图片策略
+        if ((node.getAttribute('type') ?? '').toLowerCase() !== 'checkbox') {
+          node.remove();
+          return;
+        }
+        const checked = node.getAttribute('checked') !== null;
+        if (node.attributes) {
+          for (const attr of Array.from(node.attributes)) {
+            if (attr.name !== 'type' && attr.name !== 'disabled' && attr.name !== 'checked') {
+              node.removeAttribute(attr.name);
+            }
+          }
+        }
+        node.setAttribute('type', 'checkbox');
+        node.setAttribute('disabled', '');
+        if (checked) node.setAttribute('checked', '');
+        return;
+      }
       if (node.nodeName !== 'IMG') return;
       const decision = decideImage(
         node.getAttribute('src') ?? '',

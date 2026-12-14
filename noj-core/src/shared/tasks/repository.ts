@@ -308,19 +308,19 @@ export async function renewTaskLease(
   leaseDurationMs = TASK_DEFAULT_LEASE_MS,
   db: DbRoot = getDb(),
 ): Promise<string | null> {
-  const nowMs = await databaseNowMs(db);
-  const now = new Date(nowMs).toISOString();
-  const leaseExpiry = new Date(nowMs + leaseDurationMs).toISOString();
+  // 单次原子 UPDATE 推进租约，基于 PostgreSQL clock_timestamp() 计算，避免额外数据库往返拉大本地漂移
   const rows = await db.update(backgroundTasks).set({
-    lease_expiry: leaseExpiry,
-    updated_at: now,
+    lease_expiry:
+      sql`to_char((clock_timestamp() + (${leaseDurationMs}::bigint * interval '1 millisecond')) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+    updated_at:
+      sql`to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
   }).where(and(
     eq(backgroundTasks.id, taskId),
     eq(backgroundTasks.status, "leased"),
     eq(backgroundTasks.lease_token, token),
     sql`${backgroundTasks.lease_expiry}::timestamptz > clock_timestamp()`,
-  )).returning({ id: backgroundTasks.id });
-  return rows.length > 0 ? leaseExpiry : null;
+  )).returning({ lease_expiry: backgroundTasks.lease_expiry });
+  return rows[0]?.lease_expiry ?? null;
 }
 
 /**

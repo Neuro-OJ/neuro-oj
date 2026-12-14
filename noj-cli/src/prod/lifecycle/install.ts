@@ -351,7 +351,10 @@ export async function install(opts: InstallOptions): Promise<InstallResult> {
   let env: EnvValues = await readEnvValues(envFile);
   if (opts.nonInteractive !== true && (opts.isTty ?? Deno.stdin.isTerminal())) {
     if (wizardNeedsInteractiveInput(env)) {
-      await runConfigWizard(io, env, { isTty: true, envFile });
+      const wizard = await runConfigWizard(io, env, { isTty: true, envFile });
+      if (wizard.cancelled) {
+        throw new Error("已取消本次部署，正式配置未修改");
+      }
       env = await readEnvValues(envFile);
       steps.push({ name: "configure", paths: [envFile] });
     }

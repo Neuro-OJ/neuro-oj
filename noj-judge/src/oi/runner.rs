@@ -141,6 +141,13 @@ pub async fn evaluate_native(
     {
         Ok(bytes) => bytes,
         Err(diagnostics) => {
+            if progress.is_cancelled() {
+                return Ok(cancelled_oi_result(
+                    task,
+                    None,
+                    Some(started.elapsed().as_millis() as u64),
+                ));
+            }
             let mut result = super::OiEvaluation {
                 status: OiStatus::CompileError,
                 score: 0,
@@ -151,6 +158,13 @@ pub async fn evaluate_native(
             return Ok(result);
         }
     };
+    if progress.is_cancelled() {
+        return Ok(cancelled_oi_result(
+            task,
+            None,
+            Some(started.elapsed().as_millis() as u64),
+        ));
+    }
     let checker_extra_files = if checker_source.is_some() {
         selected_checker_runtime_files(runtime_config, &files)
     } else {
@@ -169,11 +183,27 @@ pub async fn evaluate_native(
         .await?
         {
             Ok(bytes) => Some(bytes),
-            Err(_) => return Ok(system_error_result(task, "OI checker 编译失败")),
+            Err(_) => {
+                if progress.is_cancelled() {
+                    return Ok(cancelled_oi_result(
+                        task,
+                        None,
+                        Some(started.elapsed().as_millis() as u64),
+                    ));
+                }
+                return Ok(system_error_result(task, "OI checker 编译失败"));
+            }
         }
     } else {
         None
     };
+    if progress.is_cancelled() {
+        return Ok(cancelled_oi_result(
+            task,
+            None,
+            Some(started.elapsed().as_millis() as u64),
+        ));
+    }
     let mut case_results = Vec::new();
     let order = crate::oi::subtask_execution_order(runtime_config)
         .map_err(|error| anyhow::anyhow!("OI 子任务依赖无效: {error}"))?;
@@ -265,12 +295,87 @@ pub async fn evaluate_native(
 
     let evaluation = score_submission(runtime_config, &case_results)
         .map_err(|error| anyhow::anyhow!("OI 结果计分失败: {error}"))?;
-    Ok(evaluation.to_judge_result(
-        &task.submission_id,
-        task.rejudge_seq,
-        Some(started.elapsed().as_millis() as u64),
-        None,
-    ))
+    let elapsed_ms = Some(started.elapsed().as_millis() as u64);
+    if progress.is_cancelled() || evaluation.status == OiStatus::Ignored {
+        return Ok(cancelled_oi_result(task, Some(&evaluation), elapsed_ms));
+    }
+    Ok(evaluation.to_judge_result(&task.submission_id, task.rejudge_seq, elapsed_ms, None))
+}
+
+/// 构造被取消的 OI 评测结果：统一标记为 cancelled + platform_error + 0 分，
+/// 同步修正 details.oi.verdict/score，避免残留 AC 或 CE。
+fn cancelled_oi_result(
+    task: &JudgeTask,
+    evaluation: Option<&crate::oi::OiEvaluation>,
+    elapsed_ms: Option<u64>,
+) -> JudgeResult {
+    let mut result = if let Some(eval) = evaluation {
+        let mut r = eval.to_judge_result(&task.submission_id, task.rejudge_seq, elapsed_ms, None);
+        r.score = 0;
+        r.details["oi_status"] = serde_json::json!(OiStatus::Ignored);
+        r.details["oi"]["verdict"] = serde_json::json!(OiStatus::Ignored);
+        r.details["oi"]["score"] = serde_json::json!(0);
+        r
+    } else {
+        let mut r = crate::oi::OiEvaluation {
+            status: OiStatus::Ignored,
+            score: 0,
+            subtasks: vec![],
+        }
+        .to_judge_result(&task.submission_id, task.rejudge_seq, elapsed_ms, None);
+        r.score = 0;
+        r
+    };
+    result.status = "cancelled".to_string();
+    result.output = "评测已取消".to_string();
+    result.result_kind = Some("platform_error".to_string());
+    result
+}
+
+/// OI 一次性容器 RAII 守卫：任务因看门狗超时、取消或 panic 被 drop 时异步强制清理容器，
+/// 防止 `sleep infinity` 容器滞留宿主机。
+struct OiContainerGuard {
+    docker: Docker,
+    id: Option<String>,
+    label: &'static str,
+}
+
+impl OiContainerGuard {
+    fn new(docker: &Docker, id: String, label: &'static str) -> Self {
+        Self {
+            docker: docker.clone(),
+            id: Some(id),
+            label,
+        }
+    }
+
+    fn id(&self) -> &str {
+        self.id.as_deref().unwrap_or("")
+    }
+
+    async fn destroy(mut self) {
+        if let Some(id) = self.id.take() {
+            if !remove_container_force(&self.docker, &id).await {
+                warn!(container_id = %id, "{}清理失败", self.label);
+            }
+        }
+    }
+}
+
+impl Drop for OiContainerGuard {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            let docker = self.docker.clone();
+            let label = self.label;
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    if !remove_container_force(&docker, &id).await {
+                        warn!(container_id = %id, "{}异常中止后强制清理失败", label);
+                    }
+                });
+            }
+        }
+    }
 }
 
 pub(crate) fn system_error_result(task: &JudgeTask, reason: &str) -> JudgeResult {
@@ -453,7 +558,12 @@ async fn compile_in_container(
     progress: &super::progress::ProgressReporter,
     failure_label: &str,
 ) -> Result<Result<Vec<u8>, String>> {
-    let container = create_container(docker, image, 512, cpu_limit, instance).await?;
+    let container = OiContainerGuard::new(
+        docker,
+        create_container(docker, image, 512, cpu_limit, instance).await?,
+        "OI 编译容器",
+    );
+    let container_id = container.id().to_string();
     let compile = async {
         // 将所有编译辅助文件与源码合并为单次 tar 注入，避免 N+1 次串行 docker exec。
         let mut batch: Vec<(&str, &[u8], u32)> = Vec::with_capacity(extra_files.len() + 1);
@@ -461,8 +571,9 @@ async fn compile_in_container(
             batch.push((path.as_str(), bytes.as_slice(), 0o644));
         }
         batch.push((source_name, source_bytes, 0o644));
-        inject_files_with_modes_to_container(docker, &container, &batch).await?;
-        let response = exec_without_stdin(docker, &container, compile_cmd, COMPILE_TIMEOUT).await?;
+        inject_files_with_modes_to_container(docker, &container_id, &batch).await?;
+        let response =
+            exec_without_stdin(docker, &container_id, compile_cmd, COMPILE_TIMEOUT).await?;
         if response.exit_code != 0 || response.output.output_limited {
             let mut diagnostics = response.output.stderr;
             diagnostics.extend(response.output.stdout);
@@ -471,7 +582,7 @@ async fn compile_in_container(
         // Docker archive API 不读取运行时 tmpfs；通过容器自己的挂载命名空间取回。
         let artifact = exec_without_stdin_with_output_limit(
             docker,
-            &container,
+            &container_id,
             vec!["cat".into(), output_path.into()],
             COMPILE_TIMEOUT,
             64 * 1024 * 1024,
@@ -488,9 +599,8 @@ async fn compile_in_container(
         result = compile => result,
         _ = progress.wait_cancelled() => Ok(Err("编译已取消".to_string())),
     };
-    if !remove_container_force(docker, &container).await {
-        warn!(container_id = %container, "{failure_label}清理失败");
-    }
+    let _ = failure_label;
+    container.destroy().await;
     result
 }
 
@@ -610,14 +720,19 @@ async fn run_case(
         .unwrap_or(config.memory_limit_mb)
         .clamp(1, 512);
 
-    let container_id = create_container(
+    let container = OiContainerGuard::new(
         docker,
-        trusted_image,
-        memory_limit_mb,
-        cpu_limit_millicores,
-        instance_id,
-    )
-    .await?;
+        create_container(
+            docker,
+            trusted_image,
+            memory_limit_mb,
+            cpu_limit_millicores,
+            instance_id,
+        )
+        .await?,
+        "OI 测试点容器",
+    );
+    let container_id = container.id().to_string();
     let execution = run_case_in_container(
         docker,
         &container_id,
@@ -634,9 +749,7 @@ async fn run_case(
         result=execution=>result,
         _=progress.wait_cancelled()=>Ok(CaseOutcome::Result(super::cancelled_case(case))),
     };
-    if !remove_container_force(docker, &container_id).await {
-        warn!(container_id = %container_id, "OI 测试点容器清理失败");
-    }
+    container.destroy().await;
     match result? {
         CaseOutcome::NeedsChecker { mut result, output } => {
             let Some(checker_executable) = checker_executable else {
@@ -710,7 +823,11 @@ async fn run_case_in_container(
     let mut file_output_limited = false;
     let mut file_output_error = false;
     let actual_output = if let Some((_, output_name)) = &file_io {
-        if execution.output.output_limited || execution.timed_out || execution.oom_killed {
+        if execution.output.output_limited
+            || execution.timed_out
+            || execution.oom_killed
+            || execution.exit_code != 0
+        {
             Vec::new()
         } else {
             let output = exec_without_stdin(
@@ -733,12 +850,12 @@ async fn run_case_in_container(
         OiStatus::TimeLimitExceeded
     } else if execution.oom_killed {
         OiStatus::MemoryLimitExceeded
-    } else if file_output_error {
-        // 文件输入题未生成约定的 `<filename>.out`，属于传统 OI 的格式错误；
-        // 用户程序本身以非零码退出才归为运行时错误。
-        OiStatus::FormatError
     } else if execution.exit_code != 0 {
         OiStatus::RuntimeError
+    } else if file_output_error {
+        // 仅当用户程序正常退出（exit_code == 0）却未生成约定的 `<filename>.out` 时，
+        // 归为传统 OI 的格式错误；非零退出（崩溃/异常）优先判定为运行时错误。
+        OiStatus::FormatError
     } else if if let Some(mode) = config.self_test.as_ref() {
         !mode.no_compare_inputs.contains(&case.input)
             && !check_self_test_output(expected, &actual_output)
@@ -823,14 +940,19 @@ async fn run_checker(
 ) -> Result<(OiStatus, Option<f64>)> {
     // checker 在与用户程序完全不同的一次性容器中运行。即使用户程序创建了
     // 后台进程，也无法修改 checker 的二进制、答案或用户输出文件。
-    let container_id = create_container(
+    let container = OiContainerGuard::new(
         docker,
-        trusted_image,
-        memory_limit_mb,
-        cpu_limit_millicores,
-        instance_id,
-    )
-    .await?;
+        create_container(
+            docker,
+            trusted_image,
+            memory_limit_mb,
+            cpu_limit_millicores,
+            instance_id,
+        )
+        .await?,
+        "testlib checker 容器",
+    );
+    let container_id = container.id().to_string();
     let result = async {
         // 先追加 checker 辅助文件，再追加已编译的 checker（0o700）与输入/答案/输出到同一个 tar 流：
         // 既保障运行期可读 checker_extra_files、防止辅助文件覆盖核心评测文件，
@@ -869,9 +991,7 @@ async fn run_checker(
         }
     }
     .await;
-    if !remove_container_force(docker, &container_id).await {
-        warn!(container_id = %container_id, "testlib checker 容器清理失败");
-    }
+    container.destroy().await;
     result
 }
 

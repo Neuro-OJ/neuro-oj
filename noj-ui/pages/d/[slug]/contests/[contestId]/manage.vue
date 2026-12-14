@@ -94,7 +94,7 @@ useSeoMeta({ title: '管理比赛' });
         <ul class="mt-4 space-y-2 text-sm">
           <li v-for="snapshot in snapshots?.data" :key="snapshot.id" class="flex items-center gap-2">
             <span
-              class="flex-1">V{{ snapshot.version }} · {{ new Date(snapshot.created_at).toLocaleString() }} · {{ snapshot.note || '首次发布' }}</span>
+              class="flex-1">V{{ snapshot.version }} · <NuxtTime :datetime="snapshot.created_at" locale="zh-CN" date-style="medium" time-style="short" /> · {{ snapshot.note || '首次发布' }}</span>
             <UButton size="xs" variant="outline" icon="i-lucide-download" :loading="exporting === snapshot.version"
               :disabled="exporting !== null" @click="exportCsv(snapshot.version)">导出 CSV</UButton>
           </li>

@@ -40,7 +40,9 @@ function safeMetadata(ctx: SearchPermissionContext) {
   const qualifiedRef = sql`${sourceSlug} || ':' || current_problem.number`;
   return sql`CASE
  WHEN entity_type='contest' THEN metadata-'problem_titles'-'problem_display_ids'
- WHEN entity_type='problem' THEN metadata || jsonb_build_object('contest_protected', ${
+ WHEN entity_type='problem' THEN (CASE WHEN ${
+    protectedProblem(ctx)
+  } THEN metadata - 'tags' ELSE metadata END) || jsonb_build_object('contest_protected', ${
     protectedProblem(ctx)
   }, 'reference',(
   SELECT jsonb_build_object(

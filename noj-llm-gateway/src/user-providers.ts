@@ -12,6 +12,7 @@ import type { Db } from "./db.ts";
 import { decryptSecret, encryptSecret } from "./crypto.ts";
 import { maskApiKey } from "./providers.ts";
 import {
+  buildChatUrl,
   fetchPinned,
   type PublicResolution,
   type ResolveFn,
@@ -271,7 +272,7 @@ export async function testUserProvider(
   let response: Response;
   try {
     response = await fetchPinned(
-      `${provider.base_url.replace(/\/+$/, "")}/chat/completions`,
+      buildChatUrl(provider.base_url),
       {
         method: "POST",
         headers: {

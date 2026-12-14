@@ -249,3 +249,44 @@ Deno.test('timelineReplay: Kaggle 加权四舍五入相同时按原始分刷新�
     ['alice', 2, 2501, '2026-01-01T00:03:00.000Z'],
   ]);
 });
+
+Deno.test('timelineReplay: Kaggle 同为 0 分时已提交者排在未提交者之前（NULLS LAST）', () => {
+  const timeline: ContestTimelineResponse = {
+    contest_id: 'c-kaggle-nulls-last',
+    type: 'kaggle',
+    start_time: '2026-01-01T00:00:00.000Z',
+    end_time: '2026-01-01T02:00:00.000Z',
+    penalty_minutes: 20,
+    total_events: 1,
+    truncated: false,
+    problems: [{ id: 'p1', label: 'A', title: 'A', kind: 'oi', max_score: 10000 }],
+    participants: [
+      { user_id: 'u1', username: 'alice' },
+      { user_id: 'u2', username: 'bob' },
+    ],
+    events: [
+      {
+        receipt_sequence: '1',
+        submission_id: 's1',
+        user_id: 'u1',
+        username: 'alice',
+        problem_id: 'p1',
+        problem_label: 'A',
+        received_at: '2026-01-01T00:05:00.000Z',
+        elapsed_ms: 300_000,
+        state: 'graded',
+        score: 0,
+        raw_score: 0,
+        accepted: false,
+        verdict: 'WA',
+        is_improvement: true,
+      },
+    ],
+  };
+
+  const rows = computeReplayStandings(timeline, 1);
+  assertEquals(rows.map((r) => [r.username, r.rank, r.last_improvement_at]), [
+    ['alice', 1, '2026-01-01T00:05:00.000Z'],
+    ['bob', 2, null],
+  ]);
+});

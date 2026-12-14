@@ -86,7 +86,10 @@ async function handleUnmarkFamiliar(nodeId: string) {
 /** 功能关闭：整块隐藏，不报错。 */
 const hidden = computed(() => knowledge.disabled.value);
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   const domain = slug.value;
   if (!domain) return;
   if (hidden.value) {
@@ -101,7 +104,9 @@ async function load() {
     mastery.value = null;
     recommendations.value = [];
     if (typeof knowledge.loadGraph === 'function') {
-      graph.value = await knowledge.loadGraph(false, domain).catch(() => null);
+      const loadedGraph = await knowledge.loadGraph(false, domain).catch(() => null);
+      if (seq !== loadSeq) return;
+      graph.value = loadedGraph;
     }
     return;
   }
@@ -116,19 +121,22 @@ async function load() {
       knowledge.loadRecommendations(domain, 5),
       graphPromise,
     ]);
-    if (knowledge.disabled.value) return;
+    if (seq !== loadSeq || knowledge.disabled.value) return;
     mastery.value = loadedMastery;
     recommendations.value = loadedRecommendations?.items ?? [];
     graph.value = loadedGraph;
   } catch (error) {
-    if (knowledge.disabled.value) return;
+    if (seq !== loadSeq || knowledge.disabled.value) return;
     failure.value = extractApiError(error).message;
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
 watch([() => slug.value, () => user.value?.id], () => {
+  if (import.meta.server) return;
   void load();
 }, { immediate: true });
 

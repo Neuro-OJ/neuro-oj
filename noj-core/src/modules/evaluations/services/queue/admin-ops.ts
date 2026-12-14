@@ -13,6 +13,8 @@ import { SELF_TEST_ID_PREFIX } from "../../types/self-tests.ts";
 import { DEFAULT_DOMAIN_ID } from "../../../../shared/workspace/types.ts";
 import { getPendingQueuePosition } from "./pending.ts";
 import type { SubmissionStatusResponse } from "./overview.ts";
+import { applyAttemptResult } from "../versioning/result-write.ts";
+import { runAttemptTerminalRevocationAfterCommit } from "../versioning/attempts.ts";
 
 /** 普通队列通知只发到提交的使用域；共享池健康信息另走平台治理接口。 */
 export function queueEventChannel(domainId: string) {
@@ -40,40 +42,66 @@ export async function publishQueueChange(submissionId: string) {
   }
 }
 
-/** 管理员移除尚未被评测机领取的排队任务（方案 Y：取消 queued 租约）。 */
+/** 管理员移除尚未被评测机领取的排队任务（方案 Y：取消 queued 租约并终结在途尝试）。 */
 export async function removePendingSubmission(id: string): Promise<void> {
   const db = getDb();
-  const [submission] = await db
-    .select({ id: submissions.id, status: submissions.status })
-    .from(submissions)
-    .where(eq(submissions.id, id))
-    .limit(1);
-  if (!submission) {
-    throw new NotFoundError("提交不存在");
-  }
-
   const nowIso = new Date().toISOString();
-  const cancelled = await db
-    .update(judgeTaskLeases)
-    .set({ status: "cancelled", finished_at: nowIso })
-    .where(
-      and(
-        eq(judgeTaskLeases.submission_id, id),
-        eq(judgeTaskLeases.status, "queued"),
-      ),
-    )
-    .returning({ id: judgeTaskLeases.id });
+  const cancelledAttemptId = await db.transaction(async (tx) => {
+    const [submission] = await tx
+      .select({
+        id: submissions.id,
+        status: submissions.status,
+        active_attempt_id: submissions.active_attempt_id,
+      })
+      .from(submissions)
+      .where(eq(submissions.id, id))
+      .limit(1);
+    if (!submission) {
+      throw new NotFoundError("提交不存在");
+    }
 
-  if (cancelled.length === 0) {
-    throw new NotFoundError("待处理队列中不存在该提交");
-  }
+    const cancelled = await tx
+      .update(judgeTaskLeases)
+      .set({ status: "cancelled", finished_at: nowIso })
+      .where(
+        and(
+          eq(judgeTaskLeases.submission_id, id),
+          eq(judgeTaskLeases.status, "queued"),
+        ),
+      )
+      .returning({ id: judgeTaskLeases.id });
 
-  if (submission.status === "judging") {
-    await db.update(submissions).set({
-      status: "error",
-      judge_finished_at: nowIso,
-    })
-      .where(and(eq(submissions.id, id), eq(submissions.status, "judging")));
+    if (cancelled.length === 0) {
+      throw new NotFoundError("待处理队列中不存在该提交");
+    }
+
+    if (submission.active_attempt_id) {
+      await applyAttemptResult(
+        {
+          attemptId: submission.active_attempt_id,
+          resultKind: "platform_error",
+          resultStatus: "ADMIN_REMOVED",
+          score: null,
+          accepted: false,
+          output: "管理员已从队列移除",
+        },
+        tx,
+      );
+      return submission.active_attempt_id;
+    }
+
+    if (submission.status === "judging" || submission.status === "pending") {
+      await tx.update(submissions).set({
+        status: "error",
+        judge_finished_at: nowIso,
+      })
+        .where(eq(submissions.id, id));
+    }
+    return null;
+  });
+
+  if (cancelledAttemptId) {
+    await runAttemptTerminalRevocationAfterCommit(cancelledAttemptId);
   }
 
   await logAudit(

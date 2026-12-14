@@ -60,13 +60,10 @@ export const Channels = {
  * fire-and-forget 模式：不 await 调用方，不抛出异常。
  * 发布失败仅记录日志，不阻塞评测等主流程。
  *
- * 当 EventBus 订阅者未就绪时跳过发布（消息投递到 Redis 但不保证接收方），
- * 丢失的事件由前端的轮询 fallback 补齐。
+ * 发布走主 Redis 命令连接，不依赖本地订阅者连接的 `subscriberReady` 状态，
+ * 避免单副本订阅重连期间漏发跨副本配置/鉴权缓存失效信号。
  */
 export function publishEvent(channel: string, message: string): void {
-  if (!subscriberReady) {
-    return;
-  }
   try {
     const redis = getRedis();
     if (redis.status !== "ready") {
@@ -435,6 +432,11 @@ export function initEventSubscriber(
       await startClose();
     })(),
   };
+}
+
+/** 返回当前进程 Redis Pub/Sub 订阅者是否已完成 PSUBSCRIBE。 */
+export function isEventSubscriberReady(): boolean {
+  return subscriberReady;
 }
 
 /**

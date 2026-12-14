@@ -208,10 +208,17 @@ export async function optionalAuthMiddleware(
       await next();
       return;
     }
-    applyAuthenticatedContext(c, payload, account);
+    if (
+      (payload.must_change_password === true ||
+        account.mustChangePassword === true) &&
+      !PASSWORD_CHANGE_WHITELIST.includes(c.req.path)
+    ) {
+      throw new ForbiddenError("请先修改密码", "PASSWORD_CHANGE_REQUIRED");
+    }
     if (banState) {
       assertNotPlatformBanned(banState);
     }
+    applyAuthenticatedContext(c, payload, account);
   } else {
     c.set("actor", guestActor());
     carrier[AUTH_RESOLVED_CACHE] = {
@@ -282,7 +289,8 @@ export async function authMiddleware(c: Context, next: Next): Promise<void> {
 
   // 强制改密拦截
   if (
-    payload.must_change_password === true &&
+    (payload.must_change_password === true ||
+      account.mustChangePassword === true) &&
     !PASSWORD_CHANGE_WHITELIST.includes(c.req.path)
   ) {
     throw new ForbiddenError("请先修改密码", "PASSWORD_CHANGE_REQUIRED");
@@ -317,15 +325,28 @@ export function getUserBanState(userId: string): Promise<UserBanState> {
         isNull(userBans.unbanned_at),
       ))
       .orderBy(desc(userBans.banned_at))
-      .limit(1);
+      .limit(10);
     if (rows.length === 0) {
       return { banned: false, reason: "", until: null, scope: null };
     }
+    const now = Date.now();
+    // 未过期的 platform 封禁优先级最高，防止后发的 social 封禁掩盖平台封禁。
+    const chosen = rows.find(
+      (r) =>
+        r.scope !== "social" &&
+        (!r.banned_until || Date.parse(r.banned_until) > now),
+    ) ??
+      rows.find(
+        (r) =>
+          r.scope === "social" &&
+          (!r.banned_until || Date.parse(r.banned_until) > now),
+      ) ??
+      rows[0]!;
     return {
       banned: true,
-      reason: rows[0].reason,
-      until: rows[0].banned_until,
-      scope: rows[0].scope === "social" ? "social" : "platform",
+      reason: chosen.reason,
+      until: chosen.banned_until,
+      scope: chosen.scope === "social" ? "social" : "platform",
     };
   });
 }

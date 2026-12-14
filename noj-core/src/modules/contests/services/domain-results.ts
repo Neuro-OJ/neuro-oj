@@ -98,6 +98,8 @@ export async function getDomainContestRanking(
     access.contest.type as ContestType,
     access.organizer,
     actorId ?? undefined,
+    undefined,
+    { registeredOverride: access.registered },
   );
   return {
     ...result,

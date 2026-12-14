@@ -247,13 +247,17 @@ export default defineEventHandler(async (event) => {
         response?: {
           status: number;
           _data: unknown;
-          headers?: Record<string, string>;
+          headers?: Headers | Record<string, string>;
         };
       };
       if (e.response) {
         setResponseStatus(event, e.response.status);
+        setHeader(event, 'cache-control', 'no-store, private');
         if (e.response.headers) {
-          for (const [name, value] of Object.entries(e.response.headers)) {
+          const headerEntries = e.response.headers instanceof Headers
+            ? e.response.headers.entries()
+            : Object.entries(e.response.headers);
+          for (const [name, value] of headerEntries) {
             if (FORWARDABLE_HEADERS.has(name.toLowerCase())) {
               setHeader(event, name, value);
             }

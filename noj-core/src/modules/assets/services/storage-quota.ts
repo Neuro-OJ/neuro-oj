@@ -35,6 +35,18 @@ function ownedReferences(domainId: string) {
     UNION SELECT artifact_storage_url FROM submissions WHERE domain_id=${domainId} AND artifact_storage_url IS NOT NULL`;
 }
 
+/** 判断指定域自身是否仍持有对某存储对象的业务引用（排除其他域对同内容寻址对象的引用）。 */
+export async function domainReferencesStorageUrl(
+  domainId: string,
+  storageUrl: string,
+): Promise<boolean> {
+  const references = ownedReferences(domainId);
+  const rows = await getDb().execute(
+    sql`SELECT 1 AS hit FROM (${references}) r WHERE r.storage_url = ${storageUrl} LIMIT 1`,
+  );
+  return unwrapRows<{ hit: number }>(rows as never).length > 0;
+}
+
 /** 已登记大小的存量源对象纳入所属域；目标域共享绑定没有字节复制或额外计量。 */
 async function initializeOwnedObjects(domainId: string, tx: DbTx) {
   const references = ownedReferences(domainId);
@@ -382,6 +394,47 @@ export async function releaseDomainStorageUpload(
     executor,
     (tx) => releaseDomainStorageUploadTx(domainId, id, tx),
   );
+}
+
+/**
+ * 物理对象仍被其他域引用时，仅释放已不再引用该对象（且无在途预约）的域计费记录，
+ * 避免本地内容寻址存储下跨域删除或上传补偿后配额永久虚高。
+ */
+export async function releaseUnreferencedDomainStorageObjects(
+  storageUrl: string,
+  tx: DbTx,
+) {
+  const rows = await tx.select().from(domainStorageObjects).where(
+    eq(domainStorageObjects.storage_url, storageUrl),
+  ).orderBy(domainStorageObjects.domain_id);
+  for (const row of rows) {
+    const references = ownedReferences(row.domain_id);
+    const refCheck = await tx.execute(
+      sql`SELECT 1 AS hit FROM (${references}) r WHERE r.storage_url = ${storageUrl} LIMIT 1`,
+    );
+    if (unwrapRows<{ hit: number }>(refCheck as never).length > 0) continue;
+    const activeUpload = await tx.execute(
+      sql`SELECT 1 AS hit FROM domain_storage_uploads
+      WHERE domain_id = ${row.domain_id} AND state = 'reserved' AND storage_url = ${storageUrl}
+      LIMIT 1`,
+    );
+    if (unwrapRows<{ hit: number }>(activeUpload as never).length > 0) continue;
+    const quota = await lockQuota(row.domain_id, tx);
+    const deleted = await tx.delete(domainStorageObjects).where(
+      and(
+        eq(domainStorageObjects.domain_id, row.domain_id),
+        eq(domainStorageObjects.storage_url, storageUrl),
+      ),
+    ).returning();
+    if (deleted.length) {
+      await updateCounter(
+        row.domain_id,
+        tx,
+        quota.used - row.byte_size,
+        quota.reserved,
+      );
+    }
+  }
 }
 
 /** 引用守卫确认物理删除后，由存储模块在同一事务释放各所属域实际占用。 */

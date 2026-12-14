@@ -95,7 +95,8 @@ function quotaTarget(item: DomainLlmQuota) {
     item.scope_type === 'problem' ? item.scope_id : undefined,
   ];
   const username = members.data.value?.data.find((member) => member.user_id === userId)?.username;
-  const reference = problemChoices.data.value?.items.find((p) => p.reference.problem_id === problemId)?.reference.display_ref;
+  const reference = problemChoices.data.value?.items.find((p) => p.reference.problem_id === problemId)?.reference
+    .display_ref;
   return [userId ? username ?? `用户 ${userId}` : null, problemId ? reference ?? `题目 ${problemId}` : null]
     .filter(Boolean).join(' × ');
 }
@@ -107,8 +108,9 @@ const referenceQuotas = computed(() =>
   data.value?.quotas.filter((item) => item.scope_type !== 'domain' && !item.scope_id) ?? []
 );
 
-function limit(value: string) {
-  return value.trim() ? Number(value) : null;
+function limit(value: string | number | null | undefined) {
+  const text = String(value ?? '').trim();
+  return text ? Number(text) : null;
 }
 
 function editQuota(value: DomainLlmQuota) {
@@ -208,7 +210,8 @@ useSeoMeta({ title: 'LLM 额度管理 - 域设置' });
 <template>
   <WorkspaceSettingsShell>
     <div v-if="can('llm:manage')" class="space-y-6">
-      <AdminPageHeader title="LLM 额度管理" description="按全域、成员或题目配置每日/每月调用次数、Token 与费用上限。" icon="i-lucide-sliders-horizontal">
+      <AdminPageHeader title="LLM 额度管理" description="按全域、成员或题目配置每日/每月调用次数、Token 与费用上限。"
+        icon="i-lucide-sliders-horizontal">
         <template #actions>
           <div class="flex items-center gap-2">
             <UButton :to="workspacePath(slug!, 'settings/llm')" variant="outline" icon="i-lucide-bot">
@@ -312,16 +315,23 @@ useSeoMeta({ title: 'LLM 额度管理 - 域设置' });
           <UAlert v-if="members.error.value" color="error" :title="extractApiError(members.error.value).message" />
           <UButton variant="ghost" size="xs" :disabled="memberPage <= 1" @click="memberPage--">上一页成员</UButton>
           <span class="text-xs tabular-nums">成员第 {{ memberPage }} 页</span>
-          <UButton variant="ghost" size="xs" :disabled="(members.data.value?.data.length ?? 0) < 100" @click="memberPage++">下一页成员</UButton>
+          <UButton variant="ghost" size="xs" :disabled="(members.data.value?.data.length ?? 0) < 100"
+            @click="memberPage++">下一页成员</UButton>
         </div>
 
-        <form v-if="needsProblem" class="mt-3 flex flex-wrap items-center gap-2" @submit.prevent="problemKeyword = problemSearch.trim()">
-          <UAlert v-if="problemChoices.error.value" color="error" :title="extractApiError(problemChoices.error.value).message" />
-          <UInput v-model="problemSearch" placeholder="搜索题号或标题" size="xs" aria-label="搜索配额题目" class="w-48" />
+        <form v-if="needsProblem" class="mt-3 flex flex-wrap items-center gap-2"
+          @submit.prevent="problemKeyword = problemSearch.trim()">
+          <UAlert v-if="problemChoices.error.value" color="error"
+            :title="extractApiError(problemChoices.error.value).message" />
+          <UInput v-model="problemSearch" placeholder="搜索题号或标题" size="xs" aria-label="搜索配额题目"
+            class="w-48" />
           <UButton type="submit" variant="outline" size="xs">搜索题目</UButton>
-          <UButton type="button" variant="ghost" size="xs" :disabled="problemPage <= 1" @click="problemPage--">上一页</UButton>
+          <UButton type="button" variant="ghost" size="xs" :disabled="problemPage <= 1"
+            @click="problemPage--">上一页</UButton>
           <span class="text-xs tabular-nums">第 {{ problemPage }} 页</span>
-          <UButton type="button" variant="ghost" size="xs" :disabled="problemPage * 30 >= (problemChoices.data.value?.total ?? 0)" @click="problemPage++">下一页</UButton>
+          <UButton type="button" variant="ghost" size="xs"
+            :disabled="problemPage * 30 >= (problemChoices.data.value?.total ?? 0)"
+            @click="problemPage++">下一页</UButton>
         </form>
 
         <div class="mt-4 rounded border border-border bg-bg-sunken p-3 text-xs text-text-muted space-y-1">
@@ -362,7 +372,8 @@ useSeoMeta({ title: 'LLM 额度管理 - 域设置' });
           <p class="mt-2 text-xs text-text-muted">
             以下参考值尚未绑定用户或题目，不限制实际调用。点击按钮选择目标保存后生效。
           </p>
-          <div v-for="item in referenceQuotas" :key="item.id" class="mt-2 flex items-center justify-between gap-3 border-t border-border/50 pt-2">
+          <div v-for="item in referenceQuotas" :key="item.id"
+            class="mt-2 flex items-center justify-between gap-3 border-t border-border/50 pt-2">
             <span class="text-xs text-text-secondary">
               {{ quotaTarget(item) }} · {{ item.window_type === 'day' ? '每日' : '每月' }}：
               {{ item.max_calls ?? '不限' }} 次 / {{ item.max_tokens ?? '不限' }} Token / {{ item.max_cost ?? '不限' }} 费用

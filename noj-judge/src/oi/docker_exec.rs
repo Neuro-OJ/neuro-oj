@@ -19,7 +19,17 @@ const EXEC_CREATE_TIMEOUT: Duration = Duration::from_secs(10);
 const EXEC_START_TIMEOUT: Duration = Duration::from_secs(10);
 const EXEC_INSPECT_TIMEOUT: Duration = Duration::from_secs(5);
 const EXEC_INSPECT_ATTEMPTS: usize = 50;
-const INPUT_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// 选手程序提前退出/崩溃时关闭 stdin 管道属于正常现象，不应将整次评测判为 SE。
+fn is_peer_closed_stdin_error(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::BrokenPipe
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::UnexpectedEof
+    )
+}
 
 type OutputStream = Pin<Box<dyn Stream<Item = Result<LogOutput, bollard::errors::Error>> + Send>>;
 
@@ -171,42 +181,45 @@ pub(super) async fn exec_with_stdin(
         StartExecResults::Attached { output, input } => (output, input),
         StartExecResults::Detached => bail!("OI 运行 exec 意外进入 detached 模式"),
     };
-    let output_task = tokio::spawn(collect_output(output));
-    let write_result = timeout(INPUT_WRITE_TIMEOUT, async {
-        input_writer
-            .write_all(input)
-            .await
-            .context("写入 OI 测试输入失败")?;
-        input_writer
-            .shutdown()
-            .await
-            .context("关闭 OI 测试输入失败")?;
+    let mut output_task = tokio::spawn(collect_output(output));
+    let write_future = async {
+        if let Err(err) = input_writer.write_all(input).await {
+            if !is_peer_closed_stdin_error(&err) {
+                return Err(err).context("写入 OI 测试输入失败");
+            }
+        }
+        if let Err(err) = input_writer.shutdown().await {
+            if !is_peer_closed_stdin_error(&err) {
+                return Err(err).context("关闭 OI 测试输入失败");
+            }
+        }
         Ok::<(), anyhow::Error>(())
+    };
+    let combined = timeout(limit, async {
+        tokio::pin!(write_future);
+        tokio::select! {
+            output_res = &mut output_task => {
+                // 输出达到上限（OLE）或进程已退出关闭输出流时立即返回，不等待大输入 stdin 写阻塞直至超时误判 TLE
+                let captured = output_res.context("读取 OI 程序输出任务失败")??;
+                Ok::<CapturedOutput, anyhow::Error>(captured)
+            }
+            write_res = &mut write_future => {
+                write_res?;
+                let captured = (&mut output_task)
+                    .await
+                    .context("读取 OI 程序输出任务失败")??;
+                Ok::<CapturedOutput, anyhow::Error>(captured)
+            }
+        }
     })
     .await;
-    if let Ok(Err(error)) = write_result {
-        let _ = docker.kill_container(container_id, None).await;
-        output_task.abort();
-        return Err(error);
-    }
-    if write_result.is_err() {
-        let _ = docker.kill_container(container_id, None).await;
-        output_task.abort();
-        return Ok(RunOutcome {
-            output: CapturedOutput {
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-                output_limited: false,
-            },
-            exit_code: -1,
-            oom_killed: false,
-            timed_out: true,
-        });
-    }
-
-    let mut output_task = output_task;
-    let captured = match timeout(limit, &mut output_task).await {
-        Ok(joined) => joined.context("读取 OI 程序输出任务失败")??,
+    let captured = match combined {
+        Ok(Ok(captured)) => captured,
+        Ok(Err(error)) => {
+            let _ = docker.kill_container(container_id, None).await;
+            output_task.abort();
+            return Err(error);
+        }
         Err(_) => {
             let _ = docker.kill_container(container_id, None).await;
             output_task.abort();

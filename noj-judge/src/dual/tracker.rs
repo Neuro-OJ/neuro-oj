@@ -24,21 +24,25 @@ pub enum WaitingSide {
     Solution,
 }
 
-/// 单次 in-flight 调用的超时信息。
-#[derive(Debug, Clone)]
-struct InFlightEntry {
-    deadline: Instant,
-    waiting: WaitingSide,
-}
-
 /// Solution log 单帧数据上限（64 KiB）与整次评测累计上限（1 MiB）。
 pub const MAX_SOLUTION_LOG_FRAME_BYTES: usize = 64 * 1024;
 pub const MAX_SOLUTION_LOG_TOTAL_BYTES: usize = 1024 * 1024;
+/// Solution 同时在途 capability 请求上限，防止不可信容器用海量唯一 ID 撑爆宿主机内存。
+pub const MAX_INFLIGHT_CAPABILITIES: usize = 256;
+
+/// 安全计算超时截止时刻，避免极端 `timeout_ms`（如 u64::MAX）导致 `Instant` 加法溢出 panic。
+fn checked_deadline(now: Instant, timeout_ms: u64) -> Instant {
+    now.checked_add(Duration::from_millis(timeout_ms))
+        .unwrap_or_else(|| now + Duration::from_secs(86_400 * 365))
+}
 
 /// 调用级超时追踪器。
 #[derive(Debug)]
 pub struct InFlightTracker {
-    inflight: HashMap<String, InFlightEntry>,
+    /// Evaluator → Solution（call 帧，等待方为 Evaluator）
+    eval_inflight: HashMap<String, Instant>,
+    /// Solution → Evaluator（capability 帧，等待方为 Solution）
+    sol_inflight: HashMap<String, Instant>,
     cap_timeouts: HashMap<String, u64>,
     default_call_timeout_ms: u64,
     /// judge 侧硬上限：evaluator 帧里的 timeout_ms 不能超过它（0 表示不限制）。
@@ -61,7 +65,8 @@ impl InFlightTracker {
     /// 用任意大的 `timeout_ms` 绕过硬上限把评测挂住。
     pub fn new(default_call_timeout_ms: u64, max_call_timeout_ms: u64) -> Self {
         Self {
-            inflight: HashMap::new(),
+            eval_inflight: HashMap::new(),
+            sol_inflight: HashMap::new(),
             cap_timeouts: HashMap::new(),
             default_call_timeout_ms,
             max_call_timeout_ms,
@@ -74,9 +79,7 @@ impl InFlightTracker {
 
     /// 是否仍有 evaluator 等待 solution 的调用。
     fn has_evaluator_waiting(&self) -> bool {
-        self.inflight
-            .values()
-            .any(|e| e.waiting == WaitingSide::Evaluator)
+        !self.eval_inflight.is_empty()
     }
 
     /// evaluator 调用全部结束时关闭当前忙碌区间。
@@ -131,13 +134,8 @@ impl InFlightTracker {
         if self.busy_since.is_none() {
             self.busy_since = Some(now);
         }
-        self.inflight.insert(
-            id.clone(),
-            InFlightEntry {
-                deadline: now + Duration::from_millis(timeout_ms),
-                waiting: WaitingSide::Evaluator,
-            },
-        );
+        self.eval_inflight
+            .insert(id.clone(), checked_deadline(now, timeout_ms));
         Some((id, timeout_ms))
     }
 
@@ -162,8 +160,16 @@ impl InFlightTracker {
     }
 
     /// 处理 solution 的 capability 帧：查映射→默认，登记 deadline，返回 (id, 生效超时)。
+    ///
+    /// 与 evaluator→solution 的 `call` 命名空间完全隔离，且限制同时在途数量与重复 ID，
+    /// 防止不可信 Solution 伪造/劫持 call 超时或制造宿主机 OOM。
     pub fn on_capability_frame(&mut self, frame: &Value, now: Instant) -> Option<(String, u64)> {
         let id = frame.get("id").and_then(Value::as_str)?.to_string();
+        if self.sol_inflight.contains_key(&id)
+            || self.sol_inflight.len() >= MAX_INFLIGHT_CAPABILITIES
+        {
+            return None;
+        }
         let name = frame.get("name").and_then(Value::as_str).unwrap_or("");
         // 注册时已按硬上限截断；缺省回退默认值同样截断（默认值可能来自题目帧或配置）。
         let timeout_ms = self.cap_timeout(
@@ -172,37 +178,47 @@ impl InFlightTracker {
                 .copied()
                 .unwrap_or(self.default_call_timeout_ms),
         );
-        self.inflight.insert(
-            id.clone(),
-            InFlightEntry {
-                deadline: now + Duration::from_millis(timeout_ms),
-                waiting: WaitingSide::Solution,
-            },
-        );
+        self.sol_inflight
+            .insert(id.clone(), checked_deadline(now, timeout_ms));
         Some((id, timeout_ms))
     }
 
-    /// 响应帧按 id 判定：命中（尚在 in-flight）→ 移除并返回 true（转发）；否则 false（丢弃）。
-    pub fn resolve_response(&mut self, id: &str, now: Instant) -> bool {
-        let hit = self.inflight.remove(id).is_some();
-        if hit {
-            self.close_busy_if_idle(now);
+    /// 响应帧按方向与 id 判定：仅命中对应等待方向的在途调用才移除并返回 true（转发）；否则 false（丢弃）。
+    pub fn resolve_response(&mut self, expected_side: WaitingSide, id: &str, now: Instant) -> bool {
+        match expected_side {
+            WaitingSide::Evaluator => {
+                let hit = self.eval_inflight.remove(id).is_some();
+                if hit {
+                    self.close_busy_if_idle(now);
+                }
+                hit
+            }
+            WaitingSide::Solution => self.sol_inflight.remove(id).is_some(),
         }
-        hit
     }
 
     /// 摘除所有已超时调用，返回 (id, 等待方向) 列表。
     pub fn expire_now(&mut self, now: Instant) -> Vec<(String, WaitingSide)> {
-        let expired: Vec<(String, InFlightEntry)> = self
-            .inflight
+        let expired_eval: Vec<String> = self
+            .eval_inflight
             .iter()
-            .filter(|(_, e)| e.deadline <= now)
-            .map(|(id, e)| (id.clone(), e.clone()))
+            .filter(|(_, &deadline)| deadline <= now)
+            .map(|(id, _)| id.clone())
             .collect();
-        let mut out = Vec::with_capacity(expired.len());
-        for (id, e) in expired {
-            self.inflight.remove(&id);
-            out.push((id, e.waiting));
+        let expired_sol: Vec<String> = self
+            .sol_inflight
+            .iter()
+            .filter(|(_, &deadline)| deadline <= now)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let mut out = Vec::with_capacity(expired_eval.len() + expired_sol.len());
+        for id in expired_eval {
+            self.eval_inflight.remove(&id);
+            out.push((id, WaitingSide::Evaluator));
+        }
+        for id in expired_sol {
+            self.sol_inflight.remove(&id);
+            out.push((id, WaitingSide::Solution));
         }
         if !out.is_empty() {
             self.close_busy_if_idle(now);
@@ -230,7 +246,11 @@ impl InFlightTracker {
 
     /// 当前最早 deadline（无 in-flight 返回 None）。
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.inflight.values().map(|e| e.deadline).min()
+        self.eval_inflight
+            .values()
+            .chain(self.sol_inflight.values())
+            .copied()
+            .min()
     }
 }
 
@@ -238,7 +258,7 @@ impl InFlightTracker {
 impl InFlightTracker {
     /// 是否有 in-flight 调用（生产路径通过 `next_deadline` 判断）。
     pub fn is_empty(&self) -> bool {
-        self.inflight.is_empty()
+        self.eval_inflight.is_empty() && self.sol_inflight.is_empty()
     }
 }
 
@@ -330,9 +350,9 @@ mod tests {
         let now = Instant::now();
         let mut t = InFlightTracker::new(2000, 0);
         t.on_call_frame(&call_frame("r1", None), now).unwrap();
-        assert!(t.resolve_response("r1", Instant::now()));
+        assert!(t.resolve_response(WaitingSide::Evaluator, "r1", Instant::now()));
         assert!(
-            !t.resolve_response("r1", Instant::now()),
+            !t.resolve_response(WaitingSide::Evaluator, "r1", Instant::now()),
             "已移除，二次命中应为 false"
         );
     }
@@ -340,7 +360,8 @@ mod tests {
     #[test]
     fn test_resolve_response_unknown_false() {
         let mut t = InFlightTracker::new(2000, 0);
-        assert!(!t.resolve_response("ghost", Instant::now()));
+        assert!(!t.resolve_response(WaitingSide::Evaluator, "ghost", Instant::now()));
+        assert!(!t.resolve_response(WaitingSide::Solution, "ghost", Instant::now()));
     }
 
     #[test]
@@ -444,7 +465,7 @@ mod tests {
         assert_eq!(e1.len(), 1);
         assert_eq!(e1[0].0, "c1");
         // c2 仍可正常命中
-        assert!(t.resolve_response("c2", Instant::now()));
+        assert!(t.resolve_response(WaitingSide::Evaluator, "c2", Instant::now()));
     }
 
     // ── Solution 忙碌时长 ──
@@ -464,10 +485,10 @@ mod tests {
         let base = Instant::now();
         let mut t = InFlightTracker::new(5000, 0);
         t.on_call_frame(&call_frame("c1", None), base);
-        assert!(t.resolve_response("c1", base + ms(30)));
+        assert!(t.resolve_response(WaitingSide::Evaluator, "c1", base + ms(30)));
         // 两次调用之间 evaluator 自身耗时（如调用 LLM）不计入
         t.on_call_frame(&call_frame("c2", None), base + ms(1000));
-        assert!(t.resolve_response("c2", base + ms(1020)));
+        assert!(t.resolve_response(WaitingSide::Evaluator, "c2", base + ms(1020)));
         assert_eq!(t.solution_time_ms(base + ms(9000)), Some(50));
     }
 
@@ -477,8 +498,8 @@ mod tests {
         let mut t = InFlightTracker::new(5000, 0);
         t.on_call_frame(&call_frame("c1", None), base);
         t.on_call_frame(&call_frame("c2", None), base + ms(10));
-        assert!(t.resolve_response("c1", base + ms(40)));
-        assert!(t.resolve_response("c2", base + ms(60)));
+        assert!(t.resolve_response(WaitingSide::Evaluator, "c1", base + ms(40)));
+        assert!(t.resolve_response(WaitingSide::Evaluator, "c2", base + ms(60)));
         assert_eq!(t.solution_time_ms(base + ms(100)), Some(60));
     }
 
@@ -500,7 +521,50 @@ mod tests {
         let mut t = InFlightTracker::new(5000, 0);
         let f = json!({"type": "capability", "id": "cap-1", "name": "ping", "args": []});
         t.on_capability_frame(&f, base);
-        assert!(t.resolve_response("cap-1", base + ms(50)));
+        assert!(t.resolve_response(WaitingSide::Solution, "cap-1", base + ms(50)));
         assert_eq!(t.solution_time_ms(base + ms(100)), None);
+    }
+
+    #[test]
+    fn test_capability_cannot_hijack_call_or_spoof_response_or_exceed_cap() {
+        let base = Instant::now();
+        let mut t = InFlightTracker::new(2000, 0);
+        t.on_call_frame(&call_frame("c1", Some(100)), base).unwrap();
+
+        // Solution 使用与活跃 call 相同的 id 发送 capability：不得覆盖 Evaluator 等待方
+        let cap = json!({"type": "capability", "id": "c1", "name": "x"});
+        assert!(t.on_capability_frame(&cap, base).is_some());
+        // Solution 发送 result(id="fake") 不得命中自己发出的 capability
+        let cap_fake = json!({"type": "capability", "id": "fake", "name": "x"});
+        assert!(t.on_capability_frame(&cap_fake, base).is_some());
+        assert!(
+            !t.resolve_response(WaitingSide::Evaluator, "fake", base + ms(10)),
+            "Solution 不得用自己的 capability 伪造 call 响应"
+        );
+        // Evaluator 响应 capability 命中 Solution 侧，不影响 Evaluator 等待 c1
+        assert!(t.resolve_response(WaitingSide::Solution, "c1", base + ms(20)));
+        // c1 在 100ms 时仍作为 Evaluator 等待方触发超时
+        let expired = t.expire_now(base + ms(100));
+        assert!(expired
+            .iter()
+            .any(|(id, side)| id == "c1" && *side == WaitingSide::Evaluator));
+        assert_eq!(t.solution_time_ms(base + ms(200)), Some(100));
+
+        // 超过在途 capability 上限时拒绝登记，防止宿主机 OOM
+        let mut t2 = InFlightTracker::new(2000, 0);
+        for i in 0..MAX_INFLIGHT_CAPABILITIES {
+            let f = json!({"type": "capability", "id": format!("cap-{i}"), "name": "x"});
+            assert!(t2.on_capability_frame(&f, base).is_some());
+        }
+        let overflow = json!({"type": "capability", "id": "cap-overflow", "name": "x"});
+        assert!(t2.on_capability_frame(&overflow, base).is_none());
+    }
+
+    #[test]
+    fn test_extreme_timeout_ms_does_not_panic() {
+        let base = Instant::now();
+        let mut t = InFlightTracker::new(2000, 0);
+        let f = json!({"type": "call", "id": "huge", "timeout_ms": u64::MAX});
+        assert!(t.on_call_frame(&f, base).is_some());
     }
 }

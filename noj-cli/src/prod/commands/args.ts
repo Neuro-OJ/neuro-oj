@@ -136,6 +136,10 @@ export function positionals(args: string[]): string[] {
       if (!arg.includes("=") && valueTaking.has(arg)) i++;
       continue;
     }
+    // 短选项（如 `-f`）不作为位置参数，避免 `noj-cli logs core -f` 把 `-f` 当成服务名
+    if (arg.startsWith("-") && arg !== "-") {
+      continue;
+    }
     out.push(arg);
   }
   return out;

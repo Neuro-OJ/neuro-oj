@@ -146,6 +146,7 @@ const editName = ref('');
 const editSlug = ref('');
 const editDesc = ref('');
 const editStatus = ref<Exclude<JudgeNodeStatus, 'pending'>>('active');
+const editStatusTouched = ref(false);
 const editMaxConcurrent = ref<string>('');
 const editDraining = ref(false);
 const editPools = ref<OfficialJudgeImagePool[]>(['oi-native', 'ai']);
@@ -161,6 +162,7 @@ function openManageDrawer(node: JudgeNodeView) {
   editSlug.value = node.slug;
   editDesc.value = node.description;
   editStatus.value = node.status === 'pending' ? 'active' : node.status;
+  editStatusTouched.value = false;
   editMaxConcurrent.value = node.runtime_overrides.max_concurrent != null
     ? String(node.runtime_overrides.max_concurrent)
     : '';
@@ -182,14 +184,20 @@ async function handleSaveNode() {
   }
   savingNode.value = true;
   try {
-    const parsedMax = editMaxConcurrent.value.trim() ? Number(editMaxConcurrent.value) : undefined;
+    const maxRaw = String(editMaxConcurrent.value ?? '').trim();
+    const parsedMax = maxRaw ? Number(maxRaw) : null;
+    if (parsedMax !== null && (!Number.isInteger(parsedMax) || parsedMax < 1)) {
+      toast.error('远程并发上限须为大于等于 1 的整数');
+      return;
+    }
+    const statusChanged = editStatusTouched.value && editStatus.value !== activeNode.value.status;
     await api.patch(`/api/v1/domains/${slug.value}/judge-nodes/${activeNode.value.id}`, {
       name: editName.value.trim(),
       slug: trimmedEditSlug,
       description: editDesc.value.trim(),
-      status: editStatus.value,
+      ...(statusChanged ? { status: editStatus.value } : {}),
       runtime_overrides: {
-        ...(parsedMax && Number.isFinite(parsedMax) ? { max_concurrent: parsedMax } : {}),
+        max_concurrent: parsedMax,
         enabled_pools: editPools.value,
         draining: editDraining.value,
       },
@@ -348,7 +356,8 @@ useSeoMeta({ title: '评测机管理 - 域设置' });
             <div class="text-xs text-text-muted mt-0.5">可用资源池：{{ inv.allowed_pools.join('、') }}</div>
           </div>
           <div class="flex gap-2">
-            <UButton size="xs" color="primary" :disabled="!context.writable.value" @click="handleAcceptInvitation(inv.id)">
+            <UButton size="xs" color="primary" :disabled="!context.writable.value"
+              @click="handleAcceptInvitation(inv.id)">
               同意接入本域
             </UButton>
             <UButton
@@ -372,7 +381,8 @@ useSeoMeta({ title: '评测机管理 - 域设置' });
             <p
               class="text-xs text-text-muted mt-0.5">决定本域提交优先分配给本域专属/共用评测机，还是回退平台兜底评测机。</p>
           </div>
-          <UButton size="sm" color="primary" :loading="savingPolicy" :disabled="!context.writable.value" @click="savePolicy">
+          <UButton size="sm" color="primary" :loading="savingPolicy" :disabled="!context.writable.value"
+            @click="savePolicy">
             保存策略
           </UButton>
         </div>
@@ -631,7 +641,8 @@ useSeoMeta({ title: '评测机管理 - 域设置' });
           <div class="flex flex-col gap-1.5">
             <label class="text-xs font-medium text-text">评测机标识（slug）</label>
             <UInput v-model="createSlug" placeholder="留空自动生成，如 oi-runner-01" />
-            <span class="text-11px text-text-muted">仅限 2–40 位 ASCII 字母、数字、.、_、-，队列将展示为 slug @ {{ slug }}</span>
+            <span
+              class="text-11px text-text-muted">仅限 2–40 位 ASCII 字母、数字、.、_、-，队列将展示为 slug @ {{ slug }}</span>
           </div>
           <div class="flex flex-col gap-1.5">
             <label class="text-xs font-medium text-text">备注说明</label>
@@ -739,6 +750,7 @@ useSeoMeta({ title: '评测机管理 - 域设置' });
                 { label: 'disabled（停用）', value: 'disabled' },
                 { label: 'revoked（吊销凭据）', value: 'revoked' },
               ]"
+              @update:model-value="editStatusTouched = true"
             />
           </div>
           <div class="flex flex-col gap-1">
