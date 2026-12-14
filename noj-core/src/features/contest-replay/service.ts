@@ -148,7 +148,7 @@ async function defaultLoadDataset(
         state, raw_score, accepted, verdict,
         count(*) OVER()::int AS total_events
       FROM combined
-      ORDER BY receipt_sequence ASC, id ASC
+      ORDER BY combined.receipt_sequence ASC, combined.id ASC
       LIMIT ${limit}
     `),
   ]);
