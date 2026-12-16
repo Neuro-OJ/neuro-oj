@@ -207,6 +207,7 @@
   body {
     background-color: var(--c-bg-page);
     color: var(--c-text);
+    color-scheme: inherit;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -242,6 +243,11 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* 让 body 显式继承 html[data-theme] 的 color-scheme，避免 Nuxt UI 默认浅色覆盖原生日期/滚动条控件 */
+html[data-theme] body {
+  color-scheme: inherit;
 }
 
 /* ---- Nuxt UI v4 语义变量映射（暗色默认 + 低眩光柔光浅色） ---- */
