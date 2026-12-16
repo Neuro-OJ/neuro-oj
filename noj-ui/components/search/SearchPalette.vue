@@ -26,7 +26,7 @@
               autocomplete="off"
               spellcheck="false"
             />
-            <kbd class="hidden sm:inline-block px-2 py-1 text-xs bg-gray-100 border border-border rounded">ESC</kbd>
+            <kbd class="hidden sm:inline-block px-2 py-1 text-xs bg-bg-sunken border border-border rounded text-text-secondary">ESC</kbd>
           </div>
 
           <div v-if="state.loading" class="px-4 py-8 text-center text-text-muted text-sm">

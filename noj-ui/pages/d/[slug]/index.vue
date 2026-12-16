@@ -18,6 +18,7 @@ const CLIENT_HOME_CACHE_TTL_MS = 3_000;
 let clientHomeCache: HomeViewCacheEntry | null = null;
 </script>
 <script setup lang="ts">
+import { watch } from 'vue';
 import { workspacePath } from '~/utils/domain/workspace/workspace';
 import { useToast } from '~/composables/useToast';
 import type { AnnouncementSummary } from '~/composables/useAnnouncements';
@@ -92,6 +93,14 @@ const sectionError = (name: keyof HomeViewSections) => view.value?.sections[name
 const announcements = computed(() => (section<{ data: AnnouncementSummary[] }>('announcements')?.data ?? undefined));
 const dashboard = computed(() => section<{ data: EducationDashboardData }>('dashboard'));
 const activity = computed(() => section<HomeActivity>('activity'));
+const liveActivity = ref<HomeActivity | undefined>(undefined);
+watch(
+  () => [slug?.value ?? domain.value?.slug, user.value?.id],
+  () => {
+    liveActivity.value = undefined;
+  },
+);
+const effectiveActivity = computed(() => liveActivity.value ?? activity.value);
 const problems = computed(() => section<{ items: DomainProblemSummary[] }>('problems'));
 const contests = computed(() => section<{ data: DomainContest[] }>('contests'));
 const trainings = computed(() => section<{ items: HomeTrainingItem[] }>('trainings'));
@@ -124,12 +133,12 @@ useSeoMeta({ title: () => domain.value?.name ?? 'Neuro OJ' });
         </div>
       </section>
 
-      <!-- 实时评测遥测带（真实 BFF 数据驱动） -->
+      <!-- 实时评测遥测带（与下方实时评测动态共享刷新状态） -->
       <HomeActivityTelemetry
-        v-if="activity?.data"
-        :today="activity.data.today"
-        :total="activity.data.total"
-        :recent="activity.data.recent"
+        v-if="effectiveActivity?.data"
+        :today="effectiveActivity.data.today"
+        :total="effectiveActivity.data.total"
+        :recent="effectiveActivity.data.recent"
       />
 
       <!-- 加入空间引导条（非成员且非仅邀请，排除默认主域） -->
@@ -181,7 +190,8 @@ useSeoMeta({ title: () => domain.value?.name ?? 'Neuro OJ' });
             :initial-data="problems"
             :initial-error="sectionError('problems')"
           />
-          <HomeLatestSubmissions class="flex-1" :domain-slug="domain.slug" :initial-data="activity" />
+          <HomeLatestSubmissions class="flex-1" :domain-slug="domain.slug" :initial-data="activity"
+            @update:activity="liveActivity = $event" />
         </div>
         <div class="flex min-w-0 flex-col gap-4 [&>*:last-child]:flex-1">
           <HomeAbilityCard v-if="isLoggedIn" :domain-slug="domain.slug" />

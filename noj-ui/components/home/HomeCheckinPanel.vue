@@ -115,10 +115,10 @@ onMounted(() => {
 <template>
   <div
     class="flex h-full w-full flex-col justify-center border-t border-border bg-bg-sunken/40 lg:border-t-0 lg:border-l">
-    <div class="flex items-center justify-center gap-1.5 px-4 pt-2 font-mono text-[11px] leading-tight text-text-muted">
+    <div class="flex items-center justify-center gap-1.5 px-4 pt-2 font-mono text-xs leading-tight text-text-muted">
       <span>{{ todayDateStr }}</span>
       <ClientOnly>
-        <span class="tabular-nums font-mono text-text-secondary text-[11px]">· {{ todayTimeStr }}</span>
+        <span class="tabular-nums font-mono text-text-secondary text-xs">· {{ todayTimeStr }}</span>
       </ClientOnly>
     </div>
     <CheckinCard

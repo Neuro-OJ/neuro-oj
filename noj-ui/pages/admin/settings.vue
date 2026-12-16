@@ -398,7 +398,7 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
       v-if="emailStatus"
       class="flex flex-col gap-2 p-3.5 rounded border text-xs leading-relaxed"
       :class="emailStatus.configured
-        ? 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
+        ? 'bg-verdict-accepted-bg border-signal/25 text-success-text'
         : 'bg-warning-bg border-warning-border text-warning-text'"
     >
       <div class="flex items-start gap-2">
@@ -519,8 +519,8 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
               <span
                 class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold shrink-0"
                 :class="{
-                  'bg-sky-50 text-sky-700 border border-sky-200': s.source === 'db',
-                  'bg-gray-100 text-text-secondary border border-gray-200': s.source !== 'db',
+                  'bg-primary-bg text-primary border border-primary/25': s.source === 'db',
+                  'bg-bg-sunken text-text-secondary border border-border': s.source !== 'db',
                 }"
               >
                 {{ s.source === 'db' ? 'DB' : s.source === 'env' ? 'env' : '默认' }}
@@ -642,8 +642,8 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
                   <span
                     class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold"
                     :class="{
-                      'bg-sky-50 text-sky-700 border border-sky-200': s.source === 'db',
-                      'bg-gray-100 text-text-secondary border border-gray-200': s.source !== 'db',
+                      'bg-primary-bg text-primary border border-primary/25': s.source === 'db',
+                      'bg-bg-sunken text-text-secondary border border-border': s.source !== 'db',
                     }"
                   >
                     {{ s.source === 'db' ? 'DB' : s.source === 'env' ? 'env' : '默认' }}

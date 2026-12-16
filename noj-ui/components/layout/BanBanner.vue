@@ -35,10 +35,10 @@ async function handleLogout() {
 <template>
   <div
     v-if="type === 'ip'"
-    class="sticky top-(--header-h) z-40 w-full bg-amber-50 border-b border-amber-200 px-4 py-3 shadow-sm"
+    class="sticky top-(--header-h) z-40 w-full bg-warning-bg border-b border-warning-border px-4 py-3 shadow-sm"
   >
     <div class="max-w-4xl mx-auto flex items-center justify-between gap-4">
-      <div class="flex items-center gap-2 text-amber-800 text-sm">
+      <div class="flex items-center gap-2 text-warning-text text-sm">
         <span
           class="font-semibold flex items-center gap-1"><UIcon name="i-lucide-triangle-alert" class="size-4" />IP 限制访问</span>
         <span class="text-warning-text">·</span>
@@ -54,10 +54,10 @@ async function handleLogout() {
 
   <div
     v-if="type === 'user'"
-    class="sticky top-(--header-h) z-40 w-full bg-red-50 border-b border-red-200 px-4 py-3 shadow-sm"
+    class="sticky top-(--header-h) z-40 w-full bg-verdict-wrong-bg border-b border-error-text/25 px-4 py-3 shadow-sm"
   >
     <div class="max-w-4xl mx-auto flex items-center justify-between gap-4">
-      <div class="flex items-center gap-2 text-red-800 text-sm">
+      <div class="flex items-center gap-2 text-error-text text-sm">
         <span
           class="font-semibold flex items-center gap-1"><UIcon name="i-lucide-ban" class="size-4" />账号被封禁</span>
         <span class="text-error-text">·</span>

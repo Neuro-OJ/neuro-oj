@@ -198,7 +198,7 @@
 /* ---- 全局工作台底座与原生表面换肤 ---- */
 @layer base {
   html {
-    font-size: 14px;
+    font-size: 16px;
     font-family: var(--font-sans);
     scrollbar-gutter: stable;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -402,8 +402,8 @@ html[data-theme="light"],
 
 .prose-neuro pre code {
   font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.6;
   padding: 0;
   background: transparent;
   color: #e4e4e7;
@@ -430,7 +430,7 @@ html[data-theme="light"],
   border-collapse: collapse;
   margin: 0.8em 0;
   width: 100%;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.6;
   display: block;
   overflow-x: auto;

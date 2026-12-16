@@ -14,7 +14,7 @@ useSeoMeta({ title: '公告' });
 </script>
 <template>
   <div class="mx-auto max-w-[900px] space-y-5">
-    <h1 class="border-b border-border pb-3 text-[18px] font-semibold leading-tight tracking-[-0.02em] text-text">公告</h1>
+    <h1 class="border-b border-border pb-3 text-xl font-semibold leading-tight tracking-[-0.02em] text-text">公告</h1>
     <AsyncContent
       :status="error ? 'error' : status === 'pending' && !data ? 'loading' : data?.data.length ? 'data' : 'empty'"
       :error="error ? extractApiError(error).message : undefined" empty-text="暂无公告" @retry="refresh()">

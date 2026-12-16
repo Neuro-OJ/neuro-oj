@@ -203,10 +203,10 @@ async function confirmDelete(tag: TagResponse) {
           <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-primary-bg hover:text-text" title="编辑" aria-label="编辑" @click="openEdit(row as unknown as TagResponse)">
             <UIcon name="i-lucide-pencil" class="size-3.5" />
           </UButton>
-          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300" title="合并到其他标签" aria-label="合并" @click="openMerge(row as unknown as TagResponse)">
+          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-primary-bg hover:text-primary hover:border-primary/35" title="合并到其他标签" aria-label="合并" @click="openMerge(row as unknown as TagResponse)">
             <UIcon name="i-lucide-git-merge" class="size-3.5" />
           </UButton>
-          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-red-50 hover:text-error-text hover:border-error-text/30" title="删除" aria-label="删除" @click="confirmDelete(row as unknown as TagResponse)">
+          <UButton color="neutral" variant="outline" class="flex w-9 h-9 border-border text-text-secondary hover:bg-verdict-wrong-bg hover:text-error-text hover:border-error-text/30" title="删除" aria-label="删除" @click="confirmDelete(row as unknown as TagResponse)">
             <UIcon name="i-lucide-trash-2" class="size-3.5" />
           </UButton>
         </div>

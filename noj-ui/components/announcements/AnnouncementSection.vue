@@ -19,8 +19,8 @@ const contentStatus = computed(() =>
 <template>
   <section v-if="error || status === 'pending' || items.length" class="card-elevated overflow-hidden"
     aria-label="公告">
-    <div class="flex min-h-[38px] items-center justify-between gap-3 border-b border-border bg-bg-sunken/50 px-4 py-2">
-      <h2 class="text-[13px] font-semibold text-text">公告</h2>
+    <div class="flex min-h-[42px] items-center justify-between gap-3 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="text-sm font-semibold text-text">公告</h2>
       <NuxtLink :to="api.href()" class="text-xs text-primary no-underline hover:underline">全部 →</NuxtLink>
     </div>
     <AsyncContent :status="contentStatus"
@@ -28,7 +28,7 @@ const contentStatus = computed(() =>
       <ul class="divide-y divide-border-subtle">
         <li v-for="item in items" :key="item.id">
           <NuxtLink :to="api.href(item.public_id || item.id)"
-            class="flex items-start gap-2 px-4 py-2.5 text-[13px] no-underline transition-colors hover:bg-bg-sunken/60 hover:text-primary">
+            class="flex items-start gap-2 px-4 py-2.5 text-sm no-underline transition-colors hover:bg-bg-sunken/60 hover:text-primary">
             <UBadge color="neutral" variant="subtle" size="sm"
               class="shrink-0">{{ item.domain_id ? '本域' : '实例' }}</UBadge>
             <UBadge v-if="item.is_pinned" color="primary" variant="subtle" size="sm" class="shrink-0">置顶</UBadge>

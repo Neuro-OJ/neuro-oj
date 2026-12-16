@@ -82,7 +82,7 @@ function formatDateTime(value?: string | null): string {
 <template>
   <main class="mx-auto w-full max-w-3xl px-6 py-10">
     <!-- 标题在所有状态下都渲染：加载/未找到时页面不应该是“无标题”的 -->
-    <h1 class="border-b border-border pb-3 text-[18px] font-semibold leading-tight tracking-[-0.02em] text-text">通知详情</h1>
+    <h1 class="border-b border-border pb-3 text-xl font-semibold leading-tight tracking-[-0.02em] text-text">通知详情</h1>
 
     <div v-if="loading" class="mt-6 py-12 text-center text-text-secondary">加载中…</div>
     <p v-else-if="error" class="mt-6 py-12 text-center text-text-secondary">{{ error }}</p>

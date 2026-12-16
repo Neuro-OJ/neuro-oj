@@ -25,8 +25,8 @@ const statusLabel: Record<ReportStatus, string> = {
 }
 const statusClass: Record<ReportStatus, string> = {
   pending: "bg-yellow-100 text-yellow-800",
-  resolved: "bg-green-50 text-green-700",
-  dismissed: "bg-gray-100 text-text-secondary",
+  resolved: 'bg-verdict-accepted-bg text-success-text',
+  dismissed: 'bg-bg-sunken text-text-secondary',
 }
 
 function targetHref(): string {

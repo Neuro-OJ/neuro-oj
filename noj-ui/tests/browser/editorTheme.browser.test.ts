@@ -134,9 +134,9 @@ for (const width of [1440, 390]) {
           const toggle = page.getByRole('button', { name: theme === 'dark' ? '切换到暗色' : '切换到亮色' });
           if (await toggle.count()) await toggle.click();
           const panel = prose.locator('xpath=ancestor::div[contains(@class,"overflow-y-auto")][1]');
-          const expectedBackground = theme === 'dark' ? 'rgb(17, 17, 17)' : 'rgb(255, 255, 255)';
+          const expectedBackground = theme === 'dark' ? 'rgb(17, 17, 21)' : 'rgb(252, 252, 253)';
           await expect(panel).toHaveCSS('background-color', expectedBackground);
-          const expectedText = theme === 'dark' ? 'rgb(237, 237, 237)' : 'rgb(23, 23, 23)';
+          const expectedText = theme === 'dark' ? 'rgb(244, 244, 246)' : 'rgb(20, 20, 23)';
           await expect(prose.locator('p').first()).toHaveCSS('color', expectedText);
           for (
             const selector of [

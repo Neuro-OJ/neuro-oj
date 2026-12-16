@@ -446,7 +446,7 @@ useSeoMeta({ title: () => task.data.value?.data.title ?? '作业' });
                 <span class="truncate">返回班级<span v-if="classroomName"> · {{ classroomName }}</span></span>
               </NuxtLink>
               <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <h1 class="break-words text-[20px] font-semibold leading-tight tracking-[-0.025em] text-text">{{ task.data.value.data.title }}</h1>
+                <h1 class="break-words text-[1.375rem] font-semibold leading-tight tracking-[-0.025em] text-text">{{ task.data.value.data.title }}</h1>
                 <UBadge :color="phaseColor" variant="subtle" size="sm">{{ phase }}</UBadge>
               </div>
               <p class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-text-secondary">

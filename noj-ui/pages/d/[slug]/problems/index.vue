@@ -85,7 +85,7 @@ useSeoMeta({ title: '题库' });
       </template>
       <div class="card-elevated overflow-x-auto">
         <UTable :columns="columns" :data="rows"
-          :ui="{tr:'group transition-colors hover:bg-bg-sunken/60', td:'h-10 px-3 py-0 text-[13px]'}">
+          :ui="{tr:'group transition-colors hover:bg-bg-sunken/60', td:'h-11 px-3.5 py-0 text-sm'}">
           <template #reference-cell="{row}">
             <NuxtLink :to="workspaceProblemPath(slug!,row.original.reference.display_ref)"
               class="whitespace-nowrap font-mono text-xs text-text-muted no-underline transition-colors hover:text-primary">{{ row.original.reference.display_ref }}</NuxtLink>
@@ -96,9 +96,9 @@ useSeoMeta({ title: '题库' });
               <NuxtLink :to="workspaceProblemPath(slug!,row.original.reference.display_ref)"
                 class="truncate font-medium text-text no-underline transition-colors hover:text-primary">{{ row.original.title }}</NuxtLink>
               <span
-                class="shrink-0 rounded-[4px] bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px] leading-none text-text-muted">{{ {oi:'OI',ai:'AI',objective:'客观'}[row.original.kind] }}<template v-if="row.original.judge_backend">·{{ row.original.judge_backend }}</template></span>
+                class="shrink-0 rounded-[4px] bg-bg-sunken px-1.5 py-0.5 font-mono text-xs leading-none text-text-muted">{{ {oi:'OI',ai:'AI',objective:'客观'}[row.original.kind] }}<template v-if="row.original.judge_backend">·{{ row.original.judge_backend }}</template></span>
               <span v-if="row.original.contest_protection?.length"
-                class="inline-flex shrink-0 items-center gap-0.5 rounded-[4px] bg-verdict-partial-bg px-1.5 py-0.5 text-[11px] leading-none font-medium text-verdict-partial"
+                class="inline-flex shrink-0 items-center gap-0.5 rounded-[4px] bg-verdict-partial-bg px-1.5 py-0.5 text-xs leading-none font-medium text-verdict-partial"
                 title="比赛赛题 · 受保护"><UIcon name="i-lucide-lock-keyhole" class="size-3" />赛题</span>
               <span v-if="user && row.original.best_score != null"
                 class="font-mono text-[11px] font-medium text-verdict-accepted sm:hidden">{{ (row.original.best_score / 100).toFixed(2) }}</span>
@@ -109,15 +109,15 @@ useSeoMeta({ title: '题库' });
           <template #tags-cell="{row}">
             <div class="flex max-w-64 items-center gap-1.5 overflow-hidden">
               <button v-for="label in (row.original.tags ?? []).slice(0, 3)" :key="label.id" type="button"
-                class="shrink-0 rounded-[4px] bg-bg-sunken px-1.5 py-0.5 text-[11px] leading-4 text-text-secondary transition-colors hover:bg-primary-bg hover:text-primary"
+                class="shrink-0 rounded-[4px] bg-bg-sunken px-2 py-0.5 text-xs leading-4 text-text-secondary transition-colors hover:bg-primary-bg hover:text-primary"
                 @click="controls.setFilter('tag',label.id)">{{ label.name }}</button>
               <span
                 v-if="(row.original.tags?.length ?? 0) > 3"
-                class="shrink-0 font-mono text-[11px] text-text-muted"
+                class="shrink-0 font-mono text-xs text-text-muted"
                 :title="(row.original.tags ?? []).slice(3).map((t) => t.name).join('、')"
               >+{{ row.original.tags!.length - 3 }}</span>
               <span v-if="row.original.has_hidden_algorithm_tags"
-                class="ml-1 inline-flex shrink-0 items-center gap-1 text-[11px] text-text-muted">
+                class="ml-1 inline-flex shrink-0 items-center gap-1 text-xs text-text-muted">
                 <UIcon name="i-lucide-lock" class="size-3 opacity-75" />通过后显示
               </span>
               <span v-else-if="!row.original.tags?.length" class="text-text-muted">—</span>

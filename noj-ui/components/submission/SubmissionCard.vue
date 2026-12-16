@@ -2,17 +2,17 @@
   <!-- Dense Workbench：一条提交 = 一行：编号 · 题目 · 结论 · 用时/内存 · 时间 -->
   <NuxtLink
     :to="domainSlug ? workspacePath(domainSlug, `submissions/${submission.public_id || submission.id}`) : publicUrl('submission', submission.public_id || submission.id)"
-    class="group grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-[13px] no-underline transition-colors hover:bg-bg-sunken/60 sm:grid-cols-[72px_minmax(0,1fr)_auto_152px_68px]"
+    class="group grid grid-cols-[84px_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2.5 text-sm no-underline transition-colors hover:bg-bg-sunken/60 sm:grid-cols-[84px_minmax(0,1fr)_auto_168px_78px]"
   >
     <span
-      class="truncate font-mono text-[11px] text-text-muted">#{{ submission.public_id || submission.id.slice(0, 8) }}</span>
+      class="truncate font-mono text-xs text-text-muted">#{{ submission.public_id || submission.id.slice(0, 8) }}</span>
     <span class="truncate text-text group-hover:text-primary">{{ submission.problem.title }}</span>
     <SubmissionStatusBadge
       :status="submission.status"
       :result="submission.result"
       :queue-position="submission.queue_position"
     />
-    <span class="hidden items-center justify-end gap-px font-mono text-[11px] tabular-nums sm:flex">
+    <span class="hidden items-center justify-end gap-px font-mono text-xs tabular-nums sm:flex">
       <template v-if="submission.result">
         <template v-if="hasRuntimeConfig">
           <span
@@ -33,7 +33,7 @@
         class="text-primary"><LiveElapsed :start-time="submission.judge_started_at ?? submission.created_at" /></span>
     </span>
     <span
-      class="hidden text-right font-mono text-[11px] tabular-nums text-text-muted sm:block">{{ formatTime(submission.created_at) }}</span>
+      class="hidden text-right font-mono text-xs tabular-nums text-text-muted sm:block">{{ formatTime(submission.created_at) }}</span>
   </NuxtLink>
 </template>
 

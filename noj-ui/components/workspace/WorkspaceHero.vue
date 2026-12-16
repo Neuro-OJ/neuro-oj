@@ -13,10 +13,10 @@ const activeSlug = computed(() => props.slug || navSlug.value);
     data-testid="workspace-hero"
   >
     <div class="min-w-0 max-w-3xl">
-      <h1 class="text-[20px] font-semibold tracking-[-0.025em] text-text">
+      <h1 class="text-[1.375rem] font-semibold tracking-[-0.025em] text-text">
         {{ title || 'Neuro OJ' }}
       </h1>
-      <p class="mt-1 truncate text-[13px] text-text-secondary">
+      <p class="mt-1 truncate text-sm text-text-secondary">
         {{ description || '面向 AI 领域认证与竞赛的在线评测平台。' }}
       </p>
     </div>

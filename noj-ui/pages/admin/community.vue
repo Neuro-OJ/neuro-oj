@@ -453,7 +453,7 @@ await load()
     </AdminPageHeader>
 
     <!-- 未保存更改标识（明确提示 + 保存/放弃） -->
-    <div v-if="hasUnsaved" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 bg-amber-50 border border-amber-200 rounded-lg">
+    <div v-if="hasUnsaved" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 bg-warning-bg border border-warning-border rounded-lg">
       <UIcon name="i-lucide-triangle-alert" class="size-4 text-warning-text shrink-0" />
       <span class="text-sm font-medium text-amber-800">有未保存的更改</span>
       <div class="ml-auto flex items-center gap-2">
@@ -474,7 +474,7 @@ await load()
     <section class="rounded-lg border border-border bg-bg-panel p-5 shadow-card">
       <div class="flex items-center gap-2"><UIcon name="i-lucide-shield-check" class="size-4.5" /><h2 class="font-semibold">独立开关</h2></div>
       <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <div v-for="item in BOOLEAN_SETTINGS" :key="item.settingKey" class="flex items-center justify-between gap-3 rounded border p-3" :class="isBooleanDirty(item.configKey) ? 'border-amber-400 bg-amber-50/40' : 'border-border'">
+        <div v-for="item in BOOLEAN_SETTINGS" :key="item.settingKey" class="flex items-center justify-between gap-3 rounded border p-3" :class="isBooleanDirty(item.configKey) ? 'border-warning-border bg-warning-bg' : 'border-border'">
           <div>
             <p class="text-sm font-medium">{{ item.label }}</p>
             <p v-if="item.hint" class="mt-0.5 text-xs text-text-muted">{{ item.hint }}</p>
@@ -492,7 +492,7 @@ await load()
         </div>
       </div>
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
-        <div v-for="item in NUMBER_SETTINGS" :key="item.settingKey" class="rounded border p-3" :class="isNumberDirty(item.configKey) ? 'border-amber-400 bg-amber-50/40' : 'border-border'">
+        <div v-for="item in NUMBER_SETTINGS" :key="item.settingKey" class="rounded border p-3" :class="isNumberDirty(item.configKey) ? 'border-warning-border bg-warning-bg' : 'border-border'">
           <p class="text-sm font-medium">{{ item.label }}</p>
           <div class="mt-2 flex items-center gap-2">
             <input

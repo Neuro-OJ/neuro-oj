@@ -23,8 +23,8 @@ export default defineAppConfig({
         root: 'relative overflow-auto',
         base: 'min-w-full',
         thead: 'bg-bg-sunken/70 border-b border-border',
-        th: 'h-9 px-3 py-0 text-left text-xs font-medium text-text-muted whitespace-nowrap',
-        td: 'h-10 px-3 py-0 text-[13px] text-text whitespace-nowrap',
+        th: 'h-10 px-3.5 py-0 text-left text-xs font-medium text-text-muted whitespace-nowrap',
+        td: 'h-11 px-3.5 py-0 text-sm text-text whitespace-nowrap',
         tr: 'transition-colors duration-150 data-[selected=true]:bg-primary-bg',
         separator: 'bg-border-subtle',
         empty: 'py-10 text-center text-sm text-text-muted',
@@ -55,7 +55,7 @@ export default defineAppConfig({
       slots: { content: 'rounded-xl shadow-modal ring-0 bg-bg-panel' },
     },
     dropdownMenu: {
-      slots: { content: 'rounded-lg shadow-dropdown ring-0 bg-bg-elevated', item: 'text-[13px]' },
+      slots: { content: 'rounded-lg shadow-dropdown ring-0 bg-bg-elevated', item: 'text-sm' },
     },
   },
 });

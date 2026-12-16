@@ -399,8 +399,8 @@ onMounted(() => {
   <div :class="embedded ? 'w-full space-y-3' : 'mx-auto w-full max-w-4xl space-y-3 px-6 py-8'">
     <header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3">
       <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 class="text-[18px] font-semibold leading-tight tracking-[-0.02em] text-text">社区</h1>
-        <p class="text-xs text-text-muted">在题解、讨论和动态中一起成长。</p>
+        <h1 class="text-xl font-semibold leading-tight tracking-[-0.02em] text-text">社区</h1>
+        <p class="text-sm text-text-muted">在题解、讨论和动态中一起成长。</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <UButton color="neutral" variant="outline" size="xs" v-if="config?.enabled && isLoggedIn" :to="scope.href('notifications')" icon="i-lucide-bell">本域通知</UButton>
@@ -431,13 +431,13 @@ onMounted(() => {
           type="button"
           role="tab"
           :aria-selected="activeType === t"
-          class="flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] transition-colors hover:text-text"
+          class="flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors hover:text-text"
           :class="activeType === t ? 'border-primary font-medium text-text' : 'border-transparent text-text-secondary'"
           @click="changeType(t)"
         >
-          <UIcon :name="t === 'discussion' ? 'i-lucide-message-square' : t === 'solution' ? 'i-lucide-lightbulb' : 'i-lucide-pen-line'" class="size-3.5 shrink-0 opacity-80" />
+          <UIcon :name="t === 'discussion' ? 'i-lucide-message-square' : t === 'solution' ? 'i-lucide-lightbulb' : 'i-lucide-pen-line'" class="size-4 shrink-0 opacity-80" />
           {{ typeLabel[t] }}
-          <span v-if="counts && counts[t] > 0" class="rounded-[4px] bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-text-secondary">{{ counts[t] }}</span>
+          <span v-if="counts && counts[t] > 0" class="rounded-[4px] bg-bg-sunken px-1.5 py-0.5 font-mono text-xs leading-none tabular-nums text-text-secondary">{{ counts[t] }}</span>
         </button>
       </div>
 
@@ -469,7 +469,7 @@ onMounted(() => {
         </div>
         <USelect v-if="activeType === 'discussion' && boards" v-model="boardId" :items="boards.map((b) => ({ label: b.name, value: b.id }))" class="mb-3 w-full" placeholder="选择板块" />
         <p v-if="boardError" class="mb-3 text-xs text-error-text">{{ boardError }}</p>
-        <p v-if="config?.under_review" class="mb-3 rounded border border-yellow-200 bg-yellow-50 px-3 py-2 text-xs text-yellow-800">
+        <p v-if="config?.under_review" class="mb-3 rounded border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text">
           新账号内容需经审核后公开：提交后仅你与审核员可见，审核通过会出现在列表中。
         </p>
         <MarkdownEditor
@@ -506,8 +506,8 @@ onMounted(() => {
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <span class="rounded bg-primary-bg px-2 py-0.5 text-xs text-primary">{{ typeLabel[item.post.type] }}</span>
             <span v-if="item.post.status === 'pending'" class="rounded bg-yellow-100 px-2 py-0.5 text-xs text-yellow-800">审核中</span>
-            <span v-if="item.post.status === 'hidden'" class="rounded bg-red-50 px-2 py-0.5 text-xs text-red-700">已隐藏</span>
-            <span v-if="item.post.is_locked" class="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-lock" class="size-[10px]" />已锁定</span>
+            <span v-if="item.post.status === 'hidden'" class="rounded bg-verdict-wrong-bg px-2 py-0.5 text-xs text-error-text">已隐藏</span>
+            <span v-if="item.post.is_locked" class="inline-flex items-center gap-1 rounded bg-bg-sunken px-2 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-lock" class="size-[10px]" />已锁定</span>
           </div>
           <NuxtLink :to="scope.href(`posts/${item.post.public_id || item.post.id}`)" class="block no-underline">
             <h2 v-if="item.post.title" class="text-lg font-semibold text-text hover:text-primary">{{ item.post.title }}</h2>
@@ -516,7 +516,7 @@ onMounted(() => {
           <div class="mt-4 flex items-center gap-4 text-xs text-text-secondary">
             <UserIdentity :user="item.author" size="sm" />
             <NuxtTime :datetime="item.post.created_at" relative locale="zh-CN" />
-            <span v-if="isCommunityEdited(item.post.created_at, item.post.updated_at)" class="inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-pencil" class="size-[10px]" />已编辑</span>
+            <span v-if="isCommunityEdited(item.post.created_at, item.post.updated_at)" class="inline-flex items-center gap-1 rounded bg-bg-sunken px-1.5 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-pencil" class="size-[10px]" />已编辑</span>
             <span aria-label="评论数" class="inline-flex items-center"><UIcon name="i-lucide-message-square" class="mr-1 size-3.5" />{{ item.comments }}</span>
             <UButton color="neutral" variant="ghost" size="xs" class="ml-auto" v-if="canReport && user?.id !== item.post.author_id" type="button" @click="reportPost(item)"><UIcon name="i-lucide-flag" class="size-3.5" />举报</UButton>
           </div>

@@ -87,10 +87,10 @@ const knowledgeUrl = computed(() => workspacePath(props.domainSlug, 'knowledge')
     data-testid="home-ability-card"
   >
     <!-- 顶部栏 -->
-    <div class="flex min-h-[38px] items-center justify-between gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+    <div class="flex min-h-[42px] items-center justify-between gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
       <div class="flex items-center gap-1.5">
-        <UIcon name="i-lucide-radar" class="size-3.5 text-primary" />
-        <h2 class="text-[13px] font-semibold text-text">AI 能力画像</h2>
+        <UIcon name="i-lucide-radar" class="size-4 text-primary" />
+        <h2 class="text-sm font-semibold text-text">AI 能力画像</h2>
       </div>
       <NuxtLink
         :to="knowledgeUrl"

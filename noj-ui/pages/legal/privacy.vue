@@ -29,7 +29,7 @@ useSeoMeta({ title: "隐私政策" });
 
 <template>
   <main class="mx-auto max-w-3xl space-y-6 px-6 py-10 text-text">
-    <h1 class="text-[20px] font-semibold leading-tight tracking-[-0.025em] text-text">隐私政策</h1>
+    <h1 class="text-[1.375rem] font-semibold leading-tight tracking-[-0.025em] text-text">隐私政策</h1>
     <p v-if="privacy" class="text-sm text-text-muted tabular-nums">版本 v{{ privacy.version }}</p>
 
     <div v-if="failed" class="text-warning-text">暂时无法加载隐私政策，请稍后重试。</div>

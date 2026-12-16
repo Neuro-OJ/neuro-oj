@@ -50,14 +50,14 @@
       <div class="mt-1 flex items-center gap-2">
         <NuxtLink
           to="/login"
-          class="inline-flex h-7 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-text-on-color no-underline transition-colors hover:bg-primary-dark"
+          class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3.5 text-xs font-medium text-text-on-color no-underline transition-colors hover:bg-primary-dark"
         >
           <UIcon name="i-lucide-log-in" class="size-3.5" />
           登录
         </NuxtLink>
         <NuxtLink
           to="/register"
-          class="inline-flex h-7 items-center rounded-md border border-border bg-bg-panel px-3 text-xs font-medium text-text no-underline transition-colors hover:border-border-strong hover:bg-bg-sunken"
+          class="inline-flex h-8 items-center rounded-md border border-border bg-bg-panel px-3.5 text-xs font-medium text-text no-underline transition-colors hover:border-border-strong hover:bg-bg-sunken"
         >
           注册账号
         </NuxtLink>

@@ -224,7 +224,7 @@ function formatDate(iso: string): string {
                 <!-- 头像 -->
                 <UserIdentity :user="profile.user" :show-username="false" size="lg" />
                 <div class="flex flex-col gap-1.5">
-                  <h1 class="text-[20px] font-semibold leading-tight tracking-[-0.025em] text-text">{{ profile.user.username }}</h1>
+                  <h1 class="text-[1.375rem] font-semibold leading-tight tracking-[-0.025em] text-text">{{ profile.user.username }}</h1>
                   <div class="flex items-center gap-2 text-sm text-text-muted">
                     <UIcon name="i-lucide-calendar" class="size-3.5" />
                     <span>{{ formatDate(profile.user.created_at) }} 注册</span>
@@ -261,7 +261,7 @@ function formatDate(iso: string): string {
             <span class="text-2xl font-bold text-text">
             {{ (profile.stats.acceptance_rate * 100).toFixed(1) }}%
           </span>
-            <div class="mt-1 h-1.5 w-full rounded-full bg-gray-100 overflow-hidden">
+            <div class="mt-1 h-1.5 w-full rounded-full bg-bg-sunken overflow-hidden">
               <div
                 class="h-full rounded-full bg-blue-500 transition-all duration-500"
                 :style="{ width: `${Math.min(100, Math.max(0, profile.stats.acceptance_rate * 100))}%` }"
@@ -507,7 +507,7 @@ function formatDate(iso: string): string {
                 <span
                   v-if="sub.result_status"
                   class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
-                  :class="resultBadgeColors[sub.result_status] || 'bg-gray-100 text-gray-700'"
+                  :class="resultBadgeColors[sub.result_status] || 'bg-bg-sunken text-text-secondary'"
                 >
                 {{ sub.result_status }}
               </span>

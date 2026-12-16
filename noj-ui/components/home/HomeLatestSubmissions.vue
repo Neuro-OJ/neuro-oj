@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onUnmounted } from 'vue';
+import { onUnmounted, watch } from 'vue';
 import { workspaceCacheKey, workspacePath } from '~/utils/domain/workspace/workspace';
 import { extractApiError } from '~/utils/server/apiError';
 import type { DomainActivityData as ActivityData } from '~/utils/domain/submission/submissionFormat';
 const { api } = useApi(), { user } = useAuth();
 const props = defineProps<{ domainSlug: string; initialData?: ActivityData }>();
+const emit = defineEmits<{ 'update:activity': [value: ActivityData] }>();
 const scope = computed(() => workspaceCacheKey(props.domainSlug, user.value?.id ?? null, 'latest-submissions'));
 const { data, status, error, refresh } = await useAsyncData(
   scope,
@@ -17,6 +18,9 @@ const { data, status, error, refresh } = await useAsyncData(
 );
 // 首屏数据只做初值：实时事件触发 refresh() 后必须以最新结果为准，否则列表停在首屏。
 const activity = computed(() => data.value ?? props.initialData);
+watch(data, (value) => {
+  if (value) emit('update:activity', value);
+});
 
 // 前缘立即刷新 + 1s 冷却期与在途去重合并，防止高并发提交时 stats:updated 引发全量重拉风暴。
 const STATS_COALESCE_MS = 1000;
@@ -84,8 +88,8 @@ const events = useEventSource({
 </script>
 <template>
   <section class="card-elevated flex h-full min-h-64 flex-col overflow-hidden">
-    <div class="flex min-h-[38px] flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
-      <h2 class="text-[13px] font-semibold text-text">最新评测动态</h2>
+    <div class="flex min-h-[42px] flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="text-sm font-semibold text-text">最新评测动态</h2>
       <span class="size-1.5 rounded-full" :class="events.state.value === 'connected' ? 'bg-signal' : 'bg-text-muted'"
         :title="events.state.value === 'connected' ? '实时更新' : '定时刷新'" />
       <HomeStatsToggle :today-stats="activity?.data.today ?? null" :total-stats="activity?.data.total ?? null" />
@@ -102,6 +106,6 @@ const events = useEventSource({
       </AsyncContent>
     </div>
     <NuxtLink :to="workspacePath(domainSlug,'submissions')"
-      class="border-t border-border px-4 py-2 text-xs font-medium text-primary no-underline transition-colors hover:bg-bg-sunken/60">查看全部提交 →</NuxtLink>
+      class="border-t border-border px-4 py-2.5 text-xs font-medium text-primary no-underline transition-colors hover:bg-bg-sunken/60">查看全部提交 →</NuxtLink>
   </section>
 </template>

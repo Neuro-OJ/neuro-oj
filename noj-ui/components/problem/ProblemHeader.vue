@@ -88,7 +88,7 @@ const suppressed = computed(
         />
       </div>
       <div class="flex flex-wrap items-center gap-3">
-        <h1 class="text-[20px] font-semibold tracking-[-0.025em] text-text">{{ problem.title }}</h1>
+        <h1 class="text-[1.375rem] font-semibold tracking-[-0.025em] text-text">{{ problem.title }}</h1>
         <slot name="titleSuffix" />
       </div>
       <UserIdentity

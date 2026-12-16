@@ -41,27 +41,27 @@ defineExpose({ refresh });
 
 <template>
   <section class="card-elevated overflow-hidden">
-    <div class="flex min-h-[38px] items-center justify-between gap-3 border-b border-border bg-bg-sunken/50 px-4 py-2">
-      <h2 class="text-[13px] font-semibold text-text">{{ title ?? '我的提交' }}</h2>
+    <div class="flex min-h-[42px] items-center justify-between gap-3 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="text-sm font-semibold text-text">{{ title ?? '我的提交' }}</h2>
       <NuxtLink v-if="user" :to="historyTo"
         class="text-xs text-primary no-underline hover:underline">全部提交 →</NuxtLink>
     </div>
     <div class="p-4">
-      <p v-if="!user" class="text-[13px] text-text-secondary">登录后查看本题的提交记录。</p>
-      <div v-else-if="error" class="space-y-2 text-[13px] text-text-secondary" role="alert">
+      <p v-if="!user" class="text-sm text-text-secondary">登录后查看本题的提交记录。</p>
+      <div v-else-if="error" class="space-y-2 text-sm text-text-secondary" role="alert">
         <p>{{ extractApiError(error).message }}</p>
         <UButton color="neutral" variant="link" size="xs" @click="refresh()">重新读取</UButton>
       </div>
-      <p v-else-if="status === 'pending' && !data" class="text-[13px] text-text-muted" role="status">正在读取提交…</p>
+      <p v-else-if="status === 'pending' && !data" class="text-sm text-text-muted" role="status">正在读取提交…</p>
       <ul v-else-if="data?.data.length" class="divide-y divide-border-subtle">
         <li v-for="submission in data.data" :key="`${submission.kind}:${submission.id}`"
-          class="py-1.5 first:pt-0 last:pb-0">
+          class="py-2 first:pt-0 last:pb-0">
           <NuxtLink
             :to="workspacePath(slug, `${submission.kind === 'objective' ? 'objective-submissions' : 'submissions'}/${submission.id}`)"
-            class="grid grid-cols-[auto_1fr_auto] items-center gap-3 text-[13px] text-text no-underline hover:text-primary">
+            class="grid grid-cols-[auto_1fr_auto] items-center gap-3 text-sm text-text no-underline hover:text-primary">
             <span
               class="min-w-0 truncate font-mono text-xs">#{{ (submission.public_id || submission.id).slice(0, 8) }}</span>
-            <time class="truncate font-mono text-[11px] tabular-nums text-text-muted"
+            <time class="truncate font-mono text-xs tabular-nums text-text-muted"
               :datetime="submission.created_at">{{ formatDateTime(submission.created_at) }}</time>
             <span v-if="submission.result_visibility === 'hidden'" class="text-xs text-text-muted">结果暂不公开</span>
             <span v-else-if="submission.result?.score != null" class="shrink-0 font-mono text-xs font-semibold tabular-nums"

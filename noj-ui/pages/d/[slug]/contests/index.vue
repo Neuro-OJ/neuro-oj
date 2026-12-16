@@ -37,43 +37,43 @@ useSeoMeta({ title: '比赛' });
         </div>
       </template>
       <div class="card-elevated overflow-x-auto">
-        <table class="w-full text-[13px]">
+        <table class="w-full text-sm">
           <thead class="bg-bg-sunken/60 text-left text-xs text-text-muted">
             <tr>
-              <th class="w-20 px-3 py-2 font-medium">状态</th>
-              <th class="px-3 py-2 font-medium">比赛</th>
-              <th class="w-24 px-3 py-2 font-medium">赛制</th>
-              <th class="w-40 px-3 py-2 font-medium">开始</th>
-              <th class="w-40 px-3 py-2 font-medium">结束</th>
-              <th class="w-16 px-3 py-2 text-right font-medium">题数</th>
-              <th class="w-16 px-3 py-2 text-right font-medium">人数</th>
+              <th class="w-24 px-3.5 py-2.5 font-medium">状态</th>
+              <th class="px-3.5 py-2.5 font-medium">比赛</th>
+              <th class="w-28 px-3.5 py-2.5 font-medium">赛制</th>
+              <th class="w-44 px-3.5 py-2.5 font-medium">开始</th>
+              <th class="w-44 px-3.5 py-2.5 font-medium">结束</th>
+              <th class="w-16 px-3.5 py-2.5 text-right font-medium">题数</th>
+              <th class="w-16 px-3.5 py-2.5 text-right font-medium">人数</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
             <tr v-for="contest in data?.data" :key="contest.id" class="hover:bg-bg-sunken/50">
-              <td class="whitespace-nowrap px-3 py-1.5">
+              <td class="whitespace-nowrap px-3.5 py-2.5">
                 <span class="inline-flex items-center gap-1.5"
                   :class="contest.status === 'running' ? 'text-verdict-accepted' : 'text-text-muted'">
                   <span class="size-1.5 rounded-[1px] bg-current" :class="contest.status === 'running' && 'animate-pulse'" />
                   {{ { pending: '未开始', running: '进行中', ended: '已结束' }[contest.status] }}
                 </span>
               </td>
-              <td class="max-w-0 px-3 py-1.5">
+              <td class="max-w-0 px-3.5 py-2.5">
                 <NuxtLink :to="`/d/${slug}/contests/${contest.id}`"
                   class="block truncate font-medium text-text no-underline hover:text-primary"
                   :title="contest.description || contest.title">
                   {{ contest.title }}
                 </NuxtLink>
               </td>
-              <td class="whitespace-nowrap px-3 py-1.5 font-mono text-xs text-text-secondary">
+              <td class="whitespace-nowrap px-3.5 py-2.5 font-mono text-xs text-text-secondary">
                 {{ DOMAIN_CONTEST_TYPES.find((type) => type.value === contest.type)?.label }}
               </td>
               <td
-                class="whitespace-nowrap px-3 py-1.5 font-mono text-xs tabular-nums text-text-secondary">{{ formatDateTime(contest.start_time) }}</td>
+                class="whitespace-nowrap px-3.5 py-2.5 font-mono text-xs tabular-nums text-text-secondary">{{ formatDateTime(contest.start_time) }}</td>
               <td
-                class="whitespace-nowrap px-3 py-1.5 font-mono text-xs tabular-nums text-text-secondary">{{ formatDateTime(contest.end_time) }}</td>
-              <td class="px-3 py-1.5 text-right font-mono tabular-nums">{{ contest.problem_count }}</td>
-              <td class="px-3 py-1.5 text-right font-mono tabular-nums">{{ contest.participant_count }}</td>
+                class="whitespace-nowrap px-3.5 py-2.5 font-mono text-xs tabular-nums text-text-secondary">{{ formatDateTime(contest.end_time) }}</td>
+              <td class="px-3.5 py-2.5 text-right font-mono tabular-nums">{{ contest.problem_count }}</td>
+              <td class="px-3.5 py-2.5 text-right font-mono tabular-nums">{{ contest.participant_count }}</td>
             </tr>
           </tbody>
         </table>

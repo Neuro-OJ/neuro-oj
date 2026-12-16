@@ -7,12 +7,12 @@ defineProps<{ title: string; description?: string; icon?: string; count?: string
 <template>
   <header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3">
     <div class="flex min-w-0 flex-wrap items-baseline" :class="stackOnMobile ? 'flex-col gap-1 sm:flex-row sm:gap-3' : 'gap-x-3 gap-y-1'">
-      <h1 class="text-[18px] font-semibold leading-tight tracking-[-0.02em] text-text">{{ title }}</h1>
-      <p v-if="description" class="text-xs text-text-muted" :class="stackOnMobile ? 'sm:truncate' : 'truncate'">
+      <h1 class="text-xl font-semibold leading-tight tracking-[-0.02em] text-text">{{ title }}</h1>
+      <p v-if="description" class="text-sm text-text-muted" :class="stackOnMobile ? 'sm:truncate' : 'truncate'">
         {{ description }}
       </p>
       <span v-if="count"
-        class="rounded-[4px] border border-border bg-bg-sunken/70 px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-text-secondary">{{ count }}</span>
+        class="rounded-[4px] border border-border bg-bg-sunken/70 px-2 py-0.5 font-mono text-xs leading-none tabular-nums text-text-secondary">{{ count }}</span>
     </div>
     <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2">
       <slot name="actions" />

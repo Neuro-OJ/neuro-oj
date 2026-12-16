@@ -42,9 +42,9 @@ const waitingForAccepted = computed(() => {
 
 <template>
   <section id="solutions" class="card-elevated scroll-mt-24 overflow-hidden">
-    <div class="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+    <div class="flex min-h-[42px] flex-wrap items-center justify-between gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
       <div class="flex flex-wrap items-baseline gap-2">
-        <h2 class="text-[13px] font-semibold text-text">题解</h2>
+        <h2 class="text-sm font-semibold text-text">题解</h2>
         <span v-if="waitingForAccepted" class="text-xs text-warning-text">通过本题后可发布题解</span>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
@@ -53,22 +53,22 @@ const waitingForAccepted = computed(() => {
       </div>
     </div>
     <div class="p-4">
-      <div v-if="error" class="flex flex-wrap items-center gap-3 text-[13px] text-text-muted" role="alert">
+      <div v-if="error" class="flex flex-wrap items-center gap-3 text-sm text-text-muted" role="alert">
         <p>{{ extractApiError(error).message }}</p>
         <UButton variant="link" size="xs" @click="refresh()">重新读取</UButton>
       </div>
-      <p v-else-if="status === 'pending' && !data" class="text-[13px] text-text-muted" role="status">正在读取题解…</p>
+      <p v-else-if="status === 'pending' && !data" class="text-sm text-text-muted" role="status">正在读取题解…</p>
       <ul v-else-if="data?.data.length" class="divide-y divide-border-subtle">
         <li v-for="item in data.data" :key="item.post.id" class="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
           <NuxtLink :to="workspacePath(slug, `community/posts/${item.post.public_id || item.post.id}`)"
-            class="flex min-w-0 items-center gap-2 text-[13px] text-text no-underline hover:text-primary">
-            <UIcon name="i-lucide-file-text" class="size-3.5 shrink-0 text-text-muted" />
+            class="flex min-w-0 items-center gap-2 text-sm text-text no-underline hover:text-primary">
+            <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-text-muted" />
             <span class="break-words font-medium">{{ item.post.title }}</span>
           </NuxtLink>
           <span class="flex items-center gap-3 text-xs text-text-muted"><UserIdentity :user="item.author" size="sm" :show-avatar="false" /><time class="font-mono tabular-nums" :datetime="item.post.created_at">{{ formatDateTime(item.post.created_at) }}</time></span>
         </li>
       </ul>
-      <p v-else class="text-[13px] text-text-muted">暂无题解，欢迎分享你的解题思路。</p>
+      <p v-else class="text-sm text-text-muted">暂无题解，欢迎分享你的解题思路。</p>
     </div>
   </section>
 </template>

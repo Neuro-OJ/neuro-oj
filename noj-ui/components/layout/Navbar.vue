@@ -123,8 +123,8 @@ const { theme: siteTheme, toggle: toggleSiteTheme } = useSiteTheme();
       class="border-b border-error-text/25 bg-verdict-wrong-bg px-4 py-1.5 text-center text-xs font-medium text-error-text">
       请先修改临时密码，再使用完整功能。
     </div>
-    <!-- 第一层（44px）：全局上下文条 — 品牌 / 域切换 / 命令面板 / 通知 / 主题 / 用户 -->
-    <div class="mx-auto flex h-11 w-full items-center gap-2 px-4 sm:px-6" :class="containerClass">
+    <!-- 第一层（48px）：全局上下文条 — 品牌 / 域切换 / 命令面板 / 通知 / 主题 / 用户 -->
+    <div class="mx-auto flex h-12 w-full items-center gap-2 px-4 sm:px-6" :class="containerClass">
       <UDrawer v-model:open="mobileOpen" title="导航" direction="left" :handle="false" :close="true">
         <UButton class="lg:hidden text-text-secondary hover:bg-bg-sunken" color="neutral" variant="ghost" square
           size="xs" icon="i-lucide-menu" aria-label="打开菜单" />
@@ -140,7 +140,7 @@ const { theme: siteTheme, toggle: toggleSiteTheme } = useSiteTheme();
           </nav>
         </template>
       </UDrawer>
-      <BrandLogo :to="workspacePath(slug)" :size="5" class="!text-[14px] !font-semibold !tracking-[-0.02em] !text-text"
+      <BrandLogo :to="workspacePath(slug)" :size="5" class="!text-[15px] !font-semibold !tracking-[-0.02em] !text-text"
         text-class="hidden sm:inline" />
       <span class="hidden text-border-strong select-none sm:inline" aria-hidden="true">/</span>
       <!-- 域上下文切换器 -->
@@ -148,25 +148,25 @@ const { theme: siteTheme, toggle: toggleSiteTheme } = useSiteTheme();
         :ui="{ content: 'w-64' }">
         <button
           type="button"
-          class="inline-flex h-7 max-w-44 sm:max-w-56 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-text transition-colors hover:bg-bg-sunken"
+          class="inline-flex h-7 max-w-44 sm:max-w-56 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-text transition-colors hover:bg-bg-sunken"
           aria-label="切换当前域"
           :title="`当前域：${currentDomainLabel} (@${slug})`"
         >
           <span class="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
           <span class="truncate">{{ currentDomainLabel }}</span>
-          <span class="hidden truncate font-mono text-[11px] font-normal text-text-muted md:inline">@{{ slug }}</span>
+          <span class="hidden truncate font-mono text-xs font-normal text-text-muted md:inline">@{{ slug }}</span>
           <UIcon name="i-lucide-chevrons-up-down" class="size-3 shrink-0 text-text-muted" />
         </button>
       </UDropdownMenu>
       <NuxtLink
         v-else
         :to="workspacePath(slug)"
-        class="inline-flex h-7 max-w-44 sm:max-w-56 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-text no-underline transition-colors hover:bg-bg-sunken"
+        class="inline-flex h-7 max-w-44 sm:max-w-56 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-text no-underline transition-colors hover:bg-bg-sunken"
         :title="`当前域：${currentDomainLabel} (@${slug})`"
       >
         <span class="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
         <span class="truncate">{{ currentDomainLabel }}</span>
-        <span class="hidden truncate font-mono text-[11px] font-normal text-text-muted md:inline">@{{ slug }}</span>
+        <span class="hidden truncate font-mono text-xs font-normal text-text-muted md:inline">@{{ slug }}</span>
       </NuxtLink>
 
       <!-- 右侧全局工具区 -->
@@ -200,21 +200,21 @@ const { theme: siteTheme, toggle: toggleSiteTheme } = useSiteTheme();
       </div>
     </div>
 
-    <!-- 第二层（36px）：精密发丝线工作区主导航栏（桌面端展示，零后台侧栏冗余） -->
+    <!-- 第二层（40px）：精密发丝线工作区主导航栏（桌面端展示，零后台侧栏冗余） -->
     <div class="hidden border-t border-border-subtle bg-bg-panel lg:block">
-      <div class="mx-auto flex h-9 w-full items-center gap-1 px-4 sm:px-6" :class="containerClass">
-        <nav ref="navRef" class="relative flex h-full min-w-0 flex-1 items-stretch gap-4" aria-label="空间导航">
-          <div ref="measureRef" class="pointer-events-none invisible absolute flex w-max gap-4" aria-hidden="true">
+      <div class="mx-auto flex h-10 w-full items-center gap-1 px-4 sm:px-6" :class="containerClass">
+        <nav ref="navRef" class="relative flex h-full min-w-0 flex-1 items-stretch gap-5" aria-label="空间导航">
+          <div ref="measureRef" class="pointer-events-none invisible absolute flex w-max gap-5" aria-hidden="true">
             <span v-for="entry in candidates" :key="entry.to"
-              class="inline-flex items-center gap-1.5 whitespace-nowrap px-0.5 text-[13px]">
-              <UIcon :name="entry.icon" class="size-3.5" />{{ entry.label }}
+              class="inline-flex items-center gap-1.5 whitespace-nowrap px-0.5 text-sm">
+              <UIcon :name="entry.icon" class="size-4" />{{ entry.label }}
             </span>
           </div>
           <NuxtLink v-for="entry in primary" :key="entry.to" :to="entry.to"
-            class="relative inline-flex h-full items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-0.5 text-[13px] text-text-secondary no-underline transition-colors hover:text-text"
+            class="relative inline-flex h-full items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-0.5 text-sm text-text-secondary no-underline transition-colors hover:text-text"
             :active-class="entry.section === '' ? '' : '!border-text !text-text font-medium'"
             exact-active-class="!border-text !text-text font-medium">
-            <UIcon :name="entry.icon" class="size-3.5 opacity-75" />
+            <UIcon :name="entry.icon" class="size-4 opacity-75" />
             <span>{{ entry.label }}</span>
           </NuxtLink>
         </nav>

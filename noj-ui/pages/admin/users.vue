@@ -322,7 +322,7 @@ async function confirmDeleteUser(user: User) {
             </span>
             <span
               v-if="(row as unknown as User).deleted_at"
-              class="inline-flex items-center px-2 py-[3px] rounded text-xs font-semibold bg-gray-100 text-text-muted"
+              class="inline-flex items-center px-2 py-[3px] rounded text-xs font-semibold bg-bg-sunken text-text-muted"
             >已注销</span>
             <span
               v-if="(row as unknown as User).active_ban"
@@ -479,7 +479,7 @@ async function confirmDeleteUser(user: User) {
           <span class="font-semibold">{{ rec.reason || '(无原因)' }}</span>
           <div class="flex items-center gap-2">
             <span
-              class="text-xs px-2 py-0.5 rounded bg-gray-100 text-text-secondary"
+              class="text-xs px-2 py-0.5 rounded bg-bg-sunken text-text-secondary"
             >
               {{ rec.scope === 'social' ? '仅社交' : '平台封禁' }}
             </span>

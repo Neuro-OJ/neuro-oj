@@ -26,8 +26,8 @@ const activeError = computed(() => error.value ?? (data.value ? undefined : prop
 
 <template>
   <section class="card-elevated overflow-hidden" aria-label="近期比赛">
-    <div class="flex min-h-[38px] flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
-      <h2 class="mr-auto text-[13px] font-semibold text-text">近期比赛</h2>
+    <div class="flex min-h-[42px] flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="mr-auto text-sm font-semibold text-text">近期比赛</h2>
       <NuxtLink
         :to="workspacePath(domainSlug, 'contests')"
         class="text-xs text-primary no-underline hover:underline"
@@ -45,7 +45,7 @@ const activeError = computed(() => error.value ?? (data.value ? undefined : prop
         <li v-for="contest in contests" :key="contest.id">
           <NuxtLink
             :to="workspacePath(domainSlug, `contests/${contest.id}`)"
-            class="block px-4 py-2.5 text-[13px] no-underline transition-colors hover:bg-bg-sunken/60"
+            class="block px-4 py-2.5 text-sm no-underline transition-colors hover:bg-bg-sunken/60"
           >
             <div class="flex items-center gap-2">
               <span
@@ -65,7 +65,7 @@ const activeError = computed(() => error.value ?? (data.value ? undefined : prop
               <span class="min-w-0 flex-1 truncate font-medium text-text">{{ contest.title }}</span>
             </div>
             <div
-              class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-text-muted">
+              class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-text-muted">
               <span>{{ DOMAIN_CONTEST_TYPES.find((type) => type.value === contest.type)?.label }}</span>
               <span>{{ formatDateTime(contest.start_time) }}</span>
               <span>{{ contest.problem_count }} 题</span>

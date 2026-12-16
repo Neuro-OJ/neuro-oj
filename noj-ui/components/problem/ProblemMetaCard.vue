@@ -41,11 +41,11 @@ const acceptancePercent = computed(() => {
 
 <template>
   <section class="card-elevated overflow-hidden">
-    <div class="flex min-h-[38px] items-center justify-between gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
-      <h2 class="text-[13px] font-semibold text-text">题目规格与遥测</h2>
+    <div class="flex min-h-[42px] items-center justify-between gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="text-sm font-semibold text-text">题目规格与遥测</h2>
     </div>
     <div class="p-4">
-      <dl class="divide-y divide-border-subtle text-[13px]">
+      <dl class="divide-y divide-border-subtle text-sm">
       <div v-if="problemJudgeTypeLabel(problem)" class="flex items-center justify-between gap-3 py-1.5">
         <dt class="text-text-muted">题目类型</dt>
         <dd class="font-medium text-text">{{ problemJudgeTypeLabel(problem) }}</dd>
