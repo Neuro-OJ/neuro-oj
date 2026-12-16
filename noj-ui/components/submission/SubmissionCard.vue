@@ -2,7 +2,7 @@
   <!-- Dense Workbench：一条提交 = 一行：编号 · 题目 · 结论 · 用时/内存 · 时间 -->
   <NuxtLink
     :to="domainSlug ? workspacePath(domainSlug, `submissions/${submission.public_id || submission.id}`) : publicUrl('submission', submission.public_id || submission.id)"
-    class="group grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-1.5 text-[13px] no-underline transition-colors hover:bg-bg-sunken/60 sm:grid-cols-[72px_minmax(0,1fr)_auto_150px_64px]"
+    class="group grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-[13px] no-underline transition-colors hover:bg-bg-sunken/60 sm:grid-cols-[72px_minmax(0,1fr)_auto_152px_68px]"
   >
     <span
       class="truncate font-mono text-[11px] text-text-muted">#{{ submission.public_id || submission.id.slice(0, 8) }}</span>

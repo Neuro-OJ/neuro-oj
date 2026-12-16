@@ -83,10 +83,10 @@ const draftDotClass = computed(() => {
 
 <template>
   <div role="toolbar" aria-label="代码工具栏"
-    class="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-bg-panel px-3 py-2 lg:h-12 lg:flex-nowrap lg:py-0">
+    class="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-bg-panel px-3 py-1.5 lg:h-11 lg:flex-nowrap lg:py-0">
     <!-- 左：返回 + 题目标题 -->
     <button
-      class="inline-flex items-center gap-1 text-text-secondary hover:text-text transition-colors text-sm"
+      class="inline-flex size-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-sunken hover:text-text"
       aria-label="返回题目详情"
       @click="emit('back')"
     >
@@ -95,12 +95,12 @@ const draftDotClass = computed(() => {
     <div class="flex items-center gap-2 min-w-0">
       <span
         v-if="badge"
-        class="inline-flex size-7 items-center justify-center rounded-md bg-primary-bg font-mono text-xs font-bold text-primary border border-primary/20 flex-shrink-0"
+        class="inline-flex size-6 items-center justify-center rounded-[4px] border border-primary/20 bg-primary-bg font-mono text-xs font-semibold text-primary shrink-0"
       >
         {{ badge }}
       </span>
       <span
-        class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold flex-shrink-0 bg-primary/10 text-primary"
+        class="inline-flex items-center rounded-[4px] border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-xs leading-none font-medium tabular-nums text-text-secondary shrink-0"
       >
         {{ problem.display_id }}
       </span>

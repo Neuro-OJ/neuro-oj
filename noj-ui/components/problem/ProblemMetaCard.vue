@@ -40,24 +40,27 @@ const acceptancePercent = computed(() => {
 </script>
 
 <template>
-  <section class="rounded-lg border border-border bg-bg-panel p-3.5">
-    <h2 class="mb-2 text-xs font-semibold text-text-secondary">题目信息</h2>
-    <dl class="space-y-1.5 text-[13px]">
-      <div v-if="problemJudgeTypeLabel(problem)" class="flex items-center justify-between gap-3">
+  <section class="card-elevated overflow-hidden">
+    <div class="flex min-h-[38px] items-center justify-between gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="text-[13px] font-semibold text-text">题目规格与遥测</h2>
+    </div>
+    <div class="p-4">
+      <dl class="divide-y divide-border-subtle text-[13px]">
+      <div v-if="problemJudgeTypeLabel(problem)" class="flex items-center justify-between gap-3 py-1.5">
         <dt class="text-text-muted">题目类型</dt>
         <dd class="font-medium text-text">{{ problemJudgeTypeLabel(problem) }}</dd>
       </div>
-      <div v-if="problem.is_objective || problem.judge_backend" class="flex items-center justify-between gap-3">
+      <div v-if="problem.is_objective || problem.judge_backend" class="flex items-center justify-between gap-3 py-1.5">
         <dt class="text-text-muted">评测后端</dt>
         <dd class="font-mono text-xs text-text">{{ problem.is_objective ? '即时判定' : problem.judge_backend }}</dd>
       </div>
-      <div v-if="calibratedTier" class="flex items-center justify-between gap-3">
+      <div v-if="calibratedTier" class="flex items-center justify-between gap-3 py-1.5">
         <dt class="text-text-muted">难度<span class="ml-1 text-xs text-text-muted">校准</span></dt>
         <dd>
           <ProblemDifficultyBadge :difficulty="calibratedTier" />
         </dd>
       </div>
-      <div v-if="problem.owner_username" class="flex items-center justify-between gap-3">
+      <div v-if="problem.owner_username" class="flex items-center justify-between gap-3 py-1.5">
         <dt class="text-text-muted">提供者</dt>
         <dd class="min-w-0">
           <UserIdentity
@@ -67,13 +70,15 @@ const acceptancePercent = computed(() => {
           />
         </dd>
       </div>
-      <div class="space-y-1.5">
+      <div class="space-y-1.5 pt-2">
         <div class="flex items-center justify-between gap-3">
           <dt class="text-text-muted">通过率</dt>
-          <dd class="tabular-nums text-text">{{ acceptanceText ?? '—' }}</dd>
+          <dd class="font-mono text-xs tabular-nums text-text">{{ acceptanceText ?? '—' }}</dd>
         </div>
-        <div v-if="acceptancePercent !== null" class="h-1 w-full overflow-hidden bg-bg-sunken" aria-hidden="true">
-          <div class="h-full bg-signal" :style="{ width: `${acceptancePercent}%` }" />
+        <div v-if="acceptancePercent !== null" class="h-1.5 w-full overflow-hidden rounded-full bg-bg-sunken"
+          aria-hidden="true">
+          <div class="h-full rounded-full bg-signal transition-[width] duration-300"
+            :style="{ width: `${acceptancePercent}%` }" />
         </div>
       </div>
     </dl>
@@ -107,6 +112,7 @@ const acceptancePercent = computed(() => {
           算法标签 · 通过后显示
         </span>
       </div>
+    </div>
     </div>
   </section>
 </template>

@@ -114,8 +114,8 @@ onMounted(() => {
 
 <template>
   <div
-    class="w-full lg:w-[260px] lg:self-stretch shrink-0 flex flex-col justify-center bg-bg-sunken/40 border-t lg:border-t-0 lg:border-l border-border">
-    <div class="flex items-center justify-center gap-1.5 pt-2 px-3 font-mono text-[11px] text-text-muted leading-tight">
+    class="flex h-full w-full flex-col justify-center border-t border-border bg-bg-sunken/40 lg:border-t-0 lg:border-l">
+    <div class="flex items-center justify-center gap-1.5 px-4 pt-2 font-mono text-[11px] leading-tight text-text-muted">
       <span>{{ todayDateStr }}</span>
       <ClientOnly>
         <span class="tabular-nums font-mono text-text-secondary text-[11px]">· {{ todayTimeStr }}</span>

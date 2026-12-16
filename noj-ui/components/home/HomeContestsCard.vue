@@ -25,9 +25,9 @@ const activeError = computed(() => error.value ?? (data.value ? undefined : prop
 </script>
 
 <template>
-  <section class="overflow-hidden rounded-lg border border-border bg-bg-panel" aria-label="近期比赛">
-    <div class="flex flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-3 py-1.5">
-      <h2 class="mr-auto text-xs font-semibold text-text-secondary">近期比赛</h2>
+  <section class="card-elevated overflow-hidden" aria-label="近期比赛">
+    <div class="flex min-h-[38px] flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="mr-auto text-[13px] font-semibold text-text">近期比赛</h2>
       <NuxtLink
         :to="workspacePath(domainSlug, 'contests')"
         class="text-xs text-primary no-underline hover:underline"
@@ -45,7 +45,7 @@ const activeError = computed(() => error.value ?? (data.value ? undefined : prop
         <li v-for="contest in contests" :key="contest.id">
           <NuxtLink
             :to="workspacePath(domainSlug, `contests/${contest.id}`)"
-            class="block px-3 py-2 text-[13px] no-underline hover:bg-bg-sunken/60"
+            class="block px-4 py-2.5 text-[13px] no-underline transition-colors hover:bg-bg-sunken/60"
           >
             <div class="flex items-center gap-2">
               <span

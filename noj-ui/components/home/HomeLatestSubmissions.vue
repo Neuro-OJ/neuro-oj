@@ -83,9 +83,9 @@ const events = useEventSource({
 });
 </script>
 <template>
-  <section class="flex h-full min-h-64 flex-col rounded-lg border border-border bg-bg-panel">
-    <div class="flex flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-3 py-1.5">
-      <h2 class="text-xs font-semibold text-text-secondary">最新评测</h2>
+  <section class="card-elevated flex h-full min-h-64 flex-col overflow-hidden">
+    <div class="flex min-h-[38px] flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="text-[13px] font-semibold text-text">最新评测动态</h2>
       <span class="size-1.5 rounded-full" :class="events.state.value === 'connected' ? 'bg-signal' : 'bg-text-muted'"
         :title="events.state.value === 'connected' ? '实时更新' : '定时刷新'" />
       <HomeStatsToggle :today-stats="activity?.data.today ?? null" :total-stats="activity?.data.total ?? null" />
@@ -102,6 +102,6 @@ const events = useEventSource({
       </AsyncContent>
     </div>
     <NuxtLink :to="workspacePath(domainSlug,'submissions')"
-      class="border-t border-border px-3 py-1.5 text-xs text-primary no-underline hover:bg-bg-sunken/60">全部提交 →</NuxtLink>
+      class="border-t border-border px-4 py-2 text-xs font-medium text-primary no-underline transition-colors hover:bg-bg-sunken/60">查看全部提交 →</NuxtLink>
   </section>
 </template>

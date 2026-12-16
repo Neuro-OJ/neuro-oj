@@ -47,20 +47,20 @@
         <p class="text-sm font-semibold text-text">登录以解锁</p>
         <p class="text-xs text-text-muted mt-0.5">签到、提交评测与完整学习进度</p>
       </div>
-      <div class="flex items-center gap-2 mt-1">
+      <div class="mt-1 flex items-center gap-2">
         <NuxtLink
           to="/login"
-          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-semibold bg-signal text-on-signal border border-signal no-underline transition-colors hover:bg-signal-deep hover:border-signal-deep"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-text-on-color no-underline transition-colors hover:bg-primary-dark"
         >
-                    <UIcon name="i-lucide-log-in" class="size-3.5" />
-                    登录
-                </NuxtLink>
+          <UIcon name="i-lucide-log-in" class="size-3.5" />
+          登录
+        </NuxtLink>
         <NuxtLink
           to="/register"
-          class="inline-flex items-center px-3 py-1.5 rounded-sm text-xs font-medium text-primary border border-border bg-bg-panel no-underline transition-colors hover:border-primary/40 hover:bg-primary-bg"
+          class="inline-flex h-7 items-center rounded-md border border-border bg-bg-panel px-3 text-xs font-medium text-text no-underline transition-colors hover:border-border-strong hover:bg-bg-sunken"
         >
-                    注册账号
-                </NuxtLink>
+          注册账号
+        </NuxtLink>
       </div>
     </template>
   </div>

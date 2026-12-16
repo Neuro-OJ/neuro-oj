@@ -118,7 +118,7 @@ function reasonBadgeColor(reason: RemediationReason): 'warning' | 'error' | 'pri
       <li
         v-for="item in remediation.items"
         :key="item.node_id"
-        class="rounded-[6px] border border-border bg-white p-3 transition-colors hover:border-primary/40"
+        class="rounded-[6px] border border-border bg-bg-panel p-3 transition-colors hover:border-primary/40"
         data-testid="remediation-node-item"
       >
         <div class="flex items-start justify-between gap-2">

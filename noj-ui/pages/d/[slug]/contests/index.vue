@@ -27,7 +27,16 @@ useSeoMeta({ title: '比赛' });
     </LibraryPageHeader>
     <AsyncContent :status="error ? 'error' : data?.data.length ? 'data' : status === 'pending' ? 'loading' : 'empty'"
       :error="error ? extractApiError(error).message : undefined" empty-text="暂无比赛" @retry="refresh()">
-      <div class="overflow-x-auto rounded-lg border border-border bg-bg-panel">
+      <template #empty>
+        <div class="card-elevated flex w-full flex-col items-center justify-center gap-2 px-6 py-16 text-center">
+          <span class="flex size-10 items-center justify-center rounded-lg border border-border bg-bg-sunken text-text-muted">
+            <UIcon name="i-lucide-trophy" class="size-5" />
+          </span>
+          <p class="text-sm font-medium text-text">暂无比赛</p>
+          <p class="text-xs text-text-muted">当前域还没有公开赛程，可以先前往题库练习或在有权限时创建新比赛。</p>
+        </div>
+      </template>
+      <div class="card-elevated overflow-x-auto">
         <table class="w-full text-[13px]">
           <thead class="bg-bg-sunken/60 text-left text-xs text-text-muted">
             <tr>

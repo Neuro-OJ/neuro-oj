@@ -66,7 +66,8 @@
             </template>
           </div>
 
-          <div class="flex items-center justify-between px-4 h-10 border-t border-border bg-gray-50 text-xs text-text-muted">
+          <div
+            class="flex items-center justify-between px-4 h-10 border-t border-border bg-bg-sunken text-xs text-text-muted">
             <div class="flex items-center gap-3">
               <span><kbd class="px-1.5 py-0.5 bg-bg-panel border border-border rounded">↑↓</kbd> 导航</span>
               <span><kbd class="px-1.5 py-0.5 bg-bg-panel border border-border rounded">↵</kbd> 选择</span>
@@ -86,13 +87,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from "vue";
-import { useSearch, type SearchItem } from "~/composables/useSearch";
-import { itemHref, typeLabel } from "~/utils/domain/workspace/searchFormat";
+import { computed, nextTick, ref, watch } from 'vue';
+import { type SearchItem, useSearch } from '~/composables/useSearch';
+import { itemHref, typeLabel } from '~/utils/domain/workspace/searchFormat';
 
 const { t } = useI18n();
 const { state, close, search } = useSearch();
-const query = ref("");
+const query = ref('');
 const selectedIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
@@ -117,7 +118,7 @@ function flatIndex(type: string, index: number): number {
 
 watch(query, async (q) => {
   selectedIndex.value = 0;
-  await search(q, { mode: "palette" });
+  await search(q, { mode: 'palette' });
 });
 
 watch(
@@ -128,7 +129,7 @@ watch(
       query.value = state.value.query;
       selectedIndex.value = 0;
       if (query.value.trim().length >= 2) {
-        void search(query.value, { mode: "palette" });
+        void search(query.value, { mode: 'palette' });
       }
       await nextTick();
       inputRef.value?.focus();
@@ -139,7 +140,8 @@ watch(
   },
 );
 
-const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function getFocusableElements(): HTMLElement[] {
   if (!panelRef.value) return [];
@@ -149,7 +151,7 @@ function getFocusableElements(): HTMLElement[] {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === "Tab") {
+  if (e.key === 'Tab') {
     const focusables = getFocusableElements();
     if (focusables.length === 0) return;
     const first = focusables[0]!;
@@ -167,24 +169,24 @@ function onKeydown(e: KeyboardEvent) {
     }
     return;
   }
-  if (e.key === "Escape") {
+  if (e.key === 'Escape') {
     e.preventDefault();
     close();
-  } else if (e.key === "ArrowDown") {
+  } else if (e.key === 'ArrowDown') {
     e.preventDefault();
     selectedIndex.value = flatItems.value.length === 0
       ? 0
       : Math.min(selectedIndex.value + 1, flatItems.value.length - 1);
-  } else if (e.key === "ArrowUp") {
+  } else if (e.key === 'ArrowUp') {
     e.preventDefault();
     selectedIndex.value = Math.max(selectedIndex.value - 1, 0);
-  } else if (e.key === "Enter") {
+  } else if (e.key === 'Enter') {
     const target = e.target as HTMLElement | null;
     if (target?.closest('a[href]')) return;
     e.preventDefault();
     const selected = flatItems.value[selectedIndex.value];
     if (selected) {
-      const href = itemHref(selected) || "/search";
+      const href = itemHref(selected) || '/search';
       close();
       navigateTo(href);
     } else if (query.value.trim().length >= 2) {
@@ -193,7 +195,6 @@ function onKeydown(e: KeyboardEvent) {
     }
   }
 }
-
 </script>
 
 <style scoped>

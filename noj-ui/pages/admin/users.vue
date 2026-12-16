@@ -314,7 +314,7 @@ async function confirmDeleteUser(user: User) {
           <div class="flex items-center gap-1.5 flex-wrap">
             <span
               class="inline-flex items-center gap-1 px-2 py-[3px] rounded text-xs font-semibold"
-              :class="(row as unknown as User).is_admin ? 'bg-blue-50 text-info-text' : 'bg-bg-page text-text-muted'"
+              :class="(row as unknown as User).is_admin ? 'bg-primary-bg text-info-text' : 'bg-bg-page text-text-muted'"
             >
               <UIcon name="i-lucide-shield-check" class="size-3.5" v-if="(row as unknown as User).is_admin"/>
               <UIcon name="i-lucide-shield-x" class="size-3.5" v-else/>
@@ -326,7 +326,7 @@ async function confirmDeleteUser(user: User) {
             >已注销</span>
             <span
               v-if="(row as unknown as User).active_ban"
-              class="inline-flex items-center px-2 py-[3px] rounded text-xs font-semibold bg-red-50 text-error-text"
+              class="inline-flex items-center px-2 py-[3px] rounded text-xs font-semibold bg-verdict-wrong-bg text-error-text"
               :title="(row as unknown as User).active_ban?.banned_until ? `至 ${(row as unknown as User).active_ban?.banned_until} 解封` : '永久封禁'"
             >
               {{ (row as unknown as User).active_ban?.scope === 'social' ? '已封禁·仅社交' : '已封禁' }}
@@ -485,7 +485,7 @@ async function confirmDeleteUser(user: User) {
             </span>
             <span
               class="text-xs px-2 py-0.5 rounded"
-              :class="rec.unbanned_at ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'"
+              :class="rec.unbanned_at ? 'bg-verdict-accepted-bg text-verdict-accepted' : 'bg-verdict-wrong-bg text-error-text'"
             >
               {{ rec.unbanned_at ? '已解封' : '封禁中' }}
             </span>

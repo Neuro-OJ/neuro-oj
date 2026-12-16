@@ -284,7 +284,7 @@ watch(initialData, (value) => {
           </div>
         </template>
         <template v-else>
-          <h1 v-if="post.post.title" class="mb-5 text-2xl font-bold">{{ post.post.title }}</h1>
+          <h1 v-if="post.post.title" class="mb-4 text-[20px] font-semibold leading-tight tracking-[-0.025em] text-text">{{ post.post.title }}</h1>
           <MarkdownRenderer :content="post.post.content" :allow-external-images="config?.external_images_enabled === true" />
         </template>
 

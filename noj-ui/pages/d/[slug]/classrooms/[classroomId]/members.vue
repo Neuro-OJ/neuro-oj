@@ -248,7 +248,7 @@ useSeoMeta({ title: '班级成员' });
                 variant="ghost"
                 color="neutral"
                 size="xs"
-                class="text-text-muted hover:bg-red-50 hover:text-error-text"
+                class="text-text-muted hover:bg-verdict-wrong-bg hover:text-error-text"
                 :disabled="saving"
                 @click="remove(member)"
               >

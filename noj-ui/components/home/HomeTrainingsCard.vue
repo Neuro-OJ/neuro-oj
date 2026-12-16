@@ -23,9 +23,9 @@ const activeError = computed(() => error.value ?? (data.value ? undefined : prop
 </script>
 
 <template>
-  <section class="overflow-hidden rounded-lg border border-border bg-bg-panel" aria-label="公开题单">
-    <div class="flex flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-3 py-1.5">
-      <h2 class="mr-auto text-xs font-semibold text-text-secondary">公开题单</h2>
+  <section class="card-elevated flex flex-col overflow-hidden" aria-label="公开题单">
+    <div class="flex min-h-[38px] flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="mr-auto text-[13px] font-semibold text-text">公开题单</h2>
       <NuxtLink
         :to="workspacePath(domainSlug, 'trainings')"
         class="text-xs text-primary no-underline hover:underline"
@@ -43,7 +43,7 @@ const activeError = computed(() => error.value ?? (data.value ? undefined : prop
         <li v-for="training in trainings" :key="training.id">
           <NuxtLink
             :to="workspacePath(domainSlug, `trainings/${training.id}`)"
-            class="block px-3 py-2 text-[13px] no-underline hover:bg-bg-sunken/60"
+            class="block px-4 py-2.5 text-[13px] no-underline transition-colors hover:bg-bg-sunken/60"
           >
             <div class="flex items-center gap-2">
               <span class="min-w-0 flex-1 truncate font-medium text-text">{{ training.title }}</span>

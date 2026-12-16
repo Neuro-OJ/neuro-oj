@@ -17,7 +17,7 @@ defineProps<Props>();
       <slot name="breadcrumb">
         <span v-if="false" />
       </slot>
-      <h1 class="flex items-center gap-2 break-words text-22px font-bold text-text">
+      <h1 class="flex items-center gap-2 break-words text-[18px] font-semibold leading-tight tracking-[-0.02em] text-text">
         <UIcon v-if="icon" :name="icon" class="size-[22px] shrink-0" />
         {{ title }}
       </h1>

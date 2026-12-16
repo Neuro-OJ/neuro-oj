@@ -132,8 +132,8 @@ const activeChips = computed(() => {
 </script>
 
 <template>
-  <section aria-label="题库筛选">
-    <!-- 主筛选行：搜索 + 核心筛选项 + 更多筛选切换 -->
+  <section aria-label="题库筛选" class="card-elevated px-4 py-2.5">
+    <!-- 主筛选行：左侧弹性搜索 + 右侧核心筛选控件组，铺满容器避免右侧大片留白 -->
     <form class="flex flex-wrap items-center gap-2" @submit.prevent="emit('update:keyword', searchInput)">
       <UInput
         v-model="searchInput"
@@ -142,55 +142,57 @@ const activeChips = computed(() => {
         size="xs"
         placeholder="搜索题号、来源题号或标题..."
         aria-label="搜索题目"
-        class="min-w-48 max-w-md flex-1"
+        class="min-w-52 flex-1 sm:max-w-lg"
       />
-      <USelect
-        :model-value="difficulty || allFilterValue"
-        :items="difficulties"
-        size="xs"
-        class="w-28 sm:w-32"
-        aria-label="难度"
-        @update:model-value="emit('update:difficulty', filterValue($event))"
-      />
-      <USelect
-        :model-value="kind || allFilterValue"
-        :items="kinds"
-        size="xs"
-        class="w-32 sm:w-36"
-        aria-label="题目类型"
-        @update:model-value="emit('update:kind', filterValue($event))"
-      />
-      <USelect
-        v-if="signedIn"
-        :model-value="progress || allFilterValue"
-        :items="progressOptions"
-        size="xs"
-        class="w-28 sm:w-32"
-        aria-label="筛选本人状态"
-        @update:model-value="emit('update:progress', filterValue($event))"
-      />
-      <UButton
-        type="button"
-        color="neutral"
-        :variant="advancedOpen || advancedCount > 0 ? 'soft' : 'outline'"
-        size="xs"
-        icon="i-lucide-sliders-horizontal"
-        :aria-expanded="advancedOpen || advancedCount > 0"
-        @click="advancedOpen = !advancedOpen"
-      >
-        <span>更多</span>
-        <span
-          v-if="advancedCount > 0"
-          class="ml-1 inline-flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-white tabular-nums"
+      <div class="flex flex-wrap items-center gap-2 md:ml-auto">
+        <USelect
+          :model-value="difficulty || allFilterValue"
+          :items="difficulties"
+          size="xs"
+          class="w-28 sm:w-32"
+          aria-label="难度"
+          @update:model-value="emit('update:difficulty', filterValue($event))"
+        />
+        <USelect
+          :model-value="kind || allFilterValue"
+          :items="kinds"
+          size="xs"
+          class="w-32 sm:w-36"
+          aria-label="题目类型"
+          @update:model-value="emit('update:kind', filterValue($event))"
+        />
+        <USelect
+          v-if="signedIn"
+          :model-value="progress || allFilterValue"
+          :items="progressOptions"
+          size="xs"
+          class="w-28 sm:w-32"
+          aria-label="筛选本人状态"
+          @update:model-value="emit('update:progress', filterValue($event))"
+        />
+        <UButton
+          type="button"
+          color="neutral"
+          :variant="advancedOpen || advancedCount > 0 ? 'soft' : 'outline'"
+          size="xs"
+          icon="i-lucide-sliders-horizontal"
+          :aria-expanded="advancedOpen || advancedCount > 0"
+          @click="advancedOpen = !advancedOpen"
         >
-          {{ advancedCount }}
-        </span>
-      </UButton>
+          <span>更多</span>
+          <span
+            v-if="advancedCount > 0"
+            class="ml-1 inline-flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-text-on-color tabular-nums"
+          >
+            {{ advancedCount }}
+          </span>
+        </UButton>
+      </div>
     </form>
 
     <!-- 可折叠次级筛选行：标签与底层评测后端 -->
     <div v-if="advancedOpen || advancedCount > 0"
-      class="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-border bg-bg-panel p-2.5 sm:grid-cols-2 lg:grid-cols-4">
+      class="mt-2.5 grid grid-cols-1 gap-2 border-t border-border-subtle pt-2.5 sm:grid-cols-2 lg:grid-cols-4">
       <UFormField label="标签" class="min-w-0">
         <USelect
           :model-value="tagId || allFilterValue"
@@ -214,13 +216,14 @@ const activeChips = computed(() => {
     </div>
 
     <!-- 已激活筛选 Chips -->
-    <div v-if="activeChips.length > 0" class="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
-      <span class="text-xs text-text-muted mr-1">已筛选：</span>
+    <div v-if="activeChips.length > 0"
+      class="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border-subtle pt-2">
+      <span class="mr-1 text-xs text-text-muted">已筛选：</span>
       <button
         v-for="chip in activeChips"
         :key="chip.key"
         type="button"
-        class="inline-flex max-w-full items-center gap-1 rounded-sm border border-primary/25 bg-primary-bg px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary-hover-bg"
+        class="inline-flex max-w-full items-center gap-1 rounded-[4px] border border-primary/25 bg-primary-bg px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary-hover"
         @click="chip.clear()"
       >
         <span class="min-w-0 truncate" :title="chip.label">{{ chip.label }}</span>

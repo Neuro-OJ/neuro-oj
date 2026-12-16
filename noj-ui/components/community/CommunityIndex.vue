@@ -396,26 +396,27 @@ onMounted(() => {
 </script>
 
 <template>
-  <div :class="embedded ? 'w-full' : 'mx-auto w-full max-w-4xl px-6 py-10'">
-    <div class="mb-7 flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-3xl font-bold text-text">社区</h1>
-        <p class="mt-2 text-text-secondary">在题解、讨论和动态中一起成长。</p>
+  <div :class="embedded ? 'w-full space-y-3' : 'mx-auto w-full max-w-4xl space-y-3 px-6 py-8'">
+    <header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3">
+      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h1 class="text-[18px] font-semibold leading-tight tracking-[-0.02em] text-text">社区</h1>
+        <p class="text-xs text-text-muted">在题解、讨论和动态中一起成长。</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <UButton color="primary" variant="outline" v-if="config?.enabled && isLoggedIn" :to="scope.href('notifications')" icon="i-lucide-bell">本域通知</UButton>
-        <UButton color="primary" variant="outline" v-if="config?.permissions.moderate" :to="scope.href('manage')" icon="i-lucide-shield">社区管理</UButton>
+        <UButton color="neutral" variant="outline" size="xs" v-if="config?.enabled && isLoggedIn" :to="scope.href('notifications')" icon="i-lucide-bell">本域通知</UButton>
+        <UButton color="neutral" variant="outline" size="xs" v-if="config?.permissions.moderate" :to="scope.href('manage')" icon="i-lucide-shield">社区管理</UButton>
         <UButton
           v-if="config?.enabled && isLoggedIn && !config.read_only && !missingBoard"
           color="primary"
+          size="xs"
           :disabled="!canPublish"
           :title="canPublish ? '发布内容' : config.contest_silence ? '本域公开赛进行期间暂停发布，赛后恢复' : '当前账号没有发布此类内容的权限'"
           @click="prepareEditor"
         >
-          <UIcon name="i-lucide-plus" class="size-4" />发布内容
+          <UIcon name="i-lucide-plus" class="size-3.5" />发布内容
         </UButton>
       </div>
-    </div>
+    </header>
 
     <UAlert v-if="initialError" color="error" :title="extractApiError(initialError).message">
       <template #actions><UButton variant="outline" :loading="initialStatus === 'pending'" @click="retryInitial()">重试加载社区</UButton></template>
@@ -423,24 +424,24 @@ onMounted(() => {
     <div v-else-if="!config?.enabled" class="rounded-lg border border-border bg-bg-panel p-8 text-center text-text-secondary">社区功能暂未启用。</div>
     <div v-else-if="enabledTypes.length === 0" class="rounded-lg border border-border bg-bg-panel p-8 text-center text-text-secondary">所有内容模块均已关闭，暂无可用功能。</div>
     <template v-else>
-      <div class="mb-6 flex gap-2 overflow-x-auto border-b border-border" role="tablist">
+      <div class="flex gap-1 overflow-x-auto border-b border-border" role="tablist">
         <button
           v-for="t in enabledTypes"
           :key="t"
           type="button"
           role="tab"
           :aria-selected="activeType === t"
-          class="flex items-center whitespace-nowrap rounded-t-md px-4 py-3 text-sm transition-colors hover:bg-primary-bg"
-          :class="activeType === t ? 'border-b-2 border-signal font-semibold text-primary' : 'text-text-secondary'"
+          class="flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] transition-colors hover:text-text"
+          :class="activeType === t ? 'border-primary font-medium text-text' : 'border-transparent text-text-secondary'"
           @click="changeType(t)"
         >
-          <UIcon :name="t === 'discussion' ? 'i-lucide-message-square' : t === 'solution' ? 'i-lucide-lightbulb' : 'i-lucide-pen-line'" class="mr-1 inline-flex size-4" />
+          <UIcon :name="t === 'discussion' ? 'i-lucide-message-square' : t === 'solution' ? 'i-lucide-lightbulb' : 'i-lucide-pen-line'" class="size-3.5 shrink-0 opacity-80" />
           {{ typeLabel[t] }}
-          <span v-if="counts && counts[t] > 0" class="ml-1 rounded-full bg-primary-bg px-1.5 py-0.5 text-xs text-primary">{{ counts[t] }}</span>
+          <span v-if="counts && counts[t] > 0" class="rounded-[4px] bg-bg-sunken px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-text-secondary">{{ counts[t] }}</span>
         </button>
       </div>
 
-      <form class="mb-6 flex flex-wrap gap-3 rounded-lg border border-border bg-bg-panel p-4 shadow-card" @submit.prevent="applySearch">
+      <form class="card-elevated flex flex-wrap gap-3 p-3.5" @submit.prevent="applySearch">
         <label class="min-w-52 flex-1"><span class="mb-1 block text-xs text-text-secondary">标题或正文</span><div class="relative"><UIcon name="i-lucide-search" class="absolute left-3 top-2.5 text-text-secondary size-4" /><input v-model="searchKeyword" class="w-full rounded border border-border py-2 pl-9 pr-3 text-sm" placeholder="搜索帖子标题或正文"></div></label>
         <label class="min-w-44 flex-1"><span class="mb-1 block text-xs text-text-secondary">关联题目 ID</span><input v-model="searchProblemId" class="w-full rounded border border-border px-3 py-2 text-sm" placeholder="例如 1001"></label>
         <div class="flex items-end gap-2"><UButton color="primary" type="submit"><UIcon name="i-lucide-search" class="size-4" />搜索</UButton><UButton color="primary" variant="outline" v-if="isFiltering"  type="button" @click="clearSearch">清除</UButton></div>

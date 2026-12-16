@@ -18,11 +18,9 @@
 - `Vue <Transition>`、`::before` / `::after` 伪元素、`@keyframes` 允许保留
   `<style>` 块。
 
-## 仅亮色
+## 双主题（默认暗色 + 低眩光柔光浅色）
 
-`nuxt.config.ts` 里 `ui.colorMode: false`，不跟随系统暗色 —— 否则 `<html>` 加了
-`.dark` 会让 Nuxt UI 把原生复选框等渲染成暗色外观。暗色只存在于编辑器
-`.editor-dark` 区域。
+`nuxt.config.ts` 保持 `ui.colorMode: false`，站点主题由 SSR-safe `noj-theme` Cookie 驱动写入 `html[data-theme="light" | "dark"]`（默认 `dark`，定义见 `utils/site-theme.ts`）。暗色采用 Obsidian Graphite 深石墨碳黑，浅色采用 Soft Neutral White 柔和中性偏白（画布 `#f5f5f7` / 面板 `#fcfcfd`）。亮暗两套 `--c-*` 与 `--ui-*` 变量分别在 `app.vue` 与 `assets/css/main.css` 完整声明，**禁止在页面/组件中硬编码 `bg-white`、`bg-amber-50`、`bg-red-50` 等单态浅色类**，统一走语义 Token（`bg-bg-panel`、`bg-warning-bg`、`bg-verdict-wrong-bg` 等）。
 
 ## 可用 Tailwind 主题色
 
@@ -51,13 +49,13 @@
 
 ## 品牌 token
 
-| 角色           | 亮色      | 暗色      | 用途                                            |
-| -------------- | --------- | --------- | ----------------------------------------------- |
-| 品牌天青蓝     | `#0284c7` | `#38bdf8` | 高亮链接、关键按钮、激活项、品牌交互            |
-| 深邃科技海军蓝 | `#0b0f19` | `#131b2e` | 暗色底 / 暗色面板；正文另有 Slate 900 `#0f172a` |
-| 评测信号绿     | `#059669` | `#00e07a` | 评测状态、提交通过、运行就绪、动作              |
+| 角色           | 亮色（默认） | 暗色      | 用途                                               |
+| -------------- | ------------ | --------- | -------------------------------------------------- |
+| 深钴天青主色   | `#0369a1`    | `#38bdf8` | 高亮链接、关键按钮、激活项、焦点环、品牌交互       |
+| 中性钛灰/石墨  | `#f7f7f8`    | `#09090b` | 页面画布底色；面板 `#ffffff` / `#111115`           |
+| 评测信号绿     | `#047857`    | `#10b981` | 评测状态、提交通过、运行就绪、动作（暗色字 `#34d399`） |
 
-- 圆角 2–6 px（默认 4 px），数值文本用 `tabular-nums`。
+- 圆角 4–10 px（默认 6 px，面板 8 px），数值文本用 `font-mono tabular-nums`。
 - 改品牌 token
   必须同步：`noj-ui/app.vue`、`noj-ui/assets/css/main.css`、`noj-docs` 主题，
   以及 `dev-docs/design/noj-design-tokens.md`。

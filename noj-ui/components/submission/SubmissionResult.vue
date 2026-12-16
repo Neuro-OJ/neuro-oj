@@ -88,29 +88,38 @@ const subtasks = computed(() =>
 <template>
   <div class="space-y-3">
     <UAlert v-if="!visible" color="info" title="提交已受理，比赛规定的结果暂未公开" />
-    <div v-else class="flex flex-wrap items-stretch overflow-hidden rounded-lg border border-border bg-bg-panel">
-      <div class="flex min-w-0 flex-1 items-center gap-3 border-l-[3px] px-4 py-2.5"
-        :class="summary.tone === 'success' ? 'border-l-verdict-accepted' : summary.tone === 'error' ? 'border-l-verdict-wrong' : 'border-l-border-strong'">
-        <h3 class="text-base font-semibold"
-          :class="[summary.tone === 'success' ? 'text-verdict-accepted' : summary.tone === 'error' ? 'text-verdict-wrong' : 'text-text', { 'animate-pulse': summary.pending }]">
-          {{ summary.label }}
-        </h3>
-        <p class="truncate text-xs text-text-muted">{{ summary.description }}</p>
+    <div v-else class="card-elevated flex flex-wrap items-stretch overflow-hidden">
+      <div class="flex min-w-0 flex-1 items-center gap-3.5 px-4 py-3">
+        <span
+          class="flex size-9 shrink-0 items-center justify-center rounded-lg"
+          :class="summary.tone === 'success' ? 'bg-verdict-accepted-bg text-verdict-accepted' : summary.tone === 'error' ? 'bg-verdict-wrong-bg text-verdict-wrong' : 'bg-bg-sunken text-text-secondary'"
+          aria-hidden="true"
+        >
+          <UIcon :name="summary.icon" class="size-4.5"
+            :class="{ 'animate-spin': summary.icon === 'i-lucide-loader-2' }" />
+        </span>
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold tracking-[-0.015em]"
+            :class="[summary.tone === 'success' ? 'text-verdict-accepted' : summary.tone === 'error' ? 'text-verdict-wrong' : 'text-text', { 'animate-pulse': summary.pending }]">
+            {{ summary.label }}
+          </h3>
+          <p class="mt-0.5 truncate text-xs text-text-muted">{{ summary.description }}</p>
+        </div>
       </div>
-      <dl class="flex divide-x divide-border border-l border-border font-mono tabular-nums">
-        <div v-if="submission.result?.score != null" class="flex flex-col justify-center px-4 py-1.5">
+      <dl class="flex divide-x divide-border border-t border-border font-mono tabular-nums sm:border-t-0 sm:border-l">
+        <div v-if="submission.result?.score != null" class="flex flex-col justify-center px-4 py-2">
           <dt class="text-[11px] text-text-muted">得分</dt>
-          <dd class="text-sm font-semibold text-text">
+          <dd class="text-base font-semibold tracking-[-0.02em] text-text">
             <span>{{ formatScore(submission.result.score) }}</span><span class="ml-0.5 text-[11px] font-normal text-text-muted">分</span>
           </dd>
         </div>
-        <div v-if="submission.result?.time_ms != null" class="flex flex-col justify-center px-4 py-1.5">
-          <dt class="text-[11px] text-text-muted">时间</dt>
-          <dd class="text-sm text-text">{{ formatTime(submission.result.time_ms) }}</dd>
+        <div v-if="submission.result?.time_ms != null" class="flex flex-col justify-center px-4 py-2">
+          <dt class="text-[11px] text-text-muted">耗时</dt>
+          <dd class="text-sm font-medium text-text">{{ formatTime(submission.result.time_ms) }}</dd>
         </div>
-        <div v-if="submission.result?.memory_kb != null" class="flex flex-col justify-center px-4 py-1.5">
+        <div v-if="submission.result?.memory_kb != null" class="flex flex-col justify-center px-4 py-2">
           <dt class="text-[11px] text-text-muted">内存</dt>
-          <dd class="text-sm text-text">{{ formatMemory(submission.result.memory_kb) }}</dd>
+          <dd class="text-sm font-medium text-text">{{ formatMemory(submission.result.memory_kb) }}</dd>
         </div>
       </dl>
     </div>
@@ -130,11 +139,20 @@ const subtasks = computed(() =>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="subtask in subtasks" :key="subtask.id" class="border-t border-border">
-              <td class="py-1.5 font-mono">{{ subtask.id }}</td>
-              <td class="py-1.5">{{ getResultDef(subtask.verdict ?? subtask.status).label }}</td>
-              <td
-                class="py-1.5 text-right font-mono tabular-nums">{{ formatScore(subtask.score) }} / {{ formatScore(subtask.max_score) }}</td>
+            <tr v-for="subtask in subtasks" :key="subtask.id" class="border-t border-border-subtle">
+              <td class="py-2 font-mono text-xs text-text-secondary">{{ subtask.id }}</td>
+              <td class="py-2 font-medium">{{ getResultDef(subtask.verdict ?? subtask.status).label }}</td>
+              <td class="py-2 text-right font-mono tabular-nums">
+                <div class="inline-flex items-center justify-end gap-2.5">
+                  <span class="hidden h-1.5 w-16 overflow-hidden rounded-full bg-bg-sunken sm:inline-block"
+                    aria-hidden="true">
+                    <span class="block h-full rounded-full"
+                      :class="subtask.max_score > 0 && subtask.score >= subtask.max_score ? 'bg-verdict-accepted' : subtask.score > 0 ? 'bg-verdict-partial' : 'bg-verdict-wrong'"
+                      :style="{ width: `${subtask.max_score > 0 ? Math.min(100, Math.round((subtask.score * 100) / subtask.max_score)) : 0}%` }" />
+                  </span>
+                  <span>{{ formatScore(subtask.score) }} / {{ formatScore(subtask.max_score) }}</span>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>

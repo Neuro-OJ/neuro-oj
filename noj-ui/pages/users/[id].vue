@@ -224,7 +224,7 @@ function formatDate(iso: string): string {
                 <!-- 头像 -->
                 <UserIdentity :user="profile.user" :show-username="false" size="lg" />
                 <div class="flex flex-col gap-1.5">
-                  <h1 class="text-2xl font-bold text-text">{{ profile.user.username }}</h1>
+                  <h1 class="text-[20px] font-semibold leading-tight tracking-[-0.025em] text-text">{{ profile.user.username }}</h1>
                   <div class="flex items-center gap-2 text-sm text-text-muted">
                     <UIcon name="i-lucide-calendar" class="size-3.5" />
                     <span>{{ formatDate(profile.user.created_at) }} 注册</span>

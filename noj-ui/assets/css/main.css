@@ -1,38 +1,35 @@
 /* Neuro OJ 前端样式入口：Tailwind v4 + Nuxt UI 集成
- * 设计 token 单一事实来源：app.vue :root 的 --c-* 变量。
- * 本文件通过 @theme 建立 Tailwind 主题、通过 --ui-* 映射 Nuxt UI 语义。
+ * 设计 token 单一事实来源：app.vue 的 :root / html[data-theme="light"]。
+ * 视觉体系：Obsidian Graphite（暗色默认）+ Soft Neutral White（柔和中性偏白浅色）
+ * 结合 Vercel Geist 中性阶、Linear 表面阶梯与深钴天青 / 翡翠信号绿语义色。
  */
 @import "tailwindcss";
 @import "@nuxt/ui";
-@import "./prose.css";
-@import "./motion.css";
 
-/* 赛题保护仅标记元数据，条纹之外保留文字说明以便辨认。 */
+/* 赛题保护标记：斜纹底色走语义 token，保留文字可读性 */
 .contest-protected {
-  /* 条纹取语义底色，随终端主题与编辑器亮色区域切换，正文对比度不受影响。 */
   background: repeating-linear-gradient(135deg, var(--c-bg-sunken) 0 8px, var(--c-bg-elevated) 8px 16px);
   border-radius: 4px;
   padding: 0.5rem;
 }
 
-/* ---- Tailwind v4 主题：将现有 --c-* 设计 token 映射为 Tailwind 主题 ---- */
-/* 在使用位置解析语义颜色，才能继承编辑器局部的 --c-* 明暗变量。 */
+/* ---- Tailwind v4 主题：将 --c-* 设计 token 映射为 Tailwind 工具类 ---- */
 @theme inline {
-  /* 主色（天青蓝 Brand Azure）：基础 + 完整色阶（Nuxt UI color="primary" 需要 300/600 等档位） */
+  /* 主色（深钴天青 Brand Cobalt Sky）：基础 + 完整色阶 */
   --color-primary: var(--c-primary);
-  --color-primary-50: #f4f5fd;
-  --color-primary-100: #eaecfa;
-  --color-primary-200: #d5d9f5;
-  --color-primary-300: #b2b8f0;
-  --color-primary-400: #8d95e6;
-  --color-primary-500: #7c85de;
-  --color-primary-600: #5e6ad2;
-  --color-primary-700: #4c57c0;
-  --color-primary-800: #3f489e;
-  --color-primary-900: #363d80;
-  --color-primary-950: #22264d;
+  --color-primary-50: #f0f9ff;
+  --color-primary-100: #e0f2fe;
+  --color-primary-200: #bae6fd;
+  --color-primary-300: #7dd3fc;
+  --color-primary-400: #38bdf8;
+  --color-primary-500: #0ea5e9;
+  --color-primary-600: #0284c7;
+  --color-primary-700: #0369a1;
+  --color-primary-800: #075985;
+  --color-primary-900: #0c4a6e;
+  --color-primary-950: #082f49;
 
-  /* 语义主色变体（现有 bg-primary-dark 等工具类依赖） */
+  /* 语义主色变体 */
   --color-primary-dark: var(--c-primary-dark);
   --color-primary-light: var(--c-primary-light);
   --color-primary-bg: var(--c-primary-bg);
@@ -49,7 +46,7 @@
   --color-signal-dark-rgb: var(--c-signal-dark-rgb);
   --color-on-signal: var(--c-on-signal);
 
-  /* 文本/边框/背景 */
+  /* 文本/边框/表面 */
   --color-text: var(--c-text);
   --color-text-secondary: var(--c-text-secondary);
   --color-text-muted: var(--c-text-muted);
@@ -66,7 +63,6 @@
   --color-bg-dark: var(--c-bg-dark);
   --color-bg-dark-2: var(--c-bg-dark-2);
   --color-bg-dark-3: var(--c-bg-dark-3);
-  /* 深色背景上的正文色（footer 等），保证 WCAG AA 对比度 */
   --color-text-on-dark: var(--c-text-on-dark);
 
   /* 评测结果与难度语义色 */
@@ -86,29 +82,27 @@
   --color-diff-medium: var(--c-diff-medium);
   --color-diff-hard: var(--c-diff-hard);
 
-  /* 状态色（现有 text-success-text 等工具类依赖） */
+  /* 状态色 */
   --color-success-text: var(--c-success-text);
   --color-info-text: var(--c-info-text);
   --color-warning-text: var(--c-warning-text);
   --color-error-text: var(--c-error-text);
-  /* 状态基础色 + 300/600 档（Nuxt UI color="success/error" 等需要） */
   --color-success: var(--c-success-text);
-  --color-success-300: #6fc58c;
+  --color-success-300: #6ee7b7;
   --color-success-600: var(--c-success-text);
   --color-info: var(--c-info-text);
-  --color-info-300: #9aaeef;
+  --color-info-300: #7dd3fc;
   --color-info-600: var(--c-info-text);
   --color-warning: var(--c-warning-text);
   --color-warning-300: #fcd34d;
   --color-warning-600: var(--c-warning-text);
-  /* 警示横幅底色/描边：走 --c-* token，随主题切换 */
   --color-warning-bg: var(--c-warning-bg);
   --color-warning-border: var(--c-warning-border);
   --color-error: var(--c-error-text);
   --color-error-300: #fda4af;
   --color-error-600: var(--c-error-text);
 
-  /* 圆角：工具型近直角（2px / 3px / 4px / 6px） */
+  /* 严格克制圆角刻度（Geist / Linear 工具密度） */
   --radius: 6px;
   --radius-xs: 3px;
   --radius-sm: 4px;
@@ -117,84 +111,80 @@
   --radius-xl: 10px;
   --radius-2xl: 12px;
 
-  /* 阴影：卡片极轻微、浮层保留明确层次 */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-dropdown: 0 4px 12px -2px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.06);
-  --shadow-modal: 0 24px 48px -12px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  /* 阴影层次：静置面板靠 1px 发丝边声明边界，仅浮层使用柔和偏移投影 */
+  --shadow-card: inset 0 1px 0 var(--c-surface-highlight), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --shadow-dropdown: 0 10px 28px -6px rgba(9, 9, 11, 0.14), 0 0 0 1px var(--c-border-strong);
+  --shadow-modal: 0 24px 56px -12px rgba(9, 9, 11, 0.24), 0 0 0 1px var(--c-border-strong);
 
-  /* 加载动画：spin 0.8s（对齐现有 animate-spin-slow） */
   --animate-spin-slow: spin 0.8s linear infinite;
 
-  /* Geist / Geist Mono 随包自托管（@fontsource-variable），中文回退系统字体 */
-  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+  /* Geist / Geist Mono 随包自托管（@fontsource-variable），中文回退系统无衬线 */
+  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
 
-  /* 自定义字号刻度（对齐项目中使用的任意字号，命名 token 便于统一管理）
-   * Tailwind v4 中 --text-<name> 自动生成 text-<name> 工具类 */
-  --text-11px: 0.6875rem; /* 11px */
-  --text-13px: 0.8125rem; /* 13px */
-  --text-15px: 0.9375rem; /* 15px */
-  --text-17px: 1.0625rem; /* 17px */
-  --text-22px: 1.375rem; /* 22px */
-  --text-28px: 1.75rem; /* 28px */
+  /* 紧凑字号刻度 */
+  --text-11px: 0.6875rem;
+  --text-13px: 0.8125rem;
+  --text-15px: 0.9375rem;
+  --text-17px: 1.0625rem;
+  --text-22px: 1.375rem;
+  --text-28px: 1.75rem;
 }
 
-/* ---- 公开赛收编题目标识（VULN-07）----
- * 浅灰底 + 45° 斜线条纹：仅特权用户（管理员 / 题目所有者）能在列表中看到
- * `is_contest_hidden: true` 的行/卡片，用于提醒"这题已被公开赛收编，对普通用户隐藏"。
- * 用 Tailwind v4 的 @utility 定义（而非普通 CSS 类），以便叠加 hover:/dark: 变体，
- * 并让类名成为 Tailwind 可识别的候选（`utils/contestHidden.ts` 引用同一类名）。 */
+/* ---- 公开赛收编题目标识（VULN-07）---- */
 @utility contest-hidden-stripes {
   background-image: repeating-linear-gradient(
     45deg,
-    #f3f4f6,
-    #f3f4f6 10px,
-    #e5e7eb,
-    #e5e7eb 20px
+    var(--c-bg-sunken),
+    var(--c-bg-sunken) 10px,
+    var(--c-border-subtle) 10px,
+    var(--c-border-subtle) 20px
   );
 }
 
-/* ---- 背景微质感装饰 (Clean Cyber Azure Grid) ---- */
 @utility bg-tech-grid {
   background-image: none;
 }
 
-/* ---- native 输入框焦点样式（品牌天青蓝）---- */
 @utility input-base-focus {
   border-color: var(--c-primary);
-  box-shadow: 0 0 0 2px rgba(44, 76, 202, 0.15);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-primary) 18%, transparent);
 }
 
-/* ---- 榜单微质感徽章 (Top 3 Metallic Accent) ---- */
+/* ---- 榜单金属徽章 ---- */
 @utility rank-badge-gold {
-  background: #fbf5e1;
-  border: 1px solid #ecd898;
-  color: #8f6a00;
+  background: color-mix(in srgb, #f59e0b 14%, var(--c-bg-panel));
+  border: 1px solid color-mix(in srgb, #f59e0b 35%, var(--c-border));
+  color: var(--c-warning-text);
 }
 
 @utility rank-badge-silver {
-  background: #f0efea;
-  border: 1px solid #cdccc5;
-  color: #52524c;
+  background: var(--c-bg-sunken);
+  border: 1px solid var(--c-border-strong);
+  color: var(--c-text-secondary);
 }
 
 @utility rank-badge-bronze {
-  background: #fbefe6;
-  border: 1px solid #e8c4a8;
-  color: #9a4a12;
+  background: color-mix(in srgb, #c2410c 12%, var(--c-bg-panel));
+  border: 1px solid color-mix(in srgb, #c2410c 30%, var(--c-border));
+  color: var(--c-verdict-limit);
 }
 
-/* ---- 独立卡片专用立体感（白色专用面板底，彻底与浅蓝页面底分离） ---- */
+/* ---- 表面面板：1px 边框 + 暗色顶部微高光丝线 ---- */
 @utility card-elevated {
   background-color: var(--c-bg-panel);
   border: 1px solid var(--c-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
 }
 
-/* ---- 无障碍：键盘焦点可见（WCAG 2.4.7）----
- * 自定义链接/按钮无 focus-visible 样式类时，由浏览器默认 outline 兜底；
- * 此处统一为品牌天青蓝焦点环；Nuxt UI 组件自带 focus-visible:outline-3 类（utility 层）优先。 */
+/* ---- 精密点阵图表画布背景 ---- */
+@utility bg-chart-dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--c-text) 9%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* ---- 无障碍：键盘焦点可见（WCAG 2.4.7）---- */
 @layer base {
   a:focus-visible,
   button:focus-visible,
@@ -205,13 +195,13 @@
   }
 }
 
-/* ---- 全局去噪工作台底座与浏览器原生表面换肤 ---- */
+/* ---- 全局工作台底座与原生表面换肤 ---- */
 @layer base {
   html {
-    /* 基准 14px：Geist 字面偏大，14px 与 Linear/Vercel 正文一致 */
     font-size: 14px;
     font-family: var(--font-sans);
     scrollbar-gutter: stable;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   body {
@@ -240,10 +230,6 @@
     scrollbar-width: thin;
     scrollbar-color: var(--c-border-strong) transparent;
   }
-
-  .editor-dark .bg-tech-grid {
-    background-image: radial-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px);
-  }
 }
 
 /* ---- 无障碍：尊重系统 reduced-motion 偏好 ---- */
@@ -258,621 +244,359 @@
   }
 }
 
-/* ---- 将设计 token 映射到 Nuxt UI 语义变量，保持组件默认观感 ---- */
+/* ---- Nuxt UI v4 语义变量映射（暗色默认 + 低眩光柔光浅色） ---- */
 :root,
-.editor-light,
+html[data-theme="dark"],
 .editor-dark {
-  /* Nuxt UI 语义状态色统一走主题 token，避免亮色模式回退到低对比的默认 500 档（如 yellow-500 白底仅 1.9:1） */
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-dropdown: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 36px -6px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--c-border-strong);
+  --shadow-modal: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 28px 64px -12px rgba(0, 0, 0, 0.78), 0 0 0 1px var(--c-border-strong);
+  /* Nuxt UI 语义状态色统一走主题 token */
   --ui-primary: var(--c-primary);
   --ui-success: var(--c-success-text);
   --ui-info: var(--c-info-text);
   --ui-warning: var(--c-warning-text);
   --ui-error: var(--c-error-text);
-  --ui-color-primary-50: #f4f5fd;
-  --ui-color-primary-100: #eaecfa;
-  --ui-color-primary-200: #d5d9f5;
-  --ui-color-primary-300: #b2b8f0;
-  --ui-color-primary-400: #8d95e6;
-  --ui-color-primary-500: #7c85de;
-  --ui-color-primary-600: #5e6ad2;
-  --ui-color-primary-700: #4c57c0;
-  --ui-color-primary-800: #3f489e;
-  --ui-color-primary-900: #363d80;
-  --ui-color-primary-950: #22264d;
-  /* Nuxt UI success 使用评测信号绿（Emerald 700）：成功/通过状态组件 */
-  --ui-color-success-50: #ecf8f0;
-  --ui-color-success-100: #d3efdc;
-  --ui-color-success-200: #a7dfb9;
-  --ui-color-success-300: #6fc58c;
-  --ui-color-success-400: #3fa864;
-  --ui-color-success-500: #24904c;
-  --ui-color-success-600: #17803d;
-  --ui-color-success-700: #126b33;
-  --ui-color-success-800: #10552a;
-  --ui-color-success-900: #0e4524;
-  --ui-color-success-950: #062612;
-  /* Nuxt UI neutral 映射为暖中性灰 */
-  --ui-color-neutral-50: #fafafa;
-  --ui-color-neutral-100: #f5f5f5;
-  --ui-color-neutral-200: #ebebeb;
-  --ui-color-neutral-300: #d6d6d6;
-  --ui-color-neutral-400: #a8a8a8;
-  --ui-color-neutral-500: #8f8f8f;
-  --ui-color-neutral-600: #666666;
-  --ui-color-neutral-700: #4d4d4d;
-  --ui-color-neutral-800: #2e2e2e;
-  --ui-color-neutral-900: #171717;
-  --ui-color-neutral-950: #0a0a0a;
+  --ui-color-primary-50: #f0f9ff;
+  --ui-color-primary-100: #e0f2fe;
+  --ui-color-primary-200: #bae6fd;
+  --ui-color-primary-300: #7dd3fc;
+  --ui-color-primary-400: #38bdf8;
+  --ui-color-primary-500: #0ea5e9;
+  --ui-color-primary-600: #0284c7;
+  --ui-color-primary-700: #0369a1;
+  --ui-color-primary-800: #075985;
+  --ui-color-primary-900: #0c4a6e;
+  --ui-color-primary-950: #082f49;
+  --ui-color-success-50: #ecfdf5;
+  --ui-color-success-100: #d1fae5;
+  --ui-color-success-200: #a7f3d0;
+  --ui-color-success-300: #6ee7b7;
+  --ui-color-success-400: #34d399;
+  --ui-color-success-500: #10b981;
+  --ui-color-success-600: #059669;
+  --ui-color-success-700: #047857;
+  --ui-color-success-800: #065f46;
+  --ui-color-success-900: #064e3b;
+  --ui-color-success-950: #022c22;
+  /* 暗色反转中性阶，使 Nuxt UI neutral variant 在暗底上具备精确对比度 */
+  --ui-color-neutral-50: #09090b;
+  --ui-color-neutral-100: #111115;
+  --ui-color-neutral-200: #1d1d23;
+  --ui-color-neutral-300: #2b2b33;
+  --ui-color-neutral-400: #4a4a55;
+  --ui-color-neutral-500: #71717a;
+  --ui-color-neutral-600: #84848e;
+  --ui-color-neutral-700: #a1a1aa;
+  --ui-color-neutral-800: #d4d4d8;
+  --ui-color-neutral-900: #f4f4f6;
+  --ui-color-neutral-950: #ffffff;
   --ui-radius: var(--radius);
   --ui-bg: var(--c-bg-panel);
   --ui-bg-muted: var(--c-bg-sunken);
-  --ui-bg-elevated: var(--c-bg-panel);
+  --ui-bg-elevated: var(--c-bg-elevated);
+  --ui-bg-accented: var(--c-bg-elevated);
+  --ui-bg-inverted: #f4f4f6;
   --ui-border: var(--c-border);
+  --ui-border-muted: var(--c-border-subtle);
   --ui-border-accented: var(--c-border-strong);
   --ui-text: var(--c-text);
   --ui-text-muted: var(--c-text-muted);
   --ui-text-dimmed: var(--c-text-muted);
   --ui-text-toned: var(--c-text-secondary);
   --ui-text-highlighted: var(--c-text);
+  --ui-text-inverted: #09090b;
 }
 
-.editor-dark {
-  --ui-text-inverted: var(--c-bg-page);
+html[data-theme="light"],
+.editor-light {
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --shadow-dropdown: 0 10px 28px -6px rgba(9, 9, 11, 0.13), 0 0 0 1px var(--c-border-strong);
+  --shadow-modal: 0 24px 56px -12px rgba(9, 9, 11, 0.22), 0 0 0 1px var(--c-border-strong);
+  --ui-primary: var(--c-primary);
+  --ui-success: var(--c-success-text);
+  --ui-info: var(--c-info-text);
+  --ui-warning: var(--c-warning-text);
+  --ui-error: var(--c-error-text);
+  --ui-bg: var(--c-bg-panel);
+  --ui-bg-muted: var(--c-bg-sunken);
+  --ui-bg-elevated: var(--c-bg-elevated);
+  --ui-bg-accented: var(--c-bg-sunken);
+  --ui-bg-inverted: #141417;
+  --ui-border: var(--c-border);
+  --ui-border-muted: var(--c-border-subtle);
+  --ui-border-accented: var(--c-border-strong);
+  --ui-text: var(--c-text);
+  --ui-text-muted: var(--c-text-muted);
+  --ui-text-dimmed: var(--c-text-muted);
+  --ui-text-toned: var(--c-text-secondary);
+  --ui-text-highlighted: var(--c-text);
+  --ui-text-inverted: #fcfcfd;
+  /* 柔和中性偏白阶（干净通透，避免刺眼荧光感） */
+  --ui-color-neutral-50: #fcfcfd;
+  --ui-color-neutral-100: #f5f5f7;
+  --ui-color-neutral-200: #efeff2;
+  --ui-color-neutral-300: #e2e2e7;
+  --ui-color-neutral-400: #a1a1aa;
+  --ui-color-neutral-500: #71717a;
+  --ui-color-neutral-600: #63636c;
+  --ui-color-neutral-700: #4e4e57;
+  --ui-color-neutral-800: #27272a;
+  --ui-color-neutral-900: #141417;
+  --ui-color-neutral-950: #09090b;
 }
 
-/* ---- 弹层层级（Nuxt UI v4 / reka-ui）----
- * USelect / UDropdown / UPopover 等弹出层 teleport 到 body，reka-ui 会把
- * content 的 computed z-index（auto）写为 wrapper 的**内联样式**
- * `z-index: auto`，页面内任意 z-index ≥ 1 的元素（如聚焦的 UInput
- * 自带 focus-visible:z-[1]、固定导航栏）会盖住它们，导致「输入框盖住
- * 下拉展开层」。须用 !important 压过内联样式（radix/reka 惯例层级）。 */
+/* ---- @tailwindcss/typography 插件 ---- */
+@plugin "@tailwindcss/typography";
+
+/* ---- prose-neuro 题面与文档排版主题（65–75ch 舒适阅读节奏） ---- */
+.prose-neuro {
+  overflow-wrap: break-word;
+  --tw-prose-body: var(--c-text);
+  --tw-prose-headings: var(--c-text);
+  --tw-prose-links: var(--c-primary);
+  --tw-prose-bold: var(--c-text);
+  --tw-prose-code: var(--c-primary);
+  --tw-prose-quotes: var(--c-text-secondary);
+  --tw-prose-quote-borders: var(--c-primary);
+  --tw-prose-th-borders: var(--c-border);
+  --tw-prose-td-borders: var(--c-border);
+  --tw-prose-pre-bg: #0c0c0f;
+  --tw-prose-pre-code: #e4e4e7;
+}
+
+.prose-neuro code::before,
+.prose-neuro code::after {
+  content: "";
+}
+
+.prose-neuro code:not(pre code) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+  line-height: 1.35;
+  background: var(--c-bg-sunken);
+  border: 1px solid var(--c-border);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--c-primary);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.prose-neuro strong {
+  font-weight: 600;
+  color: var(--c-text);
+}
+
+.prose-neuro pre {
+  background: var(--c-bg-dark-3);
+  border: 1px solid var(--c-border-strong);
+  border-radius: 6px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 0.5em 0 0.9em 0;
+}
+
+.prose-neuro pre code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 0;
+  background: transparent;
+  color: #e4e4e7;
+}
+
+.prose-neuro blockquote {
+  padding: 0.5em 1em;
+  margin: 0.8em 0;
+  background: var(--c-primary-bg);
+  color: var(--c-text-secondary);
+  border-radius: 0 6px 6px 0;
+  font-weight: 400;
+}
+
+.prose-neuro blockquote p:first-of-type {
+  margin-top: 0;
+}
+
+.prose-neuro blockquote p:last-of-type {
+  margin-bottom: 0;
+}
+
+.prose-neuro table {
+  border-collapse: collapse;
+  margin: 0.8em 0;
+  width: 100%;
+  font-size: 13.5px;
+  line-height: 1.6;
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.prose-neuro thead th {
+  background: var(--c-bg-sunken);
+  color: var(--c-text);
+  font-weight: 600;
+  padding: 8px 12px;
+  border: 1px solid var(--c-border);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.prose-neuro tbody td {
+  padding: 8px 12px;
+  border: 1px solid var(--c-border);
+  color: var(--c-text);
+  vertical-align: top;
+  min-width: 8em;
+}
+
+.prose-neuro tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--c-bg-sunken) 45%, transparent);
+}
+
+.prose-neuro td code:not(pre code),
+.prose-neuro th code:not(pre code) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: inline;
+  font-size: 0.85em;
+}
+
+.prose-neuro td p,
+.prose-neuro th p {
+  margin: 0;
+}
+
+.prose-neuro a {
+  color: var(--c-primary);
+  text-decoration: none;
+}
+
+.prose-neuro a:hover {
+  text-decoration: underline;
+}
+
+.prose-neuro ul > li::marker,
+.prose-neuro ol > li::marker {
+  color: var(--c-text-muted);
+}
+
+.prose-neuro h1,
+.prose-neuro h2 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.prose-neuro h3,
+.prose-neuro h4 {
+  font-weight: 600;
+}
+
+.prose-neuro .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* ---- 弹层层级（Nuxt UI v4 / reka-ui）---- */
 [data-reka-popper-content-wrapper] {
   z-index: 50 !important;
 }
 
-/* ==========================================================================
-   终端风格：等宽为主、琥珀色交互、高对比判定色，分深色（默认）与浅色两套。
-   app.vue 在 SSR 阶段按 noj-theme cookie 写入 html[data-theme]（见 utils/site-theme.ts）。
-   app.vue 的 :root 是浅色基线；深色用 html:root:not([data-theme="light"])、浅色用
-   html[data-theme="light"]，特异性都高于 :root，不依赖样式表加载顺序。
-   ========================================================================== */
-
-/* Nuxt UI 在 body 上指定亮色，会截断 html 的主题，导致原生日期按钮在深色底上不可见。 */
-html[data-theme] body {
-  color-scheme: inherit;
+/* ---- 统一克制微动效与 Vue Transition ---- */
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-/* ---- 深色：墨黑底 ---- */
-html:root:not([data-theme="light"]) {
-  color-scheme: dark;
-  --c-bg-page: #0a0c0d;
-  --c-bg-panel: #101315;
-  --c-bg-card: #101315;
-  --c-bg-elevated: #161a1d;
-  --c-bg-sunken: #060708;
-  --c-bg-dark: #060708;
-  --c-white: #101315;
-  --c-border: #1e2428;
-  --c-border-subtle: #171b1e;
-  --c-border-strong: #2c343a;
-  --c-text: #d7e0e6;
-  --c-text-secondary: #9aa6ae;
-  --c-text-muted: #818d95; /* 在 panel / elevated / neutral-200 上均 ≥ 4.5:1 */
-  --c-text-on-dark: #d7e0e6;
-  --c-primary: #ffb224;
-  --c-primary-dark: #f59e0b;
-  --c-primary-light: #ffc85c;
-  --c-primary-bg: rgba(255, 178, 36, 0.1);
-  --c-primary-hover-bg: rgba(255, 178, 36, 0.16);
-  --c-primary-active-bg: rgba(255, 178, 36, 0.24);
-  --c-primary-text: #ffb224;
-  --c-signal: #3ddc84;
-  --c-signal-deep: #2fbf6f;
-  --c-signal-rgb: 61, 220, 132;
-  --c-on-signal: #0a0c0d;
-  --c-success-text: #3ddc84;
-  --c-info-text: #ffb224;
-  --c-warning-text: #e6c84a;
-  --c-warning-bg: rgba(230, 200, 74, 0.1);
-  --c-warning-border: rgba(230, 200, 74, 0.35);
-  --c-error-text: #ff5f6d;
-  --c-verdict-accepted: #3ddc84;
-  --c-verdict-accepted-bg: rgba(61, 220, 132, 0.12);
-  --c-verdict-partial: #e6c84a;
-  --c-verdict-partial-bg: rgba(230, 200, 74, 0.12);
-  --c-verdict-wrong: #ff5f6d;
-  --c-verdict-wrong-bg: rgba(255, 95, 109, 0.12);
-  --c-verdict-limit: #ff9a3c;
-  --c-verdict-limit-bg: rgba(255, 154, 60, 0.12);
-  --c-verdict-judging: #ffb224;
-  --c-verdict-judging-bg: rgba(255, 178, 36, 0.12);
-  --c-verdict-pending: #8a959c;
-  --c-verdict-pending-bg: rgba(138, 149, 156, 0.12);
-  --c-diff-easy: #3ddc84;
-  --c-diff-medium: #e6c84a;
-  --c-diff-hard: #ff5f6d;
-  --font-sans: "Geist Mono Variable", "JetBrains Mono", ui-monospace, "PingFang SC", "Microsoft YaHei", monospace;
-  --radius: 3px;
-  --radius-xs: 2px;
-  --radius-sm: 2px;
-  --radius-md: 3px;
-  --radius-lg: 4px;
-  --radius-xl: 4px;
-  --radius-2xl: 6px;
-  --shadow-card: none;
-  --shadow-dropdown: 0 8px 24px rgba(0, 0, 0, 0.6), 0 0 0 1px #2c343a;
-  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.7), 0 0 0 1px #2c343a;
-  --ui-text-inverted: #0a0c0d;
-  --ui-bg-inverted: #d7e0e6;
-  --ui-color-neutral-50: #060708;
-  --ui-color-neutral-100: #101315;
-  --ui-color-neutral-200: #1e2428;
-  --ui-color-neutral-300: #2c343a;
-  --ui-color-neutral-400: #4a555c;
-  --ui-color-neutral-500: #818d95;
-  --ui-color-neutral-600: #8a959c;
-  --ui-color-neutral-700: #9aa6ae;
-  --ui-color-neutral-800: #c2ccd2;
-  --ui-color-neutral-900: #d7e0e6;
-  --ui-color-neutral-950: #eef3f6;
+@keyframes dropIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-/* ---- 浅色：纸白底，同一套终端排版；琥珀加深到白底可读，判定色取 700–800 档 ---- */
-html[data-theme="light"],
-html[data-theme="light"] .editor-light {
-  color-scheme: light;
-  --c-bg-page: #f7f7f5;
-  --c-bg-panel: #ffffff;
-  --c-bg-card: #ffffff;
-  --c-bg-elevated: #ffffff;
-  --c-bg-sunken: #efefec;
-  --c-white: #ffffff;
-  --c-border: #e3e3df;
-  --c-border-subtle: #ececea;
-  --c-border-strong: #cfcfca;
-  --c-text: #16181a;
-  --c-text-secondary: #4a5157;
-  --c-text-muted: #5a6268; /* 白底 6.2:1，最深的 neutral-200 底 4.8:1 */
-  --c-primary: #9a4a08; /* 白底 6.25:1，sunken / 行内代码底 5.42:1，均 ≥ 4.5:1 */
-  --c-primary-dark: #7c3b06;
-  --c-primary-light: #b45309;
-  --c-primary-bg: rgba(154, 74, 8, 0.08);
-  --c-primary-hover-bg: rgba(154, 74, 8, 0.13);
-  --c-primary-active-bg: rgba(154, 74, 8, 0.19);
-  --c-primary-text: #9a4a08;
-  --c-signal: #166534; /* 白底 7.1:1，sunken 底 6.2:1 */
-  --c-signal-deep: #14532d;
-  --c-signal-rgb: 22, 101, 52;
-  --c-on-signal: #ffffff;
-  --c-success-text: #166534;
-  --c-info-text: #9a4a08;
-  --c-warning-text: #854d0e;
-  --c-warning-bg: #fdf5e6;
-  --c-warning-border: #f0d9a8;
-  --c-error-text: #b91c1c;
-  --c-verdict-accepted: #166534;
-  --c-verdict-accepted-bg: rgba(22, 101, 52, 0.08);
-  --c-verdict-partial: #854d0e;
-  --c-verdict-partial-bg: rgba(133, 77, 14, 0.08);
-  --c-verdict-wrong: #b91c1c;
-  --c-verdict-wrong-bg: rgba(185, 28, 28, 0.07);
-  --c-verdict-limit: #9a3412;
-  --c-verdict-limit-bg: rgba(154, 52, 18, 0.08);
-  --c-verdict-judging: #9a4a08;
-  --c-verdict-judging-bg: rgba(180, 83, 9, 0.08);
-  --c-verdict-pending: #5a6268;
-  --c-verdict-pending-bg: rgba(90, 98, 104, 0.08);
-  --c-diff-easy: #166534;
-  --c-diff-medium: #854d0e;
-  --c-diff-hard: #b91c1c;
-  --font-sans: "Geist Mono Variable", "JetBrains Mono", ui-monospace, "PingFang SC", "Microsoft YaHei", monospace;
-  --radius: 3px;
-  --radius-xs: 2px;
-  --radius-sm: 2px;
-  --radius-md: 3px;
-  --radius-lg: 4px;
-  --radius-xl: 4px;
-  --radius-2xl: 6px;
-  --shadow-card: none;
-  --shadow-dropdown: 0 8px 24px rgba(0, 0, 0, 0.08), 0 0 0 1px #cfcfca;
-  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.14), 0 0 0 1px #cfcfca;
-  --ui-text-inverted: #ffffff;
-  --ui-bg-inverted: #16181a;
-  --ui-color-neutral-50: #f7f7f5;
-  --ui-color-neutral-100: #efefec;
-  --ui-color-neutral-200: #e3e3df;
-  --ui-color-neutral-300: #cfcfca;
-  --ui-color-neutral-400: #9a9f9c;
-  --ui-color-neutral-500: #5a6268;
-  --ui-color-neutral-600: #4a5157;
-  --ui-color-neutral-700: #353b40;
-  --ui-color-neutral-800: #22262a;
-  --ui-color-neutral-900: #16181a;
-  --ui-color-neutral-950: #0b0c0d;
+@keyframes dropOut {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
-/* ---- 深色终端下重映射 Tailwind 调色板 ----
-   页面里仍有不少浅色语义配对（如 bg-amber-50 + text-amber-800 的提示条、bg-red-50 的
-   错误块）。这里把彩色 50–300 改成「本色 500 混入面板底」的暗色调，600–900 改成本色
-   400 混白的亮色调，配对关系不变、对比度在深色底上成立；灰阶直接落到终端 token。
-   400 / 500 保持原值（圆点、实心按钮仍用标准色）。 */
-html:root:not([data-theme="light"]) {
-  --color-red-50: color-mix(in oklab, var(--color-red-500) 10%, var(--c-bg-panel));
-  --color-red-100: color-mix(in oklab, var(--color-red-500) 16%, var(--c-bg-panel));
-  --color-red-200: color-mix(in oklab, var(--color-red-500) 30%, var(--c-bg-panel));
-  --color-red-300: color-mix(in oklab, var(--color-red-500) 45%, var(--c-bg-panel));
-  --color-red-600: var(--color-red-400);
-  --color-red-700: color-mix(in oklab, var(--color-red-400) 80%, #fff);
-  --color-red-800: color-mix(in oklab, var(--color-red-400) 65%, #fff);
-  --color-red-900: color-mix(in oklab, var(--color-red-400) 50%, #fff);
-  --color-orange-50: color-mix(in oklab, var(--color-orange-500) 10%, var(--c-bg-panel));
-  --color-orange-100: color-mix(in oklab, var(--color-orange-500) 16%, var(--c-bg-panel));
-  --color-orange-200: color-mix(in oklab, var(--color-orange-500) 30%, var(--c-bg-panel));
-  --color-orange-300: color-mix(in oklab, var(--color-orange-500) 45%, var(--c-bg-panel));
-  --color-orange-600: var(--color-orange-400);
-  --color-orange-700: color-mix(in oklab, var(--color-orange-400) 80%, #fff);
-  --color-orange-800: color-mix(in oklab, var(--color-orange-400) 65%, #fff);
-  --color-orange-900: color-mix(in oklab, var(--color-orange-400) 50%, #fff);
-  --color-amber-50: color-mix(in oklab, var(--color-amber-500) 10%, var(--c-bg-panel));
-  --color-amber-100: color-mix(in oklab, var(--color-amber-500) 16%, var(--c-bg-panel));
-  --color-amber-200: color-mix(in oklab, var(--color-amber-500) 30%, var(--c-bg-panel));
-  --color-amber-300: color-mix(in oklab, var(--color-amber-500) 45%, var(--c-bg-panel));
-  --color-amber-600: var(--color-amber-400);
-  --color-amber-700: color-mix(in oklab, var(--color-amber-400) 80%, #fff);
-  --color-amber-800: color-mix(in oklab, var(--color-amber-400) 65%, #fff);
-  --color-amber-900: color-mix(in oklab, var(--color-amber-400) 50%, #fff);
-  --color-yellow-50: color-mix(in oklab, var(--color-yellow-500) 10%, var(--c-bg-panel));
-  --color-yellow-100: color-mix(in oklab, var(--color-yellow-500) 16%, var(--c-bg-panel));
-  --color-yellow-200: color-mix(in oklab, var(--color-yellow-500) 30%, var(--c-bg-panel));
-  --color-yellow-300: color-mix(in oklab, var(--color-yellow-500) 45%, var(--c-bg-panel));
-  --color-yellow-600: var(--color-yellow-400);
-  --color-yellow-700: color-mix(in oklab, var(--color-yellow-400) 80%, #fff);
-  --color-yellow-800: color-mix(in oklab, var(--color-yellow-400) 65%, #fff);
-  --color-yellow-900: color-mix(in oklab, var(--color-yellow-400) 50%, #fff);
-  --color-lime-50: color-mix(in oklab, var(--color-lime-500) 10%, var(--c-bg-panel));
-  --color-lime-100: color-mix(in oklab, var(--color-lime-500) 16%, var(--c-bg-panel));
-  --color-lime-200: color-mix(in oklab, var(--color-lime-500) 30%, var(--c-bg-panel));
-  --color-lime-300: color-mix(in oklab, var(--color-lime-500) 45%, var(--c-bg-panel));
-  --color-lime-600: var(--color-lime-400);
-  --color-lime-700: color-mix(in oklab, var(--color-lime-400) 80%, #fff);
-  --color-lime-800: color-mix(in oklab, var(--color-lime-400) 65%, #fff);
-  --color-lime-900: color-mix(in oklab, var(--color-lime-400) 50%, #fff);
-  --color-green-50: color-mix(in oklab, var(--color-green-500) 10%, var(--c-bg-panel));
-  --color-green-100: color-mix(in oklab, var(--color-green-500) 16%, var(--c-bg-panel));
-  --color-green-200: color-mix(in oklab, var(--color-green-500) 30%, var(--c-bg-panel));
-  --color-green-300: color-mix(in oklab, var(--color-green-500) 45%, var(--c-bg-panel));
-  --color-green-600: var(--color-green-400);
-  --color-green-700: color-mix(in oklab, var(--color-green-400) 80%, #fff);
-  --color-green-800: color-mix(in oklab, var(--color-green-400) 65%, #fff);
-  --color-green-900: color-mix(in oklab, var(--color-green-400) 50%, #fff);
-  --color-emerald-50: color-mix(in oklab, var(--color-emerald-500) 10%, var(--c-bg-panel));
-  --color-emerald-100: color-mix(in oklab, var(--color-emerald-500) 16%, var(--c-bg-panel));
-  --color-emerald-200: color-mix(in oklab, var(--color-emerald-500) 30%, var(--c-bg-panel));
-  --color-emerald-300: color-mix(in oklab, var(--color-emerald-500) 45%, var(--c-bg-panel));
-  --color-emerald-600: var(--color-emerald-400);
-  --color-emerald-700: color-mix(in oklab, var(--color-emerald-400) 80%, #fff);
-  --color-emerald-800: color-mix(in oklab, var(--color-emerald-400) 65%, #fff);
-  --color-emerald-900: color-mix(in oklab, var(--color-emerald-400) 50%, #fff);
-  --color-teal-50: color-mix(in oklab, var(--color-teal-500) 10%, var(--c-bg-panel));
-  --color-teal-100: color-mix(in oklab, var(--color-teal-500) 16%, var(--c-bg-panel));
-  --color-teal-200: color-mix(in oklab, var(--color-teal-500) 30%, var(--c-bg-panel));
-  --color-teal-300: color-mix(in oklab, var(--color-teal-500) 45%, var(--c-bg-panel));
-  --color-teal-600: var(--color-teal-400);
-  --color-teal-700: color-mix(in oklab, var(--color-teal-400) 80%, #fff);
-  --color-teal-800: color-mix(in oklab, var(--color-teal-400) 65%, #fff);
-  --color-teal-900: color-mix(in oklab, var(--color-teal-400) 50%, #fff);
-  --color-cyan-50: color-mix(in oklab, var(--color-cyan-500) 10%, var(--c-bg-panel));
-  --color-cyan-100: color-mix(in oklab, var(--color-cyan-500) 16%, var(--c-bg-panel));
-  --color-cyan-200: color-mix(in oklab, var(--color-cyan-500) 30%, var(--c-bg-panel));
-  --color-cyan-300: color-mix(in oklab, var(--color-cyan-500) 45%, var(--c-bg-panel));
-  --color-cyan-600: var(--color-cyan-400);
-  --color-cyan-700: color-mix(in oklab, var(--color-cyan-400) 80%, #fff);
-  --color-cyan-800: color-mix(in oklab, var(--color-cyan-400) 65%, #fff);
-  --color-cyan-900: color-mix(in oklab, var(--color-cyan-400) 50%, #fff);
-  --color-sky-50: color-mix(in oklab, var(--color-sky-500) 10%, var(--c-bg-panel));
-  --color-sky-100: color-mix(in oklab, var(--color-sky-500) 16%, var(--c-bg-panel));
-  --color-sky-200: color-mix(in oklab, var(--color-sky-500) 30%, var(--c-bg-panel));
-  --color-sky-300: color-mix(in oklab, var(--color-sky-500) 45%, var(--c-bg-panel));
-  --color-sky-600: var(--color-sky-400);
-  --color-sky-700: color-mix(in oklab, var(--color-sky-400) 80%, #fff);
-  --color-sky-800: color-mix(in oklab, var(--color-sky-400) 65%, #fff);
-  --color-sky-900: color-mix(in oklab, var(--color-sky-400) 50%, #fff);
-  --color-blue-50: color-mix(in oklab, var(--color-blue-500) 10%, var(--c-bg-panel));
-  --color-blue-100: color-mix(in oklab, var(--color-blue-500) 16%, var(--c-bg-panel));
-  --color-blue-200: color-mix(in oklab, var(--color-blue-500) 30%, var(--c-bg-panel));
-  --color-blue-300: color-mix(in oklab, var(--color-blue-500) 45%, var(--c-bg-panel));
-  --color-blue-600: var(--color-blue-400);
-  --color-blue-700: color-mix(in oklab, var(--color-blue-400) 80%, #fff);
-  --color-blue-800: color-mix(in oklab, var(--color-blue-400) 65%, #fff);
-  --color-blue-900: color-mix(in oklab, var(--color-blue-400) 50%, #fff);
-  --color-indigo-50: color-mix(in oklab, var(--color-indigo-500) 10%, var(--c-bg-panel));
-  --color-indigo-100: color-mix(in oklab, var(--color-indigo-500) 16%, var(--c-bg-panel));
-  --color-indigo-200: color-mix(in oklab, var(--color-indigo-500) 30%, var(--c-bg-panel));
-  --color-indigo-300: color-mix(in oklab, var(--color-indigo-500) 45%, var(--c-bg-panel));
-  --color-indigo-600: var(--color-indigo-400);
-  --color-indigo-700: color-mix(in oklab, var(--color-indigo-400) 80%, #fff);
-  --color-indigo-800: color-mix(in oklab, var(--color-indigo-400) 65%, #fff);
-  --color-indigo-900: color-mix(in oklab, var(--color-indigo-400) 50%, #fff);
-  --color-violet-50: color-mix(in oklab, var(--color-violet-500) 10%, var(--c-bg-panel));
-  --color-violet-100: color-mix(in oklab, var(--color-violet-500) 16%, var(--c-bg-panel));
-  --color-violet-200: color-mix(in oklab, var(--color-violet-500) 30%, var(--c-bg-panel));
-  --color-violet-300: color-mix(in oklab, var(--color-violet-500) 45%, var(--c-bg-panel));
-  --color-violet-600: var(--color-violet-400);
-  --color-violet-700: color-mix(in oklab, var(--color-violet-400) 80%, #fff);
-  --color-violet-800: color-mix(in oklab, var(--color-violet-400) 65%, #fff);
-  --color-violet-900: color-mix(in oklab, var(--color-violet-400) 50%, #fff);
-  --color-purple-50: color-mix(in oklab, var(--color-purple-500) 10%, var(--c-bg-panel));
-  --color-purple-100: color-mix(in oklab, var(--color-purple-500) 16%, var(--c-bg-panel));
-  --color-purple-200: color-mix(in oklab, var(--color-purple-500) 30%, var(--c-bg-panel));
-  --color-purple-300: color-mix(in oklab, var(--color-purple-500) 45%, var(--c-bg-panel));
-  --color-purple-600: var(--color-purple-400);
-  --color-purple-700: color-mix(in oklab, var(--color-purple-400) 80%, #fff);
-  --color-purple-800: color-mix(in oklab, var(--color-purple-400) 65%, #fff);
-  --color-purple-900: color-mix(in oklab, var(--color-purple-400) 50%, #fff);
-  --color-fuchsia-50: color-mix(in oklab, var(--color-fuchsia-500) 10%, var(--c-bg-panel));
-  --color-fuchsia-100: color-mix(in oklab, var(--color-fuchsia-500) 16%, var(--c-bg-panel));
-  --color-fuchsia-200: color-mix(in oklab, var(--color-fuchsia-500) 30%, var(--c-bg-panel));
-  --color-fuchsia-300: color-mix(in oklab, var(--color-fuchsia-500) 45%, var(--c-bg-panel));
-  --color-fuchsia-600: var(--color-fuchsia-400);
-  --color-fuchsia-700: color-mix(in oklab, var(--color-fuchsia-400) 80%, #fff);
-  --color-fuchsia-800: color-mix(in oklab, var(--color-fuchsia-400) 65%, #fff);
-  --color-fuchsia-900: color-mix(in oklab, var(--color-fuchsia-400) 50%, #fff);
-  --color-pink-50: color-mix(in oklab, var(--color-pink-500) 10%, var(--c-bg-panel));
-  --color-pink-100: color-mix(in oklab, var(--color-pink-500) 16%, var(--c-bg-panel));
-  --color-pink-200: color-mix(in oklab, var(--color-pink-500) 30%, var(--c-bg-panel));
-  --color-pink-300: color-mix(in oklab, var(--color-pink-500) 45%, var(--c-bg-panel));
-  --color-pink-600: var(--color-pink-400);
-  --color-pink-700: color-mix(in oklab, var(--color-pink-400) 80%, #fff);
-  --color-pink-800: color-mix(in oklab, var(--color-pink-400) 65%, #fff);
-  --color-pink-900: color-mix(in oklab, var(--color-pink-400) 50%, #fff);
-  --color-rose-50: color-mix(in oklab, var(--color-rose-500) 10%, var(--c-bg-panel));
-  --color-rose-100: color-mix(in oklab, var(--color-rose-500) 16%, var(--c-bg-panel));
-  --color-rose-200: color-mix(in oklab, var(--color-rose-500) 30%, var(--c-bg-panel));
-  --color-rose-300: color-mix(in oklab, var(--color-rose-500) 45%, var(--c-bg-panel));
-  --color-rose-600: var(--color-rose-400);
-  --color-rose-700: color-mix(in oklab, var(--color-rose-400) 80%, #fff);
-  --color-rose-800: color-mix(in oklab, var(--color-rose-400) 65%, #fff);
-  --color-rose-900: color-mix(in oklab, var(--color-rose-400) 50%, #fff);
-  --color-slate-50: var(--c-bg-sunken);
-  --color-slate-100: var(--c-bg-elevated);
-  --color-slate-200: var(--c-border);
-  --color-slate-300: var(--c-border-strong);
-  --color-slate-600: var(--c-text-secondary);
-  --color-slate-700: var(--c-text-secondary);
-  --color-slate-800: var(--c-text);
-  --color-slate-900: var(--c-text);
-  --color-gray-50: var(--c-bg-sunken);
-  --color-gray-100: var(--c-bg-elevated);
-  --color-gray-200: var(--c-border);
-  --color-gray-300: var(--c-border-strong);
-  --color-gray-600: var(--c-text-secondary);
-  --color-gray-700: var(--c-text-secondary);
-  --color-gray-800: var(--c-text);
-  --color-gray-900: var(--c-text);
-  --color-zinc-50: var(--c-bg-sunken);
-  --color-zinc-100: var(--c-bg-elevated);
-  --color-zinc-200: var(--c-border);
-  --color-zinc-300: var(--c-border-strong);
-  --color-zinc-600: var(--c-text-secondary);
-  --color-zinc-700: var(--c-text-secondary);
-  --color-zinc-800: var(--c-text);
-  --color-zinc-900: var(--c-text);
-  --color-neutral-50: var(--c-bg-sunken);
-  --color-neutral-100: var(--c-bg-elevated);
-  --color-neutral-200: var(--c-border);
-  --color-neutral-300: var(--c-border-strong);
-  --color-neutral-600: var(--c-text-secondary);
-  --color-neutral-700: var(--c-text-secondary);
-  --color-neutral-800: var(--c-text);
-  --color-neutral-900: var(--c-text);
-  --color-stone-50: var(--c-bg-sunken);
-  --color-stone-100: var(--c-bg-elevated);
-  --color-stone-200: var(--c-border);
-  --color-stone-300: var(--c-border-strong);
-  --color-stone-600: var(--c-text-secondary);
-  --color-stone-700: var(--c-text-secondary);
-  --color-stone-800: var(--c-text);
-  --color-stone-900: var(--c-text);
+.drop-enter-active {
+  animation: dropIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-html:root:not([data-theme="light"]) .bg-white {
-  background-color: var(--c-bg-panel);
+.drop-leave-active {
+  animation: dropOut 0.14s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* 编辑器亮色区域（.editor-light）恢复 Tailwind 原始调色板，抵消上面 html:root 的深色重映射；
-   取值来自 tailwindcss/theme.css，与 Tailwind 版本一致。 */
-.editor-light {
-  color-scheme: light;
-  color: var(--c-text); /* body 的 color 已按深色 token 计算，需在区域内重新解析 */
-  --ui-text-inverted: #fff;
-  --ui-bg-inverted: var(--ui-color-neutral-900);
-  --color-red-50: oklch(97.1% 0.013 17.38);
-  --color-red-100: oklch(93.6% 0.032 17.717);
-  --color-red-200: oklch(88.5% 0.062 18.334);
-  --color-red-300: oklch(80.8% 0.114 19.571);
-  --color-red-600: oklch(57.7% 0.245 27.325);
-  --color-red-700: oklch(50.5% 0.213 27.518);
-  --color-red-800: oklch(44.4% 0.177 26.899);
-  --color-red-900: oklch(39.6% 0.141 25.723);
-  --color-orange-50: oklch(98% 0.016 73.684);
-  --color-orange-100: oklch(95.4% 0.038 75.164);
-  --color-orange-200: oklch(90.1% 0.076 70.697);
-  --color-orange-300: oklch(83.7% 0.128 66.29);
-  --color-orange-600: oklch(64.6% 0.222 41.116);
-  --color-orange-700: oklch(55.3% 0.195 38.402);
-  --color-orange-800: oklch(47% 0.157 37.304);
-  --color-orange-900: oklch(40.8% 0.123 38.172);
-  --color-amber-50: oklch(98.7% 0.022 95.277);
-  --color-amber-100: oklch(96.2% 0.059 95.617);
-  --color-amber-200: oklch(92.4% 0.12 95.746);
-  --color-amber-300: oklch(87.9% 0.169 91.605);
-  --color-amber-600: oklch(66.6% 0.179 58.318);
-  --color-amber-700: oklch(55.5% 0.163 48.998);
-  --color-amber-800: oklch(47.3% 0.137 46.201);
-  --color-amber-900: oklch(41.4% 0.112 45.904);
-  --color-yellow-50: oklch(98.7% 0.026 102.212);
-  --color-yellow-100: oklch(97.3% 0.071 103.193);
-  --color-yellow-200: oklch(94.5% 0.129 101.54);
-  --color-yellow-300: oklch(90.5% 0.182 98.111);
-  --color-yellow-600: oklch(68.1% 0.162 75.834);
-  --color-yellow-700: oklch(55.4% 0.135 66.442);
-  --color-yellow-800: oklch(47.6% 0.114 61.907);
-  --color-yellow-900: oklch(42.1% 0.095 57.708);
-  --color-lime-50: oklch(98.6% 0.031 120.757);
-  --color-lime-100: oklch(96.7% 0.067 122.328);
-  --color-lime-200: oklch(93.8% 0.127 124.321);
-  --color-lime-300: oklch(89.7% 0.196 126.665);
-  --color-lime-600: oklch(64.8% 0.2 131.684);
-  --color-lime-700: oklch(53.2% 0.157 131.589);
-  --color-lime-800: oklch(45.3% 0.124 130.933);
-  --color-lime-900: oklch(40.5% 0.101 131.063);
-  --color-green-50: oklch(98.2% 0.018 155.826);
-  --color-green-100: oklch(96.2% 0.044 156.743);
-  --color-green-200: oklch(92.5% 0.084 155.995);
-  --color-green-300: oklch(87.1% 0.15 154.449);
-  --color-green-600: oklch(62.7% 0.194 149.214);
-  --color-green-700: oklch(52.7% 0.154 150.069);
-  --color-green-800: oklch(44.8% 0.119 151.328);
-  --color-green-900: oklch(39.3% 0.095 152.535);
-  --color-emerald-50: oklch(97.9% 0.021 166.113);
-  --color-emerald-100: oklch(95% 0.052 163.051);
-  --color-emerald-200: oklch(90.5% 0.093 164.15);
-  --color-emerald-300: oklch(84.5% 0.143 164.978);
-  --color-emerald-600: oklch(59.6% 0.145 163.225);
-  --color-emerald-700: oklch(50.8% 0.118 165.612);
-  --color-emerald-800: oklch(43.2% 0.095 166.913);
-  --color-emerald-900: oklch(37.8% 0.077 168.94);
-  --color-teal-50: oklch(98.4% 0.014 180.72);
-  --color-teal-100: oklch(95.3% 0.051 180.801);
-  --color-teal-200: oklch(91% 0.096 180.426);
-  --color-teal-300: oklch(85.5% 0.138 181.071);
-  --color-teal-600: oklch(60% 0.118 184.704);
-  --color-teal-700: oklch(51.1% 0.096 186.391);
-  --color-teal-800: oklch(43.7% 0.078 188.216);
-  --color-teal-900: oklch(38.6% 0.063 188.416);
-  --color-cyan-50: oklch(98.4% 0.019 200.873);
-  --color-cyan-100: oklch(95.6% 0.045 203.388);
-  --color-cyan-200: oklch(91.7% 0.08 205.041);
-  --color-cyan-300: oklch(86.5% 0.127 207.078);
-  --color-cyan-600: oklch(60.9% 0.126 221.723);
-  --color-cyan-700: oklch(52% 0.105 223.128);
-  --color-cyan-800: oklch(45% 0.085 224.283);
-  --color-cyan-900: oklch(39.8% 0.07 227.392);
-  --color-sky-50: oklch(97.7% 0.013 236.62);
-  --color-sky-100: oklch(95.1% 0.026 236.824);
-  --color-sky-200: oklch(90.1% 0.058 230.902);
-  --color-sky-300: oklch(82.8% 0.111 230.318);
-  --color-sky-600: oklch(58.8% 0.158 241.966);
-  --color-sky-700: oklch(50% 0.134 242.749);
-  --color-sky-800: oklch(44.3% 0.11 240.79);
-  --color-sky-900: oklch(39.1% 0.09 240.876);
-  --color-blue-50: oklch(97% 0.014 254.604);
-  --color-blue-100: oklch(93.2% 0.032 255.585);
-  --color-blue-200: oklch(88.2% 0.059 254.128);
-  --color-blue-300: oklch(80.9% 0.105 251.813);
-  --color-blue-600: oklch(54.6% 0.245 262.881);
-  --color-blue-700: oklch(48.8% 0.243 264.376);
-  --color-blue-800: oklch(42.4% 0.199 265.638);
-  --color-blue-900: oklch(37.9% 0.146 265.522);
-  --color-indigo-50: oklch(96.2% 0.018 272.314);
-  --color-indigo-100: oklch(93% 0.034 272.788);
-  --color-indigo-200: oklch(87% 0.065 274.039);
-  --color-indigo-300: oklch(78.5% 0.115 274.713);
-  --color-indigo-600: oklch(51.1% 0.262 276.966);
-  --color-indigo-700: oklch(45.7% 0.24 277.023);
-  --color-indigo-800: oklch(39.8% 0.195 277.366);
-  --color-indigo-900: oklch(35.9% 0.144 278.697);
-  --color-violet-50: oklch(96.9% 0.016 293.756);
-  --color-violet-100: oklch(94.3% 0.029 294.588);
-  --color-violet-200: oklch(89.4% 0.057 293.283);
-  --color-violet-300: oklch(81.1% 0.111 293.571);
-  --color-violet-600: oklch(54.1% 0.281 293.009);
-  --color-violet-700: oklch(49.1% 0.27 292.581);
-  --color-violet-800: oklch(43.2% 0.232 292.759);
-  --color-violet-900: oklch(38% 0.189 293.745);
-  --color-purple-50: oklch(97.7% 0.014 308.299);
-  --color-purple-100: oklch(94.6% 0.033 307.174);
-  --color-purple-200: oklch(90.2% 0.063 306.703);
-  --color-purple-300: oklch(82.7% 0.119 306.383);
-  --color-purple-600: oklch(55.8% 0.288 302.321);
-  --color-purple-700: oklch(49.6% 0.265 301.924);
-  --color-purple-800: oklch(43.8% 0.218 303.724);
-  --color-purple-900: oklch(38.1% 0.176 304.987);
-  --color-fuchsia-50: oklch(97.7% 0.017 320.058);
-  --color-fuchsia-100: oklch(95.2% 0.037 318.852);
-  --color-fuchsia-200: oklch(90.3% 0.076 319.62);
-  --color-fuchsia-300: oklch(83.3% 0.145 321.434);
-  --color-fuchsia-600: oklch(59.1% 0.293 322.896);
-  --color-fuchsia-700: oklch(51.8% 0.253 323.949);
-  --color-fuchsia-800: oklch(45.2% 0.211 324.591);
-  --color-fuchsia-900: oklch(40.1% 0.17 325.612);
-  --color-pink-50: oklch(97.1% 0.014 343.198);
-  --color-pink-100: oklch(94.8% 0.028 342.258);
-  --color-pink-200: oklch(89.9% 0.061 343.231);
-  --color-pink-300: oklch(82.3% 0.12 346.018);
-  --color-pink-600: oklch(59.2% 0.249 0.584);
-  --color-pink-700: oklch(52.5% 0.223 3.958);
-  --color-pink-800: oklch(45.9% 0.187 3.815);
-  --color-pink-900: oklch(40.8% 0.153 2.432);
-  --color-rose-50: oklch(96.9% 0.015 12.422);
-  --color-rose-100: oklch(94.1% 0.03 12.58);
-  --color-rose-200: oklch(89.2% 0.058 10.001);
-  --color-rose-300: oklch(81% 0.117 11.638);
-  --color-rose-600: oklch(58.6% 0.253 17.585);
-  --color-rose-700: oklch(51.4% 0.222 16.935);
-  --color-rose-800: oklch(45.5% 0.188 13.697);
-  --color-rose-900: oklch(41% 0.159 10.272);
-  --color-slate-50: oklch(98.4% 0.003 247.858);
-  --color-slate-100: oklch(96.8% 0.007 247.896);
-  --color-slate-200: oklch(92.9% 0.013 255.508);
-  --color-slate-300: oklch(86.9% 0.022 252.894);
-  --color-slate-600: oklch(44.6% 0.043 257.281);
-  --color-slate-700: oklch(37.2% 0.044 257.287);
-  --color-slate-800: oklch(27.9% 0.041 260.031);
-  --color-slate-900: oklch(20.8% 0.042 265.755);
-  --color-gray-50: oklch(98.5% 0.002 247.839);
-  --color-gray-100: oklch(96.7% 0.003 264.542);
-  --color-gray-200: oklch(92.8% 0.006 264.531);
-  --color-gray-300: oklch(87.2% 0.01 258.338);
-  --color-gray-600: oklch(44.6% 0.03 256.802);
-  --color-gray-700: oklch(37.3% 0.034 259.733);
-  --color-gray-800: oklch(27.8% 0.033 256.848);
-  --color-gray-900: oklch(21% 0.034 264.665);
-  --color-zinc-50: oklch(98.5% 0 none);
-  --color-zinc-100: oklch(96.7% 0.001 286.375);
-  --color-zinc-200: oklch(92% 0.004 286.32);
-  --color-zinc-300: oklch(87.1% 0.006 286.286);
-  --color-zinc-600: oklch(44.2% 0.017 285.786);
-  --color-zinc-700: oklch(37% 0.013 285.805);
-  --color-zinc-800: oklch(27.4% 0.006 286.033);
-  --color-zinc-900: oklch(21% 0.006 285.885);
-  --color-neutral-50: oklch(98.5% 0 none);
-  --color-neutral-100: oklch(97% 0 none);
-  --color-neutral-200: oklch(92.2% 0 none);
-  --color-neutral-300: oklch(87% 0 none);
-  --color-neutral-600: oklch(43.9% 0 none);
-  --color-neutral-700: oklch(37.1% 0 none);
-  --color-neutral-800: oklch(26.9% 0 none);
-  --color-neutral-900: oklch(20.5% 0 none);
-  --color-stone-50: oklch(98.5% 0.001 106.423);
-  --color-stone-100: oklch(97% 0.001 106.424);
-  --color-stone-200: oklch(92.3% 0.003 48.717);
-  --color-stone-300: oklch(86.9% 0.005 56.366);
-  --color-stone-600: oklch(44.4% 0.011 73.639);
-  --color-stone-700: oklch(37.4% 0.01 67.558);
-  --color-stone-800: oklch(26.8% 0.007 34.298);
-  --color-stone-900: oklch(21.6% 0.006 56.043);
+.icon-enter-active,
+.icon-leave-active {
+  transition: opacity 0.15s cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.editor-light .bg-white {
-  background-color: #fff;
+.icon-enter-from,
+.icon-leave-to {
+  opacity: 0;
+  transform: scale(0.92);
 }
 
-/* 终端风格（深浅通用）：页面标题带提示符，表头大写等宽。
-   提示符用空替代文本（/ ""），不计入标题的可访问名称，读屏与 getByRole 仍得到原标题。 */
-html main h1::before {
-  content: "> " / "";
-  color: var(--c-primary);
+.panel-reveal-enter-active,
+.panel-reveal-leave-active {
+  transition: opacity 0.15s cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
 }
-html thead th {
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+.panel-reveal-enter-from,
+.panel-reveal-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.slide-enter-active {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.slide-leave-active {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.slide-enter-from,
+.slide-leave-to {
+  transform: translateX(-50%) translateY(-16px);
+  opacity: 0;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }

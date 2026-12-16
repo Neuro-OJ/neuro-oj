@@ -54,12 +54,12 @@ const suppressed = computed(
 
 <template>
   <header
-    class="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+    class="flex flex-col gap-3 border-b border-border pb-3.5 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
     <div class="min-w-0 flex-1">
-      <div class="mb-1 flex flex-wrap items-center gap-2">
+      <div class="mb-1.5 flex flex-wrap items-center gap-2">
         <slot name="leading" />
         <span
-          class="inline-flex items-center font-mono text-xs text-text-muted"
+          class="inline-flex items-center rounded-[4px] border border-border bg-bg-sunken px-1.5 py-0.5 font-mono text-xs leading-none font-medium tabular-nums text-text-secondary"
         >
           {{ defaultProblemLabel(problem.display_id) }}
         </span>
@@ -88,7 +88,7 @@ const suppressed = computed(
         />
       </div>
       <div class="flex flex-wrap items-center gap-3">
-        <h1 class="text-xl font-semibold text-text">{{ problem.title }}</h1>
+        <h1 class="text-[20px] font-semibold tracking-[-0.025em] text-text">{{ problem.title }}</h1>
         <slot name="titleSuffix" />
       </div>
       <UserIdentity
@@ -125,10 +125,12 @@ const suppressed = computed(
           </div>
         </template>
         <div v-if="!problem.is_objective && problem.time_limit_ms != null" class="flex items-center gap-1">
+          <UIcon name="i-lucide-clock" class="size-3.5 text-text-muted" aria-hidden="true" />
           <dt class="sr-only">时间限制</dt>
           <dd class="tabular-nums">{{ formatTimeLimit(problem.time_limit_ms) }}</dd>
         </div>
         <div v-if="!problem.is_objective && problem.memory_limit_mb != null" class="flex items-center gap-1">
+          <UIcon name="i-lucide-cpu" class="size-3.5 text-text-muted" aria-hidden="true" />
           <dt class="sr-only">内存限制</dt>
           <dd class="tabular-nums">{{ formatMemoryLimit(problem.memory_limit_mb) }}</dd>
         </div>

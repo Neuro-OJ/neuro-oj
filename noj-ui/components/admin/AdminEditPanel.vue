@@ -20,34 +20,34 @@
  */
 const props = withDefaults(
   defineProps<{
-    open: boolean
-    title: string
-    widthClass?: string
-    version?: string
-    conflict?: boolean
-    loading?: boolean
-    saveText?: string
+    open: boolean;
+    title: string;
+    widthClass?: string;
+    version?: string;
+    conflict?: boolean;
+    loading?: boolean;
+    saveText?: string;
   }>(),
   {
-    widthClass: "sm:max-w-xl",
+    widthClass: 'sm:max-w-xl',
     version: undefined,
     conflict: false,
     loading: false,
-    saveText: "保存变更",
+    saveText: '保存变更',
   },
-)
+);
 
 const emit = defineEmits<{
-  close: []
-  "update:open": [val: boolean]
-  save: []
-  "conflict-refresh": []
-  "conflict-discard": []
-}>()
+  close: [];
+  'update:open': [val: boolean];
+  save: [];
+  'conflict-refresh': [];
+  'conflict-discard': [];
+}>();
 
 function onOpenChange(val: boolean) {
-  emit("update:open", val)
-  if (!val) emit("close")
+  emit('update:open', val);
+  if (!val) emit('close');
 }
 </script>
 
@@ -68,7 +68,8 @@ function onOpenChange(val: boolean) {
       <div class="flex items-center gap-2 text-base font-bold text-text">
         <UIcon name="i-lucide-edit-3" class="size-4.5 text-primary" />
         <span>{{ title }}</span>
-        <span v-if="version" class="text-xs text-text-muted font-mono bg-bg-page px-1.5 py-0.5 rounded border border-border">
+        <span v-if="version"
+          class="text-xs text-text-muted font-mono bg-bg-page px-1.5 py-0.5 rounded border border-border">
           v:{{ version.slice(0, 8) }}
         </span>
       </div>
@@ -76,7 +77,8 @@ function onOpenChange(val: boolean) {
 
     <template #body>
       <!-- 乐观锁冲突告警 -->
-      <div v-if="conflict" class="rounded-lg bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 flex flex-col gap-2">
+      <div v-if="conflict"
+        class="rounded-lg bg-warning-bg border border-warning-border p-3.5 text-xs text-warning-text flex flex-col gap-2">
         <div class="flex items-center gap-1.5 font-semibold">
           <UIcon name="i-lucide-alert-triangle" class="size-4 text-warning-text" />
           <span>检测到并发修改冲突</span>

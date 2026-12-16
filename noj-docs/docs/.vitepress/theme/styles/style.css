@@ -8,23 +8,23 @@
  * ========================================================================== */
 
 :root {
-  /* 基础底色与层次：去噪冷白纸底 */
-  --vp-c-bg: #f7f8fa;
+  /* 基础底色与层次：纯中性钛灰亮面（与 noj-ui Neutral Titanium 严格同步） */
+  --vp-c-bg: #f7f7f8;
   --vp-c-bg-alt: #ffffff;
-  --vp-c-bg-elv: #f1f5f9;
-  --vp-c-bg-soft: #e2e8f0;
+  --vp-c-bg-elv: #f1f1f4;
+  --vp-c-bg-soft: #e4e4e7;
 
   /* 边框与分割线：1px 建筑发丝线 */
-  --vp-c-border: #e2e8f0;
-  --vp-c-divider: #e2e8f0;
-  --vp-c-gutter: #e2e8f0;
+  --vp-c-border: #e4e4e7;
+  --vp-c-divider: #e4e4e7;
+  --vp-c-gutter: #e4e4e7;
 
-  /* 文字排版：Slate 900 高对比墨黑 */
-  --vp-c-text-1: #0f172a;
-  --vp-c-text-2: #475569;
-  --vp-c-text-3: #64748b;
+  /* 文字排版：高对比中性墨黑 */
+  --vp-c-text-1: #111113;
+  --vp-c-text-2: #52525b;
+  --vp-c-text-3: #686870;
 
-  /* 品牌天青蓝 (Sky 700 / 800，白底对比度 > 5.7:1) */
+  /* 品牌深钴天青 (Sky 700 / 800，白底对比度 > 5.7:1) */
   --vp-c-brand-1: #0369a1;
   --vp-c-brand-2: #075985;
   --vp-c-brand-3: #0c4a6e;
@@ -41,7 +41,7 @@
   --vp-c-tip-3: #0c4a6e;
   --vp-c-tip-soft: rgba(3, 105, 161, 0.06);
 
-  --vp-c-warning-1: #b45309;
+  --vp-c-warning-1: #a14907;
   --vp-c-warning-2: #92400e;
   --vp-c-warning-3: #78350f;
   --vp-c-warning-soft: rgba(180, 83, 9, 0.07);
@@ -57,32 +57,32 @@
 }
 
 .dark {
-  /* 基础底色与层次：深邃海军蓝黑 */
-  --vp-c-bg: #0b1120;
-  --vp-c-bg-alt: #111827;
-  --vp-c-bg-elv: #070b14;
-  --vp-c-bg-soft: #1e293b;
+  /* 基础底色与层次：深石墨碳黑（与 noj-ui Obsidian Graphite 严格同步） */
+  --vp-c-bg: #09090b;
+  --vp-c-bg-alt: #111115;
+  --vp-c-bg-elv: #0d0d11;
+  --vp-c-bg-soft: #18181e;
 
   /* 边框与分割线 */
-  --vp-c-border: #1e293b;
-  --vp-c-divider: #1e293b;
-  --vp-c-gutter: #1e293b;
+  --vp-c-border: #232329;
+  --vp-c-divider: #232329;
+  --vp-c-gutter: #232329;
 
   /* 文字排版 */
-  --vp-c-text-1: #f8fafc;
-  --vp-c-text-2: #94a3b8;
-  --vp-c-text-3: #64748b;
+  --vp-c-text-1: #f4f4f6;
+  --vp-c-text-2: #a1a1aa;
+  --vp-c-text-3: #84848e;
 
-  /* 品牌天青蓝 (荧光高光) */
+  /* 品牌天青蓝 (Sky 400) */
   --vp-c-brand-1: #38bdf8;
   --vp-c-brand-2: #0ea5e9;
   --vp-c-brand-3: #0284c7;
   --vp-c-brand-soft: rgba(56, 189, 248, 0.12);
 
-  /* 评测信号绿 (荧光绿) */
-  --c-signal: #00e07a;
-  --c-signal-deep: #00d68a;
-  --c-signal-rgb: 0, 224, 122;
+  /* 评测信号绿 (Emerald 500) */
+  --c-signal: #10b981;
+  --c-signal-deep: #34d399;
+  --c-signal-rgb: 16, 185, 129;
 
   /* 状态语义色 */
   --vp-c-tip-1: #38bdf8;

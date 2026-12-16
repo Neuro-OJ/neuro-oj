@@ -30,12 +30,12 @@ const ICON_TEXTS: Record<string, string> = {
 
 const ICON_CLASSES: Record<string, string> = {
   problem: 'bg-primary-bg text-primary',
-  user: 'bg-blue-50 text-info-text',
-  community_post: 'bg-amber-50 text-amber-700',
-  community_comment: 'bg-amber-50 text-amber-700',
+  user: 'bg-primary-bg text-info-text',
+  community_post: 'bg-verdict-partial-bg text-warning-text',
+  community_comment: 'bg-verdict-partial-bg text-warning-text',
   contest: 'bg-purple-50 text-purple-700',
   submission: 'bg-gray-100 text-gray-700',
-  announcement: 'bg-red-50 text-red-700',
+  announcement: 'bg-verdict-wrong-bg text-error-text',
 };
 
 const DIFFICULTY_LABELS: Record<string, string> = {

@@ -6,10 +6,7 @@
  * - 严格不修改 `user_knowledge_mastery` 做题计数，保持教练班级矩阵真实可信。
  */
 import { computed, ref, watch } from 'vue';
-import {
-  type DiagnosticPlanView,
-  knowledgeNodePath,
-} from '~/utils/domain/education/knowledge';
+import { type DiagnosticPlanView, knowledgeNodePath } from '~/utils/domain/education/knowledge';
 import { extractApiError } from '~/utils/server/apiError';
 
 const props = defineProps<{
@@ -133,7 +130,7 @@ function clearAll() {
                 :class="
                   isAreaFullySelected(area.foundation_node_ids)
                     ? 'border-primary bg-primary/5 text-text'
-                    : 'border-border bg-white text-text-secondary hover:bg-bg-sunken'
+                    : 'border-border bg-bg-panel text-text-secondary hover:bg-bg-sunken'
                 "
                 data-testid="diagnostic-area-toggle"
                 @click="toggleArea(area.foundation_node_ids)"
@@ -153,7 +150,7 @@ function clearAll() {
               <li
                 v-for="cp in plan.checkpoints"
                 :key="cp.node_id"
-                class="rounded-[6px] border border-border bg-white p-3"
+                class="rounded-[6px] border border-border bg-bg-panel p-3"
                 data-testid="diagnostic-checkpoint"
               >
                 <div class="flex items-start justify-between gap-3">
@@ -187,13 +184,7 @@ function clearAll() {
                     data-testid="diagnostic-checkpoint-toggle"
                     @click="toggleNode(cp.node_id)"
                   >
-                    {{
-                      cp.state === 'mastered'
-                        ? '已实做掌握'
-                        : selectedNodeIds.has(cp.node_id)
-                          ? '已标定会用'
-                          : '我已掌握'
-                    }}
+                    {{ cp.state === 'mastered' ? '已实做掌握' : selectedNodeIds.has(cp.node_id) ? '已标定会用' : '我已掌握' }}
                   </UButton>
                 </div>
               </li>

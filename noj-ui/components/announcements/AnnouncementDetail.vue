@@ -22,7 +22,7 @@ useSeoMeta({ title: () => data.value ? `${data.value.title} · 公告` : '公告
             <UBadge color="neutral" variant="subtle">{{ data.domain_id ? '本域' : '实例' }}</UBadge>
             <UBadge v-if="data.is_pinned" color="primary" variant="subtle">置顶</UBadge>
           </div>
-          <h1 class="break-words text-2xl font-bold text-text">{{ data.title }}</h1>
+          <h1 class="break-words text-[20px] font-semibold leading-tight tracking-[-0.025em] text-text">{{ data.title }}</h1>
           <p class="mt-2 text-xs tabular-nums text-text-muted">发布于 {{ formatDateTime(data.created_at) }}</p>
         </header>
         <div class="px-5 py-6 sm:px-7">

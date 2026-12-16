@@ -273,7 +273,7 @@ useSeoMeta({ title: () => contest.value?.title ?? '比赛' });
           </div>
 
           <div class="mt-3 flex flex-wrap items-start justify-between gap-4">
-            <h1 class="min-w-0 break-words text-2xl font-bold leading-tight text-text sm:text-3xl">
+            <h1 class="min-w-0 break-words text-[20px] font-semibold leading-tight tracking-[-0.025em] text-text">
               {{ contest.title }}
             </h1>
             <div class="flex flex-wrap items-center gap-2">

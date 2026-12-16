@@ -6,7 +6,7 @@ Deno.test('site-theme：已知主题原样返回', () => {
   for (const theme of SITE_THEMES) assertEquals(normalizeSiteTheme(theme), theme);
 });
 
-Deno.test('site-theme：未知或非字符串值回退默认深色', () => {
+Deno.test('site-theme：未知或非字符串值回退默认暗色', () => {
   assertEquals(DEFAULT_SITE_THEME, 'dark');
   for (const value of [undefined, null, '', 'modern', 'DARK', 1, {}]) {
     assertEquals(normalizeSiteTheme(value), 'dark');
@@ -29,11 +29,12 @@ function contrastRatio(fg: string, bg: string): number {
 }
 
 Deno.test('site-theme：浅色模式全部文字与状态 token 满足 WCAG AA (≥ 4.5:1)', async () => {
+  const appVue = await Deno.readTextFile(new URL('../app.vue', import.meta.url));
   const css = await Deno.readTextFile(new URL('../assets/css/main.css', import.meta.url));
-  const lightBlock = css.match(
-    /html\[data-theme="light"\],\s*html\[data-theme="light"\]\s+\.editor-light\s*\{([^}]+)\}/,
+  const lightBlock = appVue.match(
+    /html\[data-theme="light"\],\s*\.editor-light\s*\{([^}]+)\}/,
   );
-  assert(lightBlock, 'main.css 缺少 html[data-theme="light"] 区块');
+  assert(lightBlock, 'app.vue 缺少 html[data-theme="light"] 区块');
 
   const tokens = new Map<string, string>();
   for (const match of lightBlock[1]!.matchAll(/(--[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\b/g)) {

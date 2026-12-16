@@ -300,7 +300,7 @@ onMounted(loadAll);
     <!-- 未保存更改标识（配置草稿） -->
     <div
       v-if="dirtyCount > 0"
-      class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 bg-amber-50 border border-amber-200 rounded-lg"
+      class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 bg-warning-bg border border-warning-border rounded-lg"
     >
       <UIcon name="i-lucide-alert-triangle" class="size-4 text-warning-text" />
       <span class="text-sm font-medium text-amber-800">有未保存的更改（{{ dirtyCount }} 项）</span>
