@@ -44,7 +44,7 @@ components/
 ├── base/              9  无业务语义的原子件（AsyncContent / TableSkeleton / DialogModal / ToastBanner / 分页 / 计数 / 分屏）
 ├── shared/            4  跨领域业务件（Markdown 渲染与编辑、UserIdentity、LibraryPageHeader）
 ├── layout/            9  全局框架与横幅（Navbar / FooterBar / UserMenu / Breadcrumb / BrandLogo / 三种全局 Banner / AccountNotifications）
-├── home/              3  首页区块（HomeLatestSubmissions / HomeStatsToggle / HomeCheckinPanel）
+├── home/              8  首页区块（HomeActivityTelemetry / HomeAbilityCard / HomeRecommendedProblemsCard / HomeContestsCard / HomeTrainingsCard / HomeLatestSubmissions / HomeStatsToggle / HomeCheckinPanel）
 ├── problem/          18  题目域（Header / Statement / MetaCard / Answer / Solutions / Submissions / Versions / 标签与自测）
 │   ├── objective/     2  客观题（ObjectiveQuestionForm / ObjectiveRichText）
 │   └── ui/            2  界面题（UiProblemFrame 渲染题包 iframe / UiProblemRuns）

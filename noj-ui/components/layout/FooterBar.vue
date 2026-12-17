@@ -1,7 +1,7 @@
 <template>
   <!-- Dense Workbench：页脚压成状态栏式两行，链接与构建信息全部保留 -->
   <footer class="border-t border-border bg-bg-panel text-xs text-text-muted">
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5">
+    <div class="mx-auto flex w-full flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 sm:px-6" :class="containerClass">
       <span class="font-semibold text-text">Neuro OJ</span>
       <nav aria-label="页脚导航" class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <NuxtLink :to="workspacePath(domainSlug, 'problems')"
@@ -34,28 +34,34 @@
         </div>
       </dl>
     </div>
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-subtle px-4 py-2">
-      <span>&copy; {{ year }} Neuro OJ. 独立社区项目，与 CCF 及 LMCC 无官方关系。</span>
-      <a href="https://github.com/Neuro-OJ/neuro-oj/blob/main/LICENSE" target="_blank" rel="noopener"
-        class="text-text-muted no-underline hover:text-primary">AGPL-3.0</a>
-      <NuxtLink to="/data-policy" class="text-text-muted no-underline hover:text-primary">数据使用与注销说明</NuxtLink>
-      <NuxtLink to="/legal/privacy" class="text-text-muted no-underline hover:text-primary">隐私政策</NuxtLink>
-      <NuxtLink to="/legal/terms" class="text-text-muted no-underline hover:text-primary">服务条款</NuxtLink>
-      <!-- 备案信息：未配置时不渲染（见 buildFilingLinks） -->
-      <a
-        v-for="link in filingLinks"
-        :key="link.label"
-        :href="link.url"
-        target="_blank"
-        rel="noopener"
-        class="text-text-muted no-underline hover:text-primary"
-      >{{ link.label }}</a>
+    <div class="border-t border-border-subtle">
+      <div class="mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:px-6" :class="containerClass">
+        <span>&copy; {{ year }} Neuro OJ. 独立社区项目，与 CCF 及 LMCC 无官方关系。</span>
+        <a href="https://github.com/Neuro-OJ/neuro-oj/blob/main/LICENSE" target="_blank" rel="noopener"
+          class="text-text-muted no-underline hover:text-primary">AGPL-3.0</a>
+        <NuxtLink to="/data-policy"
+          class="text-text-muted no-underline hover:text-primary">数据使用与注销说明</NuxtLink>
+        <NuxtLink to="/legal/privacy" class="text-text-muted no-underline hover:text-primary">隐私政策</NuxtLink>
+        <NuxtLink to="/legal/terms" class="text-text-muted no-underline hover:text-primary">服务条款</NuxtLink>
+        <!-- 备案信息：未配置时不渲染（见 buildFilingLinks） -->
+        <a
+          v-for="link in filingLinks"
+          :key="link.label"
+          :href="link.url"
+          target="_blank"
+          rel="noopener"
+          class="text-text-muted no-underline hover:text-primary"
+        >{{ link.label }}</a>
+      </div>
     </div>
   </footer>
 </template>
 
 <script setup lang="ts">
 import { workspacePath } from '~/utils/domain/workspace/workspace';
+import { resolveWorkspaceWidth } from '~/utils/workspace-layout';
+const route = useRoute();
+const containerClass = computed(() => resolveWorkspaceWidth(route.meta).className);
 const domainSlug = useNavigationDomain();
 import { buildFilingLinks, EMPTY_SITE_META } from '~/utils/server/siteMeta';
 import { type BuildInfo, commitDisplay, commitFull, formatBuiltAt, normalizeVersion } from '~/utils/buildInfo';

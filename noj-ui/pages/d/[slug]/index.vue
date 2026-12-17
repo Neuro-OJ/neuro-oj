@@ -18,6 +18,7 @@ const CLIENT_HOME_CACHE_TTL_MS = 3_000;
 let clientHomeCache: HomeViewCacheEntry | null = null;
 </script>
 <script setup lang="ts">
+import { watch } from 'vue';
 import { workspacePath } from '~/utils/domain/workspace/workspace';
 import { useToast } from '~/composables/useToast';
 import type { AnnouncementSummary } from '~/composables/useAnnouncements';
@@ -92,6 +93,14 @@ const sectionError = (name: keyof HomeViewSections) => view.value?.sections[name
 const announcements = computed(() => (section<{ data: AnnouncementSummary[] }>('announcements')?.data ?? undefined));
 const dashboard = computed(() => section<{ data: EducationDashboardData }>('dashboard'));
 const activity = computed(() => section<HomeActivity>('activity'));
+const liveActivity = ref<HomeActivity | undefined>(undefined);
+watch(
+  () => [slug?.value ?? domain.value?.slug, user.value?.id],
+  () => {
+    liveActivity.value = undefined;
+  },
+);
+const effectiveActivity = computed(() => liveActivity.value ?? activity.value);
 const problems = computed(() => section<{ items: DomainProblemSummary[] }>('problems'));
 const contests = computed(() => section<{ data: DomainContest[] }>('contests'));
 const trainings = computed(() => section<{ items: HomeTrainingItem[] }>('trainings'));
@@ -114,15 +123,23 @@ useSeoMeta({ title: () => domain.value?.name ?? 'Neuro OJ' });
   <AsyncContent v-if="domain"
     :status="viewError ? 'error' : viewStatus === 'pending' ? 'loading' : view ? 'data' : 'empty'"
     :error="viewError ? '首页数据读取失败，请重试' : undefined" @retry="retryView()">
-    <div :key="domain.id + ':' + (user?.id ?? 'guest')" class="space-y-3">
-      <!-- 头部核心区：域命令头与紧凑签到 -->
-      <section class="overflow-hidden rounded-lg border border-border bg-bg-panel">
-        <div class="flex flex-col lg:flex-row">
+    <div :key="domain.id + ':' + (user?.id ?? 'guest')" class="space-y-4">
+      <!-- 头部核心区：域命令头与紧凑签到（扣除 1px 外框后右侧 319/359px 与下方 320/360px 右栏 0px 对齐） -->
+      <section class="card-elevated overflow-hidden">
+        <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_319px] xl:grid-cols-[minmax(0,1fr)_359px]">
           <WorkspaceHero :title="domain.name" :description="domain.description" :slug="domain.slug" />
           <HomeCheckinPanel
             :initial-check-in="section<{ data: { checked_in: boolean; streak: number } }>('checkin')?.data" />
         </div>
       </section>
+
+      <!-- 实时评测遥测带（与下方实时评测动态共享刷新状态） -->
+      <HomeActivityTelemetry
+        v-if="effectiveActivity?.data"
+        :today="effectiveActivity.data.today"
+        :total="effectiveActivity.data.total"
+        :recent="effectiveActivity.data.recent"
+      />
 
       <!-- 加入空间引导条（非成员且非仅邀请，排除默认主域） -->
       <section
@@ -166,20 +183,19 @@ useSeoMeta({ title: () => domain.value?.name ?? 'Neuro OJ' });
 
       <!-- 主体：左侧推荐题目与评测流，右侧个人能力画像、公告、比赛、题单与教学待办 -->
       <div
-        class="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_400px]">
-        <div class="space-y-3">
+        class="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div class="flex min-w-0 flex-col gap-4">
           <HomeRecommendedProblemsCard
             :domain-slug="domain.slug"
             :initial-data="problems"
             :initial-error="sectionError('problems')"
           />
-          <HomeLatestSubmissions :domain-slug="domain.slug" :initial-data="activity" />
+          <HomeLatestSubmissions class="flex-1" :domain-slug="domain.slug" :initial-data="activity"
+            @update:activity="liveActivity = $event" />
         </div>
-        <div class="space-y-3">
+        <div class="flex min-w-0 flex-col gap-4 [&>*:last-child]:flex-1">
           <HomeAbilityCard v-if="isLoggedIn" :domain-slug="domain.slug" />
-          <div class="overflow-hidden rounded-lg border border-border bg-bg-panel empty:hidden">
-            <AnnouncementSection :domain-slug="domain.slug" :initial-data="announcements" />
-          </div>
+          <AnnouncementSection :domain-slug="domain.slug" :initial-data="announcements" />
           <HomeContestsCard
             :domain-slug="domain.slug"
             :initial-data="contests"
@@ -190,9 +206,7 @@ useSeoMeta({ title: () => domain.value?.name ?? 'Neuro OJ' });
             :initial-data="trainings"
             :initial-error="sectionError('trainings')"
           />
-          <div class="overflow-hidden rounded-lg border border-border bg-bg-panel empty:hidden">
-            <WorkspaceHomeContent :initial-data="dashboard" />
-          </div>
+          <WorkspaceHomeContent :initial-data="dashboard" />
         </div>
       </div>
     </div>

@@ -136,7 +136,7 @@ async function loadStats(silent = false) {
       '题库储备',
       'i-lucide-book-open',
       'text-success-600',
-      'bg-green-50 border-green-200',
+      'bg-verdict-accepted-bg border-signal/25',
       '算法与 LLM 评测题',
       problemRes,
     ),
@@ -144,7 +144,7 @@ async function loadStats(silent = false) {
       '历史评测量',
       'i-lucide-files',
       'text-warning-600',
-      'bg-amber-50 border-amber-200',
+      'bg-warning-bg border-warning-border',
       '累计运行提交总量',
       submissionRes,
     ),
@@ -253,7 +253,7 @@ function formatRelativeTime(dateStr: string): string {
     <!-- 待办任务中心（Action Center / Priority Banner） -->
     <div
       v-if="pendingReportsCount > 0 || (queueStats && queueStats.pending_count > 10)"
-      class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-amber-50/70 border border-amber-200 rounded-lg text-amber-900"
+      class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-warning-bg border border-warning-border rounded-lg text-warning-text"
     >
       <div class="flex items-center gap-3">
         <div class="size-8 rounded-md bg-amber-100 flex items-center justify-center shrink-0 text-amber-700">
@@ -393,7 +393,7 @@ function formatRelativeTime(dateStr: string): string {
             </div>
           </div>
           <div v-else-if="queueError"
-            class="p-4 rounded-lg bg-red-50 text-error-text text-sm flex items-center justify-between">
+            class="p-4 rounded-lg bg-verdict-wrong-bg border border-error-text/25 text-error-text text-sm flex items-center justify-between">
             <span>{{ queueError }}</span>
             <UButton color="neutral" variant="outline" size="xs" @click="loadStats()">重试</UButton>
           </div>

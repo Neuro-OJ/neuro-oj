@@ -7,7 +7,7 @@ const { data, error } = await useAsyncData('data-policy', () =>
 
 <template>
   <main class="mx-auto max-w-3xl space-y-6 px-6 py-10 text-text">
-    <h1 class="text-2xl font-bold">数据使用、注销保留与反馈</h1>
+    <h1 class="text-[1.375rem] font-semibold leading-tight tracking-[-0.025em] text-text">数据使用、注销保留与反馈</h1>
     <UAlert color="warning" variant="subtle" title="部署信息说明"
       description="本页提供平台默认说明。运营者需补充实际部署、备份、第三方服务与保留期限；默认模板不代表自动满足所有法律要求。" />
     <section class="space-y-2">

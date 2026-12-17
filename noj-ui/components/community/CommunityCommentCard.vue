@@ -53,10 +53,10 @@ async function save() {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
         <UserIdentity :user="row.author" size="sm" />
-        <span v-if="row.comment.status === 'pending'" class="rounded bg-yellow-100 px-1.5 py-0.5 text-xs text-yellow-800">审核中</span>
-        <span v-if="row.comment.status === 'hidden'" class="rounded bg-red-50 px-1.5 py-0.5 text-xs text-red-700">已隐藏</span>
+        <span v-if="row.comment.status === 'pending'" class="rounded bg-warning-bg px-1.5 py-0.5 text-xs text-warning-text">审核中</span>
+        <span v-if="row.comment.status === 'hidden'" class="rounded bg-verdict-wrong-bg px-1.5 py-0.5 text-xs text-error-text">已隐藏</span>
         <NuxtTime :datetime="row.comment.created_at" relative locale="zh-CN" class="text-xs text-text-secondary" />
-        <span v-if="isCommunityEdited(row.comment.created_at, row.comment.updated_at)" class="inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-pencil" class="size-[10px]" />已编辑</span>
+        <span v-if="isCommunityEdited(row.comment.created_at, row.comment.updated_at)" class="inline-flex items-center gap-1 rounded bg-bg-sunken px-1.5 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-pencil" class="size-[10px]" />已编辑</span>
       </div>
       <div class="flex items-center gap-1">
         <button v-if="canComment && !row.comment.parent_id" type="button" class="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-text-secondary hover:bg-primary-bg hover:text-primary" @click="emit('start-reply')"><UIcon name="i-lucide-reply" class="size-3" />回复</button>

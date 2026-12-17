@@ -396,26 +396,27 @@ onMounted(() => {
 </script>
 
 <template>
-  <div :class="embedded ? 'w-full' : 'mx-auto w-full max-w-4xl px-6 py-10'">
-    <div class="mb-7 flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-3xl font-bold text-text">社区</h1>
-        <p class="mt-2 text-text-secondary">在题解、讨论和动态中一起成长。</p>
+  <div :class="embedded ? 'w-full space-y-3' : 'mx-auto w-full max-w-4xl space-y-3 px-6 py-8'">
+    <header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3">
+      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h1 class="text-xl font-semibold leading-tight tracking-[-0.02em] text-text">社区</h1>
+        <p class="text-sm text-text-muted">在题解、讨论和动态中一起成长。</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <UButton color="primary" variant="outline" v-if="config?.enabled && isLoggedIn" :to="scope.href('notifications')" icon="i-lucide-bell">本域通知</UButton>
-        <UButton color="primary" variant="outline" v-if="config?.permissions.moderate" :to="scope.href('manage')" icon="i-lucide-shield">社区管理</UButton>
+        <UButton color="neutral" variant="outline" size="xs" v-if="config?.enabled && isLoggedIn" :to="scope.href('notifications')" icon="i-lucide-bell">本域通知</UButton>
+        <UButton color="neutral" variant="outline" size="xs" v-if="config?.permissions.moderate" :to="scope.href('manage')" icon="i-lucide-shield">社区管理</UButton>
         <UButton
           v-if="config?.enabled && isLoggedIn && !config.read_only && !missingBoard"
           color="primary"
+          size="xs"
           :disabled="!canPublish"
           :title="canPublish ? '发布内容' : config.contest_silence ? '本域公开赛进行期间暂停发布，赛后恢复' : '当前账号没有发布此类内容的权限'"
           @click="prepareEditor"
         >
-          <UIcon name="i-lucide-plus" class="size-4" />发布内容
+          <UIcon name="i-lucide-plus" class="size-3.5" />发布内容
         </UButton>
       </div>
-    </div>
+    </header>
 
     <UAlert v-if="initialError" color="error" :title="extractApiError(initialError).message">
       <template #actions><UButton variant="outline" :loading="initialStatus === 'pending'" @click="retryInitial()">重试加载社区</UButton></template>
@@ -423,24 +424,24 @@ onMounted(() => {
     <div v-else-if="!config?.enabled" class="rounded-lg border border-border bg-bg-panel p-8 text-center text-text-secondary">社区功能暂未启用。</div>
     <div v-else-if="enabledTypes.length === 0" class="rounded-lg border border-border bg-bg-panel p-8 text-center text-text-secondary">所有内容模块均已关闭，暂无可用功能。</div>
     <template v-else>
-      <div class="mb-6 flex gap-2 overflow-x-auto border-b border-border" role="tablist">
+      <div class="flex gap-1 overflow-x-auto border-b border-border" role="tablist">
         <button
           v-for="t in enabledTypes"
           :key="t"
           type="button"
           role="tab"
           :aria-selected="activeType === t"
-          class="flex items-center whitespace-nowrap rounded-t-md px-4 py-3 text-sm transition-colors hover:bg-primary-bg"
-          :class="activeType === t ? 'border-b-2 border-signal font-semibold text-primary' : 'text-text-secondary'"
+          class="flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors hover:text-text"
+          :class="activeType === t ? 'border-primary font-medium text-text' : 'border-transparent text-text-secondary'"
           @click="changeType(t)"
         >
-          <UIcon :name="t === 'discussion' ? 'i-lucide-message-square' : t === 'solution' ? 'i-lucide-lightbulb' : 'i-lucide-pen-line'" class="mr-1 inline-flex size-4" />
+          <UIcon :name="t === 'discussion' ? 'i-lucide-message-square' : t === 'solution' ? 'i-lucide-lightbulb' : 'i-lucide-pen-line'" class="size-4 shrink-0 opacity-80" />
           {{ typeLabel[t] }}
-          <span v-if="counts && counts[t] > 0" class="ml-1 rounded-full bg-primary-bg px-1.5 py-0.5 text-xs text-primary">{{ counts[t] }}</span>
+          <span v-if="counts && counts[t] > 0" class="rounded-[4px] bg-bg-sunken px-1.5 py-0.5 font-mono text-xs leading-none tabular-nums text-text-secondary">{{ counts[t] }}</span>
         </button>
       </div>
 
-      <form class="mb-6 flex flex-wrap gap-3 rounded-lg border border-border bg-bg-panel p-4 shadow-card" @submit.prevent="applySearch">
+      <form class="card-elevated flex flex-wrap gap-3 p-3.5" @submit.prevent="applySearch">
         <label class="min-w-52 flex-1"><span class="mb-1 block text-xs text-text-secondary">标题或正文</span><div class="relative"><UIcon name="i-lucide-search" class="absolute left-3 top-2.5 text-text-secondary size-4" /><input v-model="searchKeyword" class="w-full rounded border border-border py-2 pl-9 pr-3 text-sm" placeholder="搜索帖子标题或正文"></div></label>
         <label class="min-w-44 flex-1"><span class="mb-1 block text-xs text-text-secondary">关联题目 ID</span><input v-model="searchProblemId" class="w-full rounded border border-border px-3 py-2 text-sm" placeholder="例如 1001"></label>
         <div class="flex items-end gap-2"><UButton color="primary" type="submit"><UIcon name="i-lucide-search" class="size-4" />搜索</UButton><UButton color="primary" variant="outline" v-if="isFiltering"  type="button" @click="clearSearch">清除</UButton></div>
@@ -468,7 +469,7 @@ onMounted(() => {
         </div>
         <USelect v-if="activeType === 'discussion' && boards" v-model="boardId" :items="boards.map((b) => ({ label: b.name, value: b.id }))" class="mb-3 w-full" placeholder="选择板块" />
         <p v-if="boardError" class="mb-3 text-xs text-error-text">{{ boardError }}</p>
-        <p v-if="config?.under_review" class="mb-3 rounded border border-yellow-200 bg-yellow-50 px-3 py-2 text-xs text-yellow-800">
+        <p v-if="config?.under_review" class="mb-3 rounded border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text">
           新账号内容需经审核后公开：提交后仅你与审核员可见，审核通过会出现在列表中。
         </p>
         <MarkdownEditor
@@ -505,8 +506,8 @@ onMounted(() => {
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <span class="rounded bg-primary-bg px-2 py-0.5 text-xs text-primary">{{ typeLabel[item.post.type] }}</span>
             <span v-if="item.post.status === 'pending'" class="rounded bg-yellow-100 px-2 py-0.5 text-xs text-yellow-800">审核中</span>
-            <span v-if="item.post.status === 'hidden'" class="rounded bg-red-50 px-2 py-0.5 text-xs text-red-700">已隐藏</span>
-            <span v-if="item.post.is_locked" class="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-lock" class="size-[10px]" />已锁定</span>
+            <span v-if="item.post.status === 'hidden'" class="rounded bg-verdict-wrong-bg px-2 py-0.5 text-xs text-error-text">已隐藏</span>
+            <span v-if="item.post.is_locked" class="inline-flex items-center gap-1 rounded bg-bg-sunken px-2 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-lock" class="size-[10px]" />已锁定</span>
           </div>
           <NuxtLink :to="scope.href(`posts/${item.post.public_id || item.post.id}`)" class="block no-underline">
             <h2 v-if="item.post.title" class="text-lg font-semibold text-text hover:text-primary">{{ item.post.title }}</h2>
@@ -515,7 +516,7 @@ onMounted(() => {
           <div class="mt-4 flex items-center gap-4 text-xs text-text-secondary">
             <UserIdentity :user="item.author" size="sm" />
             <NuxtTime :datetime="item.post.created_at" relative locale="zh-CN" />
-            <span v-if="isCommunityEdited(item.post.created_at, item.post.updated_at)" class="inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-pencil" class="size-[10px]" />已编辑</span>
+            <span v-if="isCommunityEdited(item.post.created_at, item.post.updated_at)" class="inline-flex items-center gap-1 rounded bg-bg-sunken px-1.5 py-0.5 text-xs text-text-secondary"><UIcon name="i-lucide-pencil" class="size-[10px]" />已编辑</span>
             <span aria-label="评论数" class="inline-flex items-center"><UIcon name="i-lucide-message-square" class="mr-1 size-3.5" />{{ item.comments }}</span>
             <UButton color="neutral" variant="ghost" size="xs" class="ml-auto" v-if="canReport && user?.id !== item.post.author_id" type="button" @click="reportPost(item)"><UIcon name="i-lucide-flag" class="size-3.5" />举报</UButton>
           </div>

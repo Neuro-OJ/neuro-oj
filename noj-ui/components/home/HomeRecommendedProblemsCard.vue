@@ -19,9 +19,9 @@ const activeError = computed(() => error.value ?? (data.value ? undefined : prop
 </script>
 
 <template>
-  <section class="overflow-hidden rounded-lg border border-border bg-bg-panel" aria-label="推荐题目">
-    <div class="flex flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-3 py-1.5">
-      <h2 class="mr-auto text-xs font-semibold text-text-secondary">推荐题目</h2>
+  <section class="card-elevated overflow-hidden" aria-label="推荐题目">
+    <div class="flex min-h-[42px] flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <h2 class="mr-auto text-sm font-semibold text-text">推荐题目</h2>
       <NuxtLink
         :to="workspacePath(domainSlug, 'problems')"
         class="text-xs text-primary no-underline hover:underline"
@@ -39,13 +39,13 @@ const activeError = computed(() => error.value ?? (data.value ? undefined : prop
         <li v-for="problem in problems" :key="problem.reference.display_ref">
           <NuxtLink
             :to="workspaceProblemPath(domainSlug, problem.reference.display_ref)"
-            class="flex items-center gap-2.5 px-3 py-2 text-[13px] no-underline hover:bg-bg-sunken/60"
+            class="flex items-center gap-2.5 px-4 py-2.5 text-sm no-underline transition-colors hover:bg-bg-sunken/60"
           >
             <span class="shrink-0 font-mono text-xs tabular-nums text-text-secondary">
               {{ problem.reference.display_ref }}
             </span>
             <span class="min-w-0 flex-1 truncate font-medium text-text">{{ problem.title }}</span>
-            <span class="shrink-0 font-mono text-[11px] text-text-muted">
+            <span class="shrink-0 font-mono text-xs text-text-muted">
               {{ { oi: 'OI', ai: 'AI', objective: '客观' }[problem.kind] }}
             </span>
             <ProblemDifficultyBadge v-if="problem.difficulty" :difficulty="problem.difficulty" />

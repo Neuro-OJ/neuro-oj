@@ -41,34 +41,34 @@ const waitingForAccepted = computed(() => {
 </script>
 
 <template>
-  <section id="solutions" class="scroll-mt-24 rounded-xl border border-border bg-bg-panel p-5 sm:p-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h2 class="text-base font-semibold text-text">题解</h2>
-        <p class="mt-1 text-sm text-text-secondary">
-          查看本题的公开题解<template v-if="waitingForAccepted">；<span class="text-warning-text">通过本题后可发布题解</span></template>。
-        </p>
+  <section id="solutions" class="card-elevated scroll-mt-24 overflow-hidden">
+    <div class="flex min-h-[42px] flex-wrap items-center justify-between gap-2 border-b border-border bg-bg-sunken/50 px-4 py-2">
+      <div class="flex flex-wrap items-baseline gap-2">
+        <h2 class="text-sm font-semibold text-text">题解</h2>
+        <span v-if="waitingForAccepted" class="text-xs text-warning-text">通过本题后可发布题解</span>
       </div>
-      <div class="flex flex-wrap gap-2">
-        <UButton v-if="canPublish" :to="{ ...listTo, query: { ...listTo.query, compose: '1' } }" icon="i-lucide-book-open" size="sm">发布题解</UButton>
-        <UButton :to="listTo" variant="outline" size="sm">查看全部</UButton>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <UButton v-if="canPublish" :to="{ ...listTo, query: { ...listTo.query, compose: '1' } }" icon="i-lucide-book-open" size="xs">发布题解</UButton>
+        <UButton :to="listTo" color="neutral" variant="outline" size="xs">查看全部</UButton>
       </div>
     </div>
-    <div v-if="error" class="mt-4 flex flex-wrap items-center gap-3 text-sm text-text-muted" role="alert">
-      <p>{{ extractApiError(error).message }}</p>
-      <UButton variant="link" size="xs" @click="refresh()">重新读取</UButton>
+    <div class="p-4">
+      <div v-if="error" class="flex flex-wrap items-center gap-3 text-sm text-text-muted" role="alert">
+        <p>{{ extractApiError(error).message }}</p>
+        <UButton variant="link" size="xs" @click="refresh()">重新读取</UButton>
+      </div>
+      <p v-else-if="status === 'pending' && !data" class="text-sm text-text-muted" role="status">正在读取题解…</p>
+      <ul v-else-if="data?.data.length" class="divide-y divide-border-subtle">
+        <li v-for="item in data.data" :key="item.post.id" class="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+          <NuxtLink :to="workspacePath(slug, `community/posts/${item.post.public_id || item.post.id}`)"
+            class="flex min-w-0 items-center gap-2 text-sm text-text no-underline hover:text-primary">
+            <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-text-muted" />
+            <span class="break-words font-medium">{{ item.post.title }}</span>
+          </NuxtLink>
+          <span class="flex items-center gap-3 text-xs text-text-muted"><UserIdentity :user="item.author" size="sm" :show-avatar="false" /><time class="font-mono tabular-nums" :datetime="item.post.created_at">{{ formatDateTime(item.post.created_at) }}</time></span>
+        </li>
+      </ul>
+      <p v-else class="text-sm text-text-muted">暂无题解，欢迎分享你的解题思路。</p>
     </div>
-    <p v-else-if="status === 'pending' && !data" class="mt-4 text-sm text-text-muted" role="status">正在读取题解…</p>
-    <ul v-else-if="data?.data.length" class="mt-4 divide-y divide-border">
-      <li v-for="item in data.data" :key="item.post.id" class="flex flex-wrap items-center justify-between gap-2 py-3 last:pb-0">
-        <NuxtLink :to="workspacePath(slug, `community/posts/${item.post.public_id || item.post.id}`)"
-          class="flex min-w-0 items-center gap-2 text-sm text-text no-underline hover:text-primary">
-          <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-text-muted" />
-          <span class="break-words">{{ item.post.title }}</span>
-        </NuxtLink>
-        <span class="flex items-center gap-3 text-xs text-text-muted"><UserIdentity :user="item.author" size="sm" :show-avatar="false" /><time :datetime="item.post.created_at">{{ formatDateTime(item.post.created_at) }}</time></span>
-      </li>
-    </ul>
-    <p v-else class="mt-4 text-sm text-text-muted">暂无题解，欢迎分享你的解题思路。</p>
   </section>
 </template>

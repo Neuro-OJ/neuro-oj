@@ -203,7 +203,7 @@ useSeoMeta({ title: () => node.value?.name ?? '知识点' });
             <UIcon name="i-lucide-arrow-left" class="size-4" />
             题库
           </NuxtLink>
-          <h1 class="break-words text-2xl font-bold text-text">{{ node.name }}</h1>
+          <h1 class="break-words text-[1.375rem] font-semibold leading-tight tracking-[-0.025em] text-text">{{ node.name }}</h1>
           <div class="flex flex-wrap items-center gap-2 text-sm text-text-secondary">
             <UBadge color="neutral" variant="subtle" size="sm" icon="i-lucide-folder-tree">
               领域：{{ areaName ?? node.area }}

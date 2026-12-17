@@ -5,7 +5,7 @@
     role="option"
     :aria-selected="selected"
     class="flex items-center gap-3 px-4 py-3 transition-colors rounded-md cursor-pointer"
-    :class="{ 'bg-signal/20': selected, 'hover:bg-gray-50': !selected, 'contest-protected': item.metadata.contest_protected === true }"
+    :class="{ 'bg-primary-bg': selected, 'hover:bg-bg-sunken/70': !selected, 'contest-protected': item.metadata.contest_protected === true }"
   >
     <div
       class="flex-shrink-0 w-10 h-10 rounded-md flex items-center justify-center text-sm font-mono font-semibold"
@@ -41,15 +41,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, resolveComponent } from "vue";
-import type { SearchItem } from "~/composables/useSearch";
-import {
-  iconClass,
-  iconText,
-  itemHref,
-  metaLine,
-  typeLabel,
-} from "~/utils/domain/workspace/searchFormat";
+import { computed, resolveComponent } from 'vue';
+import type { SearchItem } from '~/composables/useSearch';
+import { iconClass, iconText, itemHref, metaLine, typeLabel } from '~/utils/domain/workspace/searchFormat';
 
 const props = defineProps<{
   item: SearchItem;
@@ -59,16 +53,16 @@ const props = defineProps<{
 const href = computed(() => itemHref(props.item));
 
 const highlightedSegments = computed(() => {
-  const raw = props.item.highlight ?? "";
+  const raw = props.item.highlight ?? '';
   const segments: { text: string; highlight: boolean }[] = [];
-  const parts = raw.split("[[HIGHLIGHT]]");
+  const parts = raw.split('[[HIGHLIGHT]]');
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]!;
     if (i === 0) {
       if (part) segments.push({ text: part, highlight: false });
       continue;
     }
-    const end = part.indexOf("[[/HIGHLIGHT]]");
+    const end = part.indexOf('[[/HIGHLIGHT]]');
     if (end === -1) {
       if (part) segments.push({ text: part, highlight: true });
       continue;
@@ -76,9 +70,9 @@ const highlightedSegments = computed(() => {
     if (part.slice(0, end)) {
       segments.push({ text: part.slice(0, end), highlight: true });
     }
-    if (part.slice(end + "[[/HIGHLIGHT]]".length)) {
+    if (part.slice(end + '[[/HIGHLIGHT]]'.length)) {
       segments.push({
-        text: part.slice(end + "[[/HIGHLIGHT]]".length),
+        text: part.slice(end + '[[/HIGHLIGHT]]'.length),
         highlight: false,
       });
     }

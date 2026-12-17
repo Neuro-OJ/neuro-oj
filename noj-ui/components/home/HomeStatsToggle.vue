@@ -1,28 +1,26 @@
 <template>
-  <div v-if="stats" class="ml-auto flex items-center gap-2 text-xs tracking-tighter overflow-hidden whitespace-nowrap">
-    <span class="flex items-center gap-0.5 font-semibold text-text">
-            <UIcon name="i-lucide-bar-chart-3" class="shrink-0 size-[11px] size-4" />
-            <span class="inline-flex items-center">
-                <span class="grid grid-cols-1 grid-rows-1 overflow-hidden">
-                    <span class="row-span-full col-span-full transition-all duration-350"
-                        :class="mode === 'today' ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-full'"
-                    >今天</span>
-                    <span class="row-span-full col-span-full transition-all duration-350"
-                        :class="mode === 'total' ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-full'"
-                    >总共</span>
-                </span>评测
-            </span><AnimatedCounter :value="stats.total" class="font-bold text-text" />
+  <div v-if="stats" class="ml-auto flex items-center gap-2.5 font-mono text-xs tabular-nums whitespace-nowrap">
+    <span class="inline-flex items-center gap-1 font-medium text-text">
+      <UIcon name="i-lucide-bar-chart-3" class="size-3.5 shrink-0 text-text-muted" />
+      <span class="inline-flex items-center">
+        <span class="grid grid-cols-1 grid-rows-1 overflow-hidden">
+          <span class="col-span-full row-span-full transition-transform duration-300"
+            :class="mode === 'today' ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-full'">今日</span>
+          <span class="col-span-full row-span-full transition-transform duration-300"
+            :class="mode === 'total' ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-full'">累计</span>
         </span>
-    <span class="text-text-muted">=</span>
-    <span class="flex items-center gap-0.5 font-semibold text-success-text">
-            <UIcon name="i-lucide-check-circle-2" class="shrink-0 size-[11px] size-4" />
-            正确<AnimatedCounter :value="stats.full_score" class="font-bold text-success-text" />
-        </span>
-    <span class="text-text-muted">+</span>
-    <span class="flex items-center gap-0.5 font-semibold text-error-text">
-            <UIcon name="i-lucide-x-circle" class="shrink-0 size-[11px] size-4" />
-            错误<AnimatedCounter :value="stats.not_full_score" class="font-bold text-error-text" />
-        </span>
+      </span>
+      <AnimatedCounter :value="stats.total" class="font-semibold text-text" />
+    </span>
+    <span class="text-border-strong">·</span>
+    <span class="inline-flex items-center gap-1 font-medium text-verdict-accepted">
+      <UIcon name="i-lucide-check-circle-2" class="size-3.5 shrink-0" />
+      <AnimatedCounter :value="stats.full_score" class="font-semibold" />
+    </span>
+    <span class="inline-flex items-center gap-1 font-medium text-verdict-wrong">
+      <UIcon name="i-lucide-x-circle" class="size-3.5 shrink-0" />
+      <AnimatedCounter :value="stats.not_full_score" class="font-semibold" />
+    </span>
   </div>
 </template>
 

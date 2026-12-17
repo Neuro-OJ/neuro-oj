@@ -174,10 +174,10 @@ useSeoMeta({ title: '我的学习' });
 
 <template>
   <div v-if="!hidden" class="space-y-6">
-    <header class="flex flex-wrap items-start justify-between gap-3">
-      <div class="space-y-1">
-        <h1 class="text-2xl font-bold text-text">我的学习</h1>
-        <p class="text-sm text-text-secondary">按知识图谱的掌握状态安排下一步：先补齐前置，再攻克新知识点。</p>
+    <header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3">
+      <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h1 class="text-xl font-semibold leading-tight tracking-[-0.02em] text-text">我的学习</h1>
+        <p class="text-sm text-text-muted">按知识图谱的掌握状态安排下一步：先补齐前置，再攻克新知识点。</p>
       </div>
       <UButton
         v-if="isLoggedIn"

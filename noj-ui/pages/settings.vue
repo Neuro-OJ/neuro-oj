@@ -44,9 +44,9 @@ watch(
 
 <template>
   <div class="mx-auto max-w-[1120px] px-4 py-6 sm:px-6 sm:py-8">
-    <header class="mb-6">
-      <h1 class="text-2xl font-bold text-text">账号设置</h1>
-      <p class="mt-2 text-sm text-text-secondary">管理个人资料、登录安全与关联账号。各项修改分别保存。</p>
+    <header class="mb-6 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border pb-3">
+      <h1 class="text-xl font-semibold leading-tight tracking-[-0.02em] text-text">账号设置</h1>
+      <p class="text-sm text-text-muted">管理个人资料、登录安全与关联账号。各项修改分别保存。</p>
     </header>
     <div class="grid items-start gap-6 lg:grid-cols-[180px_minmax(0,1fr)]">
       <aside class="hidden lg:sticky lg:top-24 lg:block">

@@ -27,9 +27,9 @@ useEducationNotifications(async () => {
 }, enabled);
 </script>
 <template>
-  <section v-if="enabled" aria-label="教学与学习">
-    <div class="flex flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-3 py-1">
-      <h2 class="mr-auto text-xs font-semibold text-text-secondary">教学与学习</h2>
+  <section v-if="enabled" class="card-elevated flex flex-col overflow-hidden" aria-label="教学与学习">
+    <div class="flex min-h-[42px] flex-wrap items-center gap-2 border-b border-border bg-bg-sunken/50 px-4 py-1.5">
+      <h2 class="mr-auto text-sm font-semibold text-text">教学与学习</h2>
       <USelect v-model="mode" size="xs"
         :items="[{label:'我的学习',value:'my-learning'},{label:'教学任务',value:'teaching'}]"
         aria-label="首页教学视角" />
@@ -43,7 +43,7 @@ useEducationNotifications(async () => {
       <ul class="divide-y divide-border-subtle">
         <li v-for="task in dashboard?.data.assignments.slice(0,3)" :key="task.id">
           <NuxtLink :to="workspacePath(slug!, `assignments/${task.id}`)"
-            class="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1.5 text-[13px] no-underline hover:bg-bg-sunken/60 hover:text-primary">
+            class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm no-underline transition-colors hover:bg-bg-sunken/60 hover:text-primary">
             <span
               class="min-w-0 flex-1 break-words font-medium">{{ task.title }}<span class="ml-2 text-xs font-normal text-text-muted">{{ task.classroom_name }}</span></span>
             <span

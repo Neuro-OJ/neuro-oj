@@ -5,60 +5,60 @@
  * 只负责"拿到一个 .zip 文件"：扩展名不对时就地提示，不发请求；
  * 禁用 / 处理中时点击与拖拽投放都不生效（否则拖拽会绕过 disabled）。
  */
-import { validateZipFileName } from "~/utils/domain/problem/bundleImport"
+import { validateZipFileName } from '~/utils/domain/problem/bundleImport';
 
 interface Props {
-  disabled?: boolean
-  busy?: boolean
+  disabled?: boolean;
+  busy?: boolean;
   /** 禁用时的说明文案。 */
-  disabledHint?: string
+  disabledHint?: string;
   /** 处理中的说明文案。 */
-  busyHint?: string
+  busyHint?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   disabled: false,
   busy: false,
-  disabledHint: "",
-  busyHint: "上传中...",
-})
+  disabledHint: '',
+  busyHint: '上传中...',
+});
 
-const emit = defineEmits<{ file: [file: File] }>()
+const emit = defineEmits<{ file: [file: File] }>();
 
-const fileInput = ref<HTMLInputElement | null>(null)
-const isDragOver = ref(false)
-const localError = ref("")
+const fileInput = ref<HTMLInputElement | null>(null);
+const isDragOver = ref(false);
+const localError = ref('');
 
-const inactive = computed(() => props.disabled || props.busy)
+const inactive = computed(() => props.disabled || props.busy);
 
 function pick(file: File | undefined) {
-  if (!file) return
-  const error = validateZipFileName(file.name)
-  localError.value = error ?? ""
-  if (!error) emit("file", file)
+  if (!file) return;
+  const error = validateZipFileName(file.name);
+  localError.value = error ?? '';
+  if (!error) emit('file', file);
 }
 
 function onClick() {
-  if (!inactive.value) fileInput.value?.click()
+  if (!inactive.value) fileInput.value?.click();
 }
 
 function onFileSelect(e: Event) {
-  const target = e.target as HTMLInputElement
-  pick(target.files?.[0])
+  const target = e.target as HTMLInputElement;
+  pick(target.files?.[0]);
   // 重置 input，允许重复选择同一文件
-  target.value = ""
+  target.value = '';
 }
 
 function onDragOver(e: DragEvent) {
-  e.preventDefault()
-  if (!inactive.value) isDragOver.value = true
+  e.preventDefault();
+  if (!inactive.value) isDragOver.value = true;
 }
 
 function onDrop(e: DragEvent) {
-  e.preventDefault()
-  isDragOver.value = false
-  if (inactive.value) return
-  pick(e.dataTransfer?.files?.[0])
+  e.preventDefault();
+  isDragOver.value = false;
+  if (inactive.value) return;
+  pick(e.dataTransfer?.files?.[0]);
 }
 </script>
 
@@ -71,7 +71,7 @@ function onDrop(e: DragEvent) {
         isDragOver
           ? 'border-signal bg-primary-bg cursor-pointer'
           : inactive
-            ? 'border-border bg-gray-50 cursor-not-allowed'
+            ? 'border-border bg-bg-sunken cursor-not-allowed'
             : 'border-border cursor-pointer hover:border-primary hover:bg-primary-bg',
       ]"
       @dragover="onDragOver"

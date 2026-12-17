@@ -1,18 +1,17 @@
 <template>
-  <!-- Dense Workbench：结论 = 色块 + 彩色文字，不用胶囊底色 -->
   <span
     v-if="result"
-    class="inline-flex w-fit items-center gap-1.5 justify-self-end whitespace-nowrap text-xs font-medium"
+    class="inline-flex w-fit items-center gap-1.5 justify-self-end whitespace-nowrap rounded-[4px] bg-bg-sunken/80 px-1.5 py-0.5 text-xs font-medium"
     :class="statusClass"
-  ><span class="size-2 rounded-[1px] bg-current" />{{ label }}</span>
+  ><span class="size-1.5 rounded-full bg-current" />{{ label }}</span>
   <span
     v-else-if="queue_position != null"
-    class="inline-flex w-fit items-center gap-1.5 justify-self-end whitespace-nowrap text-xs font-medium text-verdict-pending"
-  ><span class="size-2 rounded-[1px] bg-current" />等待评测</span>
+    class="inline-flex w-fit items-center gap-1.5 justify-self-end whitespace-nowrap rounded-[4px] bg-verdict-pending-bg px-1.5 py-0.5 text-xs font-medium text-verdict-pending"
+  ><span class="size-1.5 rounded-full bg-current" />等待评测</span>
   <span
     v-else
-    class="inline-flex w-fit items-center gap-1.5 justify-self-end whitespace-nowrap text-xs font-medium text-verdict-judging"
-  ><span class="size-2 animate-pulse rounded-[1px] bg-current" />评测中</span>
+    class="inline-flex w-fit items-center gap-1.5 justify-self-end whitespace-nowrap rounded-[4px] bg-verdict-judging-bg px-1.5 py-0.5 text-xs font-medium text-verdict-judging"
+  ><span class="size-1.5 animate-pulse rounded-full bg-current" />评测中</span>
 </template>
 
 <script setup lang="ts">

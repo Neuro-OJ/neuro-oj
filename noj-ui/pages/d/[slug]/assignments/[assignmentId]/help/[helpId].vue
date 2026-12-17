@@ -153,7 +153,7 @@ async function toggleState() {
       <template v-if="detail.data.value">
         <header class="flex flex-col gap-3 border-b border-border pb-4">
           <div class="flex flex-wrap items-start justify-between gap-3">
-            <h1 class="min-w-0 flex-1 break-words text-xl font-bold leading-snug text-text sm:text-2xl">
+            <h1 class="min-w-0 flex-1 break-words text-[1.375rem] font-semibold leading-snug tracking-[-0.025em] text-text">
               {{ issueTitle }}
             </h1>
             <UButton

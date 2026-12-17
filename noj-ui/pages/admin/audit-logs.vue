@@ -32,8 +32,8 @@ const ACTION_COLORS: Record<AuditAction, string> = {
   "users.unban": "bg-green-100 text-green-800",
   "problems.delete": "bg-red-100 text-red-800",
   "tags.create": "bg-blue-100 text-blue-800",
-  "tags.update": "bg-gray-100 text-gray-800",
-  "tags.delete": "bg-gray-100 text-gray-800",
+  "tags.update": "bg-bg-sunken text-text-secondary",
+  "tags.delete": "bg-bg-sunken text-text-secondary",
   "tags.merge": "bg-blue-100 text-blue-800",
   "submissions.rejudge": "bg-purple-100 text-purple-800",
   "settings.update": "bg-yellow-100 text-yellow-800",
@@ -177,7 +177,7 @@ onMounted(fetch)
           <span class="font-mono text-text-secondary">{{ row.admin_id ? `${(row.admin_id as string).slice(0, 8)}...` : "系统" }}</span>
         </template>
         <template v-else-if="column.key === 'action'">
-          <span :class="['inline-block px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap', ACTION_COLORS[row.action as AuditAction] ?? 'bg-gray-100 text-gray-700']">
+          <span :class="['inline-block px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap', ACTION_COLORS[row.action as AuditAction] ?? 'bg-bg-sunken text-text-secondary']">
             {{ actionLabel(row.action as string) }}
           </span>
         </template>

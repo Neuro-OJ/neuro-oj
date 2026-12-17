@@ -56,18 +56,18 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section :id="anchor" class="scroll-mt-20 rounded-lg border border-border bg-bg-panel">
+  <section :id="anchor" class="card-elevated scroll-mt-24 overflow-hidden">
     <div
-      class="flex flex-wrap items-center gap-2 bg-bg-sunken/50 px-4 py-1.5"
+      class="flex min-h-[42px] flex-wrap items-center gap-2 bg-bg-sunken/50 px-4 py-2"
       :class="!collapsible || expanded ? 'border-b border-border' : ''"
     >
-      <h2 class="text-xs font-semibold text-text-secondary">{{ title }}</h2>
-      <div class="ml-auto flex flex-wrap items-center gap-2">
+      <h2 class="text-sm font-semibold text-text">{{ title }}</h2>
+      <div class="ml-auto flex flex-wrap items-center gap-1.5">
         <slot name="toolbar" />
         <button
           v-if="copyable"
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-bg-panel px-2 py-0.5 text-xs font-medium text-text-secondary transition-colors hover:border-primary/40 hover:text-primary"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-bg-panel px-2.5 text-xs font-medium text-text-secondary transition-colors hover:border-border-strong hover:bg-bg-sunken hover:text-text"
           @click="copyStatement"
         >
           <UIcon :name="copied ? 'i-lucide-check' : 'i-lucide-copy'" class="size-3.5" :class="copied ? 'text-signal' : ''" />
@@ -76,7 +76,7 @@ onUnmounted(() => {
         <button
           v-if="collapsible"
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-bg-panel px-2 py-0.5 text-xs font-medium text-text-secondary transition-colors hover:border-primary/40 hover:text-primary"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-bg-panel px-2.5 text-xs font-medium text-text-secondary transition-colors hover:border-border-strong hover:bg-bg-sunken hover:text-text"
           :aria-expanded="expanded"
           @click="expanded = !expanded"
         >
@@ -86,7 +86,7 @@ onUnmounted(() => {
         <NuxtLink
           v-if="editTo"
           :to="editTo"
-          class="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-bg-panel px-2 py-0.5 text-xs font-medium text-text-secondary no-underline transition-colors hover:border-primary/40 hover:text-primary"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-bg-panel px-2.5 text-xs font-medium text-text-secondary no-underline transition-colors hover:border-border-strong hover:bg-bg-sunken hover:text-text"
         >
           <UIcon name="i-lucide-pencil" class="size-3.5" />
           编辑

@@ -377,7 +377,7 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
     <!-- 未保存更改横幅 -->
     <div
       v-if="dirtyCount > 0"
-      class="flex items-center gap-2 px-4 py-2.5 bg-amber-50 border border-amber-200 rounded text-xs text-amber-800"
+      class="flex items-center gap-2 px-4 py-2.5 bg-warning-bg border border-warning-border rounded text-xs text-warning-text"
     >
       <UIcon name="i-lucide-triangle-alert" class="size-4 shrink-0 text-warning-text" />
       <span class="font-semibold">有未保存的更改（{{ dirtyCount }} 项）</span>
@@ -398,8 +398,8 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
       v-if="emailStatus"
       class="flex flex-col gap-2 p-3.5 rounded border text-xs leading-relaxed"
       :class="emailStatus.configured
-        ? 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
-        : 'bg-amber-50 border-amber-200 text-amber-900'"
+        ? 'bg-verdict-accepted-bg border-signal/25 text-success-text'
+        : 'bg-warning-bg border-warning-border text-warning-text'"
     >
       <div class="flex items-start gap-2">
         <UIcon
@@ -475,7 +475,7 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
     <div
       v-if="tableError"
       role="alert"
-      class="p-3 bg-red-50 border border-red-200 rounded text-xs text-error-text flex items-center justify-between gap-2"
+      class="p-3 bg-verdict-wrong-bg border border-verdict-wrong/25 rounded text-xs text-error-text flex items-center justify-between gap-2"
     >
       <span>{{ tableError }}</span>
       <UButton size="xs" color="primary" variant="ghost" @click="loadSettings(false)">重试</UButton>
@@ -505,7 +505,7 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
             v-for="s in filteredDbSettings"
             :key="s.key"
             class="p-4 space-y-3 transition-colors"
-            :class="isDirty(s.key) ? 'bg-amber-50/50' : ''"
+            :class="isDirty(s.key) ? 'bg-warning-bg/60' : ''"
           >
             <!-- 头部：中文描述、key 与来源徽章 -->
             <div class="flex items-start justify-between gap-2">
@@ -519,8 +519,8 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
               <span
                 class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold shrink-0"
                 :class="{
-                  'bg-sky-50 text-sky-700 border border-sky-200': s.source === 'db',
-                  'bg-gray-100 text-text-secondary border border-gray-200': s.source !== 'db',
+                  'bg-primary-bg text-primary border border-primary/25': s.source === 'db',
+                  'bg-bg-sunken text-text-secondary border border-border': s.source !== 'db',
                 }"
               >
                 {{ s.source === 'db' ? 'DB' : s.source === 'env' ? 'env' : '默认' }}
@@ -610,7 +610,7 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
                 v-for="s in filteredDbSettings"
                 :key="s.key"
                 class="border-b border-border last:border-b-0 transition-colors"
-                :class="isDirty(s.key) ? 'bg-amber-50/40' : 'hover:bg-primary-bg/20'"
+                :class="isDirty(s.key) ? 'bg-warning-bg/50' : 'hover:bg-primary-bg/20'"
               >
                 <!-- 设置项与描述 -->
                 <td class="px-3 py-1.5 align-top">
@@ -642,8 +642,8 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
                   <span
                     class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold"
                     :class="{
-                      'bg-sky-50 text-sky-700 border border-sky-200': s.source === 'db',
-                      'bg-gray-100 text-text-secondary border border-gray-200': s.source !== 'db',
+                      'bg-primary-bg text-primary border border-primary/25': s.source === 'db',
+                      'bg-bg-sunken text-text-secondary border border-border': s.source !== 'db',
                     }"
                   >
                     {{ s.source === 'db' ? 'DB' : s.source === 'env' ? 'env' : '默认' }}
@@ -723,7 +723,7 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
           </div>
         </summary>
 
-        <div class="p-3 bg-blue-50/60 border-b border-border text-xs text-info-text leading-relaxed">
+        <div class="p-3 bg-primary-bg/60 border-b border-border text-xs text-info-text leading-relaxed">
           这些配置项由 <code class="font-mono text-[11px] bg-blue-100/60 px-1 py-0.5 rounded">.env</code> 环境变量管理，后台只读，修改需更新 <code class="font-mono text-[11px] bg-blue-100/60 px-1 py-0.5 rounded">.env</code> 并重启服务。
           若某项标注 <span class="font-semibold text-warning-text">忽略 DB 旧值</span>，说明数据库中仍有切换前写入的旧行（不生效），可点击清理。
         </div>
@@ -796,7 +796,8 @@ useSeoMeta({ title: '系统设置 - 平台管理' });
                         class="cursor-help">
                         <span class="inline-flex items-center gap-1">
                           <UIcon name="i-lucide-lock" class="size-3 text-amber-700 shrink-0" />
-                          <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 break-all">
+                          <code
+                            class="font-mono text-xs px-1.5 py-0.5 rounded bg-warning-bg text-warning-text break-all">
                             {{ String(s.effective_value) }}
                           </code>
                         </span>
